@@ -15,6 +15,10 @@ function extractPage(requestId, selected = false) {
     'line-height', 'letter-spacing', 'text-decoration-line', 'text-shadow',
     'text-align', 'text-transform', 'white-space', 'content-visibility'
   ]
+  const sides = ['top', 'right', 'bottom', 'left']
+  const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left']
+  const unsupportedEffects = ['filter', 'backdrop-filter', 'clip-path', 'mask-image',
+    '-webkit-mask-image', 'background-image', 'border-image-source', 'perspective']
   const unsupported = new Set(['svg', 'canvas', 'video', 'audio', 'iframe', 'object', 'embed',
     'input', 'textarea', 'select', 'math'])
   const ignored = new Set(['script', 'style', 'link', 'meta', 'head', 'template', 'noscript'])
@@ -33,7 +37,7 @@ function extractPage(requestId, selected = false) {
       issue(path, 'The image is not loaded. Wait for loading and import again.')
       return undefined
     }
-    if (['top', 'right', 'bottom', 'left'].some((side) =>
+    if (sides.some((side) =>
       parseFloat(style.getPropertyValue(`padding-${side}`)) > 0 ||
       parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0)) {
       issue(path, 'Images with padding or borders are not supported by editable import yet.')
@@ -107,6 +111,100 @@ function extractPage(requestId, selected = false) {
     }
     children.forEach(walkChild)
   }
+  function supportedBorders(style) {
+    const borders = sides.filter((side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0)
+    const colors = borders.map((side) => style.getPropertyValue(`border-${side}-color`))
+    const styles = borders.map((side) => style.getPropertyValue(`border-${side}-style`))
+    return new Set(colors).size <= 1 && new Set(styles).size <= 1 &&
+      styles.every((value) => ['solid', 'dashed', 'dotted', 'none'].includes(value))
+  }
+  function pixels(value) {
+    return /^-?(?:[0-9]*\.)?[0-9]+px$/.test(value) ? parseFloat(value) : NaN
+  }
+  function pseudoBox(style, owner, rect) {
+    const edge = (css, prefix, suffix = '') => sides.map((side) =>
+      pixels(css.getPropertyValue(`${prefix}-${side}${suffix}`)))
+    const [topBorder, rightBorder, bottomBorder, leftBorder] = edge(owner, 'border', '-width')
+    const border = edge(style, 'border', '-width')
+    const padding = edge(style, 'padding')
+    const [mt, mr, mb, ml] = edge(style, 'margin')
+    const horizontal = border[1] + border[3] + padding[1] + padding[3]
+    const vertical = border[0] + border[2] + padding[0] + padding[2]
+    const cssWidth = pixels(style.width)
+    const cssHeight = pixels(style.height)
+    const width = style.boxSizing === 'border-box' ? Math.max(cssWidth, horizontal) : cssWidth + horizontal
+    const height = style.boxSizing === 'border-box' ? Math.max(cssHeight, vertical) : cssHeight + vertical
+    const left = pixels(style.left)
+    const top = pixels(style.top)
+    const offsetX = Number.isFinite(left) ? left + ml :
+      rect.width - leftBorder - rightBorder - pixels(style.right) - mr - width
+    const offsetY = Number.isFinite(top) ? top + mt :
+      rect.height - topBorder - bottomBorder - pixels(style.bottom) - mb - height
+    const transform = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform)
+    if (!transform.is2D || transform.a !== 1 || transform.b !== 0 || transform.c !== 0 || transform.d !== 1) return null
+    const x = leftBorder + offsetX + transform.e
+    const y = topBorder + offsetY + transform.f
+    if (![x, y, width, height].every(Number.isFinite)) return null
+    if (x < 0 || y < 0 || width < 0 || height < 0 ||
+      x + width > rect.width + 1 / 64 || y + height > rect.height + 1 / 64) return null
+    return boxOf({ x: rect.x + x, y: rect.y + y, width, height })
+  }
+  function pseudoShape(style, owner, rect) {
+    // Empty, positioned boxes have no inline text metrics or intrinsic image size to reconstruct.
+    if (style.content !== '""' || style.position !== 'absolute' || style.display !== 'block' ||
+      !['relative', 'absolute'].includes(owner.position) || owner.display === 'inline' ||
+      !['visible', 'hidden', 'clip'].includes(owner.overflowX) ||
+      !['visible', 'hidden', 'clip'].includes(owner.overflowY) ||
+      owner.direction !== 'ltr' || style.direction !== 'ltr' ||
+      style.mixBlendMode !== 'normal' || style.writingMode !== 'horizontal-tb' ||
+      !['auto', '0'].includes(style.zIndex) || style.backgroundClip !== 'border-box' ||
+      style.boxShadow !== 'none' || style.outlineStyle !== 'none' ||
+      !supportedBorders(style) ||
+      [...unsupportedEffects, 'translate', 'rotate', 'scale'].some((property) => {
+        const value = style.getPropertyValue(property)
+        return value && value !== 'none'
+      })) return null
+    const box = pseudoBox(style, owner, rect)
+    if (!box) return null
+    const computed = styleOf(style)
+    const radii = corners.map((corner) => {
+      const property = `border-${corner}-radius`
+      const radius = computed[property]
+      const px = box.width === box.height && /^\d+(?:\.\d+)?%$/.test(radius)
+        ? box.width * parseFloat(radius) / 100
+        : pixels(radius)
+      computed[property] = `${px}px`
+      return px
+    })
+    if (!radii.every(Number.isFinite) || radii[0] + radii[1] > box.width || radii[2] + radii[3] > box.width ||
+      radii[0] + radii[3] > box.height || radii[1] + radii[2] > box.height) return null
+    if (radii.every((radius) => radius === radii[0])) computed['border-radius'] = `${radii[0]}px`
+    return { box, style: computed }
+  }
+  function addGenerated(node, owner, rect, id, path, depth, firstChild) {
+    const childEnd = nodes.length
+    for (const pseudo of ['::before', '::after']) {
+      const generated = getComputedStyle(node, pseudo)
+      if (!generated.content || generated.content === 'none' || generated.content === 'normal' ||
+        generated.display === 'none' || generated.visibility !== 'visible' || Number(generated.opacity) === 0 ||
+        clipsEntireBox(generated.getPropertyValue('clip-path'))) continue
+      const shape = id && node.getClientRects().length === 1 && pseudoShape(generated, owner, rect)
+      // Positioned ::before can paint on either side of DOM descendants depending on their own
+      // stacking contexts. If they overlap, retain the refusal until their ordering is supported.
+      const overlapsChild = shape && pseudo === '::before' &&
+        nodes.slice(firstChild, childEnd).some(({ box: child }) =>
+          shape.box.x < child.x + child.width && shape.box.x + shape.box.width > child.x &&
+          shape.box.y < child.y + child.height && shape.box.y + shape.box.height > child.y)
+      if (!shape || overlapsChild) {
+        issue(path, `Generated ${pseudo} content is not supported yet.`)
+        continue
+      }
+      if (shape.box.width && shape.box.height) {
+        if (depth >= 64) throw new Error('This page exceeds the 64-level import depth limit.')
+        add({ id: `node-${nodes.length}`, parentId: id, type: 'element', path: `${path}/${pseudo}`, tag: pseudo, ...shape })
+      }
+    }
+  }
   function walk(node, parentId, path, depth) {
     if (depth > 64) throw new Error('This page exceeds the 64-level import depth limit.')
     if (node.nodeType === Node.TEXT_NODE) {
@@ -147,20 +245,15 @@ function extractPage(requestId, selected = false) {
       if (rect.width && rect.height) issue(path, `Unsupported visible content: ${tag}.`)
       return
     }
-    for (const property of ['transform', 'filter', 'backdrop-filter', 'clip-path', 'mask-image',
-      '-webkit-mask-image', 'background-image', 'border-image-source', 'perspective']) {
+    for (const property of ['transform', ...unsupportedEffects]) {
       const value = style.getPropertyValue(property)
       if (value && value !== 'none') issue(path, `Unsupported ${property}: ${value.slice(0, 100)}.`)
     }
     if (style.mixBlendMode !== 'normal' || style.writingMode !== 'horizontal-tb' ||
       (style.zIndex !== 'auto' && style.zIndex !== '0')) issue(path, 'Unsupported blending, writing mode or stacking order.')
-    const borders = ['top', 'right', 'bottom', 'left'].filter((side) => parseFloat(style.getPropertyValue(`border-${side}-width`)) > 0)
-    const borderColors = borders.map((side) => style.getPropertyValue(`border-${side}-color`))
-    const borderStyles = borders.map((side) => style.getPropertyValue(`border-${side}-style`))
-    if (new Set(borderColors).size > 1 || new Set(borderStyles).size > 1 ||
-      borderStyles.some((value) => !['solid', 'dashed', 'dotted', 'none'].includes(value)))
+    if (!supportedBorders(style))
       issue(path, 'Mixed border paints or unsupported border styles cannot be preserved yet.')
-    if (['top-left', 'top-right', 'bottom-left', 'bottom-right'].some((corner) =>
+    if (corners.some((corner) =>
       /%| /.test(style.getPropertyValue(`border-${corner}-radius`))))
       issue(path, 'Percentage or elliptical corner radii cannot be preserved yet.')
     if (style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) > 0)
@@ -168,14 +261,6 @@ function extractPage(requestId, selected = false) {
     if (node.scrollTop || node.scrollLeft || style.overflowX !== style.overflowY)
       issue(path, 'Scrolled or independently clipped containers cannot be preserved yet.')
     if (tag === 'li' && style.listStyleType !== 'none') issue(path, 'Generated list markers are not supported yet.')
-    if (!contentsHidden) {
-      for (const pseudo of ['::before', '::after']) {
-        const generated = getComputedStyle(node, pseudo)
-        if (generated.content && generated.content !== 'none' && generated.content !== 'normal' &&
-          generated.display !== 'none' && generated.visibility === 'visible' && Number(generated.opacity) !== 0)
-          issue(path, `Generated ${pseudo} content is not supported yet.`)
-      }
-    }
     const id = `node-${nodes.length}`
     const box = boxOf(rect)
     // A display:contents node has no box, but its rendered descendants still belong to the page.
@@ -183,7 +268,9 @@ function extractPage(requestId, selected = false) {
     if (hasBox) add({ id, parentId, type: 'element', path, tag, box, style: styleOf(style),
       ...(tag === 'img' && !contentsHidden ? { image: imageBytes(node, style, path, box) } : {}) })
     if (tag === 'img' || contentsHidden) return
+    const firstChild = nodes.length
     walkChildren(node, hasBox ? id : parentId, path, depth)
+    addGenerated(node, style, rect, hasBox ? id : null, path, depth, firstChild)
   }
   try {
     if (document.readyState !== 'complete' || document.fonts.status !== 'loaded' || !document.body) throw new Error('Wait for the page to finish loading.')

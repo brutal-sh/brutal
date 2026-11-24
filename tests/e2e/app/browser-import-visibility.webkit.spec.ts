@@ -36,6 +36,7 @@ test('imports what browsers paint when disclosure content and accessibility text
       .clipped { position:absolute; width:1px; height:1px; clip-path:inset(50%) }
       .collapsed-axis { clip-path:inset(75% 0px 40% 0px) }
       .nav::after { content:'Hidden generated text'; display:none }
+      h1::before { content:'Fully clipped generated text'; position:absolute; clip-path:inset(50%) }
       .forced::details-content { content-visibility:visible }
       .skipped { content-visibility:hidden; width:160px; height:60px; background:#14283c }
       .skipped::before { content:'Hidden before text' }
@@ -97,4 +98,72 @@ test('keeps diagnostics for visible clips and currently opened disclosure conten
   ).rejects.toThrow(
     /Unsupported clip-path.*\n.*Unsupported visible content: iframe.*\n.*The image is not loaded/
   )
+})
+
+test('imports positioned decorations as editable shapes at their painted bounds', async ({
+  page
+}) => {
+  const extraction = await readFixture(
+    page,
+    `
+    <style>
+      article { position:relative; width:160px; height:100px; border:2px solid #111 }
+      article::before, article::after { content:''; position:absolute; display:block }
+      article::before { left:9px; top:7px; width:16px; height:16px;
+        margin-left:3px; border:2px solid #153246; border-radius:50%; background:#d1f36b;
+        transform:translate(4px, 2px) }
+      article::after { right:12px; bottom:10px; width:14px; height:10px;
+        padding:2px; background:#153246; border-radius:3px }
+      p { position:absolute; top:44px; left:30px; margin:0 }
+    </style>
+    <article><p>Editable note</p></article>
+  `
+  )
+  const { graph } = extractedPageToGraph(extraction)
+  const shapes = [...graph.getAllNodes()]
+  const circle = shapes.find((node) => node.name === '::before')
+  const badge = shapes.find((node) => node.name === '::after')
+  expect(circle).toMatchObject({
+    type: 'FRAME',
+    x: 18,
+    y: 11,
+    width: 20,
+    height: 20,
+    cornerRadius: 10,
+    fills: [{ type: 'SOLID' }],
+    strokes: [{ weight: 2 }]
+  })
+  expect(badge).toMatchObject({
+    type: 'FRAME',
+    x: 132,
+    y: 78,
+    width: 18,
+    height: 14,
+    cornerRadius: 3
+  })
+  expect(shapes.some((node) => node.type === 'TEXT' && node.text === 'Editable note')).toBe(true)
+})
+
+test('refuses generated text and rotated or overlapping decorations it cannot preserve', async ({
+  page
+}) => {
+  await expect(
+    readFixture(
+      page,
+      `
+    <style>
+      article { position:relative; width:160px; height:100px }
+      article::before, article::after { position:absolute; display:block; top:10px; left:10px;
+        width:40px; height:40px; background:#153246 }
+      .rotated::before { content:''; transform:rotate(45deg) }
+      .text::after { content:'Generated text' }
+      .overlap::before { content:'' }
+      .overlap span { display:block; position:absolute; top:10px; left:10px; width:40px; height:40px }
+    </style>
+    <article class="rotated"></article>
+    <article class="text"></article>
+    <article class="overlap"><span>Overlap</span></article>
+  `
+    )
+  ).rejects.toThrow(/Generated ::before.*\n.*Generated ::after.*\n.*Generated ::before/)
 })
