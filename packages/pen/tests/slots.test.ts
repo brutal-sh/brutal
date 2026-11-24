@@ -46,8 +46,8 @@ const card: PenNode = {
     { id: 'content', type: 'frame', name: 'Content', width: 180, height: 100, slot: ['row'] }
   ]
 }
-function read(children: PenNode[]) {
-  return parsePenFile(JSON.stringify({ version: '2.21', children }))
+function read(children: PenNode[], version = '2.21') {
+  return parsePenFile(JSON.stringify({ version, children }))
 }
 function node(graph: SceneGraph, id: string): SceneNode {
   const result = graph.getNode(id)
@@ -149,35 +149,41 @@ describe('.pen slots bridge', () => {
     expect(slot(reopened, 'two').childIds).toEqual([])
   })
 
-  test('nested instance slot paths retain both component links', () => {
-    const graph = read([
-      row,
-      card,
-      {
-        id: 'outer',
-        type: 'frame',
-        reusable: true,
-        children: [{ id: 'nested', type: 'ref', ref: 'card' }]
-      },
-      {
-        id: 'outer-copy',
-        type: 'ref',
-        ref: 'outer',
-        descendants: {
-          'nested/content': { children: [{ id: 'nested-row', type: 'ref', ref: 'row' }] }
-        }
-      }
-    ])
-    const output = writePenDocument(graph)
-    expect(output.children.at(-1)?.descendants?.['nested/content'].children?.[0].type).toBe('ref')
-    const reopened = parsePenFile(writePenFile(graph))
-    const nested = reopened.getChildren('outer-copy')[0]
-    expect(node(reopened, 'outer-copy').type).toBe('INSTANCE')
-    expect(nested.type).toBe('INSTANCE')
-    expect(instanceMainComponent(reopened, nested)?.id).toBe('card')
-    expect(ownsSlotContent(reopened, slot(reopened, nested.id))).toBe(true)
-    expect(node(reopened, 'nested-row').componentId).toBe('row')
-  })
+  test.each(['2.21', '2.25'])(
+    'nested instance slot paths retain both component links in %s',
+    (version) => {
+      const graph = read(
+        [
+          row,
+          card,
+          {
+            id: 'outer',
+            type: 'frame',
+            reusable: true,
+            children: [{ id: 'nested', type: 'ref', ref: 'card' }]
+          },
+          {
+            id: 'outer-copy',
+            type: 'ref',
+            ref: 'outer',
+            descendants: {
+              'nested/content': { children: [{ id: 'nested-row', type: 'ref', ref: 'row' }] }
+            }
+          }
+        ],
+        version
+      )
+      const output = writePenDocument(graph)
+      expect(output.children.at(-1)?.descendants?.['nested/content'].children?.[0].type).toBe('ref')
+      const reopened = parsePenFile(writePenFile(graph))
+      const nested = reopened.getChildren('outer-copy')[0]
+      expect(node(reopened, 'outer-copy').type).toBe('INSTANCE')
+      expect(nested.type).toBe('INSTANCE')
+      expect(instanceMainComponent(reopened, nested)?.id).toBe('card')
+      expect(ownsSlotContent(reopened, slot(reopened, nested.id))).toBe(true)
+      expect(node(reopened, 'nested-row').componentId).toBe('row')
+    }
+  )
 
   test('keeps populated slots of a nested component instance inside a reusable parent', () => {
     const graph = read([

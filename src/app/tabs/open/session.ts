@@ -57,6 +57,7 @@ async function discardFailedRecovery(store: EditorStore): Promise<void> {
 
 function isUntouchedDocument(current: Tab, source: DocumentSourceIdentity | undefined) {
   return (
+    current.store.state.preparation === null &&
     current.store.state.documentName === 'Untitled' &&
     !current.store.undo.canUndo &&
     current.store.getStorageBinding() === null &&

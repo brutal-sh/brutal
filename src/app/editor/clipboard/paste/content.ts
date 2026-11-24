@@ -1,4 +1,5 @@
 import type { Editor } from '@open-pencil/core'
+import { PenClipboardError } from '@open-pencil/core/clipboard'
 import { isSVGMarkup } from '@open-pencil/core/io/formats/svg'
 import { detectMermaidDiagram } from '@open-pencil/mermaid'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
@@ -16,7 +17,14 @@ export async function pasteClipboardHTML(
 ): Promise<void> {
   const snapshot = matchingClipboardSnapshot(html)
   if (snapshot) await editor.pasteSnapshot(snapshot, cursorPos, options)
-  else await editor.pasteFromHTML(html, cursorPos, options)
+  else {
+    try {
+      await editor.pasteFromHTML(html, cursorPos, options)
+    } catch (error) {
+      if (!(error instanceof PenClipboardError)) throw error
+      toast.error(error.message)
+    }
+  }
 }
 
 /** Where a paste without a copied position goes: the cursor, else the middle of the view. */

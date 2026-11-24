@@ -69,6 +69,44 @@ async function expectRectangles(bytes: Uint8Array, count: number) {
   for (const rectangle of rectangles) expect(rectangle).toMatchObject({ width: 160, height: 80 })
 }
 
+test('a refused import keeps the untouched draft title and Save As suggestion', async ({
+  page
+}) => {
+  await mockOfficialCloudDiscovery(page)
+  await page.goto('/?recent-files')
+  const home = page.getByTestId('recent-files-home')
+  await home.getByRole('button', { name: 'New design', exact: true }).click()
+  await new CanvasHelper(page).waitForInit()
+  await page.evaluate(() => {
+    window.showOpenFilePicker = undefined
+    window.showSaveFilePicker = undefined
+  })
+
+  const choosing = page.waitForEvent('filechooser')
+  await (await openAppMenu(page, 'File')).getByRole('menuitem', { name: /^Open…/ }).click()
+  await (
+    await choosing
+  ).setFiles({
+    name: 'refused.pen',
+    mimeType: 'application/json',
+    buffer: Buffer.from('{"children":[')
+  })
+  await expect(page.getByText(/Could not open .*refused\.pen/)).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Untitled', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+
+  const saveAs = (await openAppMenu(page, 'File')).getByRole('menuitem', { name: /^Save as…/ })
+  const suggestedName = page.waitForEvent('dialog').then(async (dialog) => {
+    const name = dialog.defaultValue()
+    await dialog.dismiss()
+    return name
+  })
+  await saveAs.click()
+  expect(await suggestedName).toMatch(/^Untitled\.(brut|fig|pen)$/)
+})
+
 test('an automatic draft restores its content after reload and survives cancelling close', async ({
   page
 }) => {

@@ -11,6 +11,7 @@ import {
 import { pasteClipboardHTML, pasteLayerText } from '@/app/editor/clipboard/paste/content'
 import type { SystemClipboard } from '@/app/editor/clipboard/system/types'
 import {
+  readTauriClipboardHTML,
   readTauriClipboardText,
   writeTauriClipboardHTML,
   writeTauriClipboardText
@@ -40,6 +41,11 @@ async function copySelection(store: EditorStore, options?: CopyOptions): Promise
 async function pasteSelection(store: EditorStore, cursorPos?: Vector): Promise<boolean> {
   if (!isTauri()) return false
   try {
+    const html = await readTauriClipboardHTML()
+    if (html && isDesignClipboardHTML(html)) {
+      await pasteClipboardHTML(store, html, cursorPos)
+      return true
+    }
     const text = await readTauriClipboardText()
     if (text && isDesignClipboardHTML(text)) {
       await pasteClipboardHTML(store, text, cursorPos)

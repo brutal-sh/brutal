@@ -78,13 +78,13 @@ describe('.pen import compatibility', () => {
     expect(parsePenDocument(JSON.stringify(doc))).toEqual(doc)
   })
 
-  test.each(['3.0', '2.23', 'future'])('rejects unrecognized schema %s', (version) => {
+  test.each(['3.0', '2.26', 'future'])('rejects unrecognized schema %s', (version) => {
     expect(inspectPenCompatibility({ version, children: [frame] })[0]?.code).toBe(
       'unsupported-version'
     )
   })
 
-  test.each([undefined, '1', '2.8', '2.14', '2.17', '2.21', '2.22'])(
+  test.each([undefined, '1', '2.8', '2.14', '2.17', '2.21', '2.22', '2.23', '2.24', '2.25'])(
     'keeps existing supported content readable for version %s',
     (version) => {
       const doc: PenDocument = {

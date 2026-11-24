@@ -283,6 +283,10 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
     : []
   const document: PenDocument = {
     version: children.some(includesNote) ? '2.22' : '2.21',
+    fileToken: readPluginData(
+      graph.getNode(graph.rootId)?.pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penFileToken
+    ),
     themes: variableContext.themes,
     variables: variableContext.variables,
     children

@@ -10,6 +10,7 @@ import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 
 import { parseOpenPencilClipboard } from '#core/clipboard'
 import { prepareClipboardImport } from '#core/clipboard/fig-import'
+import { hasPenClipboardHTML, readPenClipboard } from '#core/clipboard/pen'
 import { computeAllLayouts } from '#core/layout'
 
 import { createClipboardAssetActions } from './clipboard/assets'
@@ -31,6 +32,7 @@ import {
   createClipboardPlacementActions,
   type ClipboardPlacement
 } from './clipboard/placement'
+import { captureClipboardSnapshot } from './clipboard/snapshot'
 import { acceptsChildren, prepareSlotEdits } from './components/slots'
 import { collectSubtrees, restoreSubtree, snapshotSubtree } from './history/subtree'
 import type { EditorContext } from './types'
@@ -223,6 +225,22 @@ export function createClipboardActions(ctx: EditorContext) {
         )
       )
       await fontActions.loadFontsForNodes(created)
+      return
+    }
+
+    if (hasPenClipboardHTML(html)) {
+      const destination = ctx.graph
+      const destinationPage = ctx.state.currentPageId
+      const imported = await readPenClipboard(html, { icons: ctx.icons })
+      if (
+        ctx.graph !== destination ||
+        ctx.state.currentPageId !== destinationPage ||
+        ctx.state.readOnly
+      )
+        return
+      const [page] = imported.getPages()
+      const snapshot = captureClipboardSnapshot(imported, imported.getChildren(page.id))
+      await pasteSnapshot(snapshot, cursorPos, options)
       return
     }
 

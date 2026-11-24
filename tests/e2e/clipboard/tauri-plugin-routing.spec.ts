@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { encode } from 'js-base64'
 
 import { expect, test } from '#tests/e2e/fixtures'
 import { CanvasHelper } from '#tests/helpers/canvas'
@@ -82,7 +83,7 @@ test('Tauri copy writes selected design HTML without requiring ClipboardEvent.cl
   canvas.assertNoErrors()
 })
 
-test('Tauri paste restores copied design data from plugin clipboard text', async ({ page }) => {
+test('Tauri paste restores copied design data from native clipboard HTML', async ({ page }) => {
   const { canvas, clipboard } = await createTauriEditorPage(page)
   await canvas.drawRect(160, 160, 96, 72)
   await dispatchClipboardEvent(page, 'copy')
@@ -201,4 +202,52 @@ test('Tauri context-menu copy uses plugin clipboard fallback instead of blocked 
   await expect.poll(() => clipboard.snapshot()).toMatchObject({ text: 'Rectangle 1' })
   await expect(page.getByText('Clipboard access is blocked in this browser context')).toHaveCount(0)
   canvas.assertNoErrors()
+})
+
+test('Tauri paste reads Pen HTML and inserts one undoable editable frame', async ({ page }) => {
+  const { canvas, clipboard } = await createTauriEditorPage(page)
+  const data = encode(
+    JSON.stringify({
+      remoteData: {
+        nodes: [
+          {
+            id: 'board',
+            type: 'frame',
+            name: 'Clipboard test',
+            layout: 'none',
+            width: 300,
+            height: 120,
+            children: [
+              { id: 'heading', type: 'text', name: 'Heading', content: 'Editable heading' },
+              {
+                id: 'block',
+                type: 'rectangle',
+                name: 'Block',
+                width: 80,
+                height: 40,
+                fill: '#285DD1'
+              }
+            ]
+          }
+        ]
+      }
+    })
+  )
+  clipboard.setExternalClipboard(
+    `<span data-pen-node-clipboard="${data}">Node ID: board</span>`,
+    'Node ID: board'
+  )
+  await dispatchClipboardEvent(page, 'paste')
+  await expect.poll(() => pageChildren(page)).toEqual([{ name: 'Clipboard test', type: 'FRAME' }])
+  await canvas.undo()
+  await expect.poll(() => pageChildren(page)).toEqual([])
+  await canvas.redo()
+  await expect.poll(() => pageChildren(page)).toEqual([{ name: 'Clipboard test', type: 'FRAME' }])
+  clipboard.setExternalClipboard(
+    '<span data-pen-node-clipboard="??">Node ID: bad</span>',
+    'Node ID: bad'
+  )
+  await dispatchClipboardEvent(page, 'paste')
+  await expect(page.getByText('Could not paste these Pen layers.', { exact: false })).toBeVisible()
+  expect(await pageChildren(page)).toEqual([{ name: 'Clipboard test', type: 'FRAME' }])
 })

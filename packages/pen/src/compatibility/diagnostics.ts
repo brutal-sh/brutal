@@ -1,6 +1,7 @@
 export interface PenImportDiagnostic {
   code:
     | 'unsupported-version'
+    | 'unsupported-field'
     | 'unsupported-node'
     | 'unsupported-paint'
     | 'unsupported-effect'

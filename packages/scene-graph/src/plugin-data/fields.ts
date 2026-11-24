@@ -174,6 +174,8 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   ),
   paddingMode: textPluginDataField('paddingMode', 'bookkeeping', ['INDIVIDUAL']),
   mainAxisDistribution: textPluginDataField('mainAxisDistribution', 'content', ['SPACE_AROUND']),
+  /** Opaque source file identity retained when an imported .pen document is saved again. */
+  penFileToken: jsonPluginDataField('penFileToken', 'format', v.string()),
   nodeContext: jsonPluginDataField('nodeContext', 'content', v.string()),
   deferredFill: jsonPluginDataField(
     'deferredFill',

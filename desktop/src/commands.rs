@@ -47,6 +47,7 @@ macro_rules! app_commands {
             #[cfg(feature = "native-test")]
             crate::launch::native_test_open_deep_link,
             crate::system::opener::open_external_url,
+            crate::system::clipboard::read_clipboard_html,
             #[cfg(feature = "native-test")]
             crate::system::opener::take_native_test_opened_urls,
             crate::launch::paths::path_matches_suffix,

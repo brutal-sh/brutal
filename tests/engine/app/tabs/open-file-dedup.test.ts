@@ -361,9 +361,13 @@ describe('openFileInNewTab deduplication', () => {
     })
     const initialCount = tabCount()
     const file = new File([], 'concurrent.fig')
+    const original = getActiveStore()
+    const originalName = original.state.documentName
 
     const first = openFileInNewTab(file, undefined, '/tmp/concurrent.fig')
     await started.promise
+    expect(original.state.documentName).toBe(originalName)
+    expect(original.state.preparation?.subject).toBe(file.name)
     const second = openFileInNewTab(file, undefined, '/tmp/concurrent.fig')
     await Promise.resolve()
 
@@ -400,15 +404,26 @@ describe('openFileInNewTab deduplication', () => {
       .mockRejectedValueOnce(new Error('read failed'))
       .mockResolvedValueOnce(new SceneGraph())
 
+    const original = getActiveStore()
+    const originalName = original.state.documentName
+    const originalSource = original.getSourceIdentity()
+    const originalTabCount = tabCount()
     await expect(
       settleFileOpen(openFileInNewTab(new File([], 'retry.fig'), undefined, '/tmp/retry.fig'))
     ).rejects.toThrow('read failed')
+    expect(getActiveStore()).toBe(original)
+    expect(original.state.documentName).toBe(originalName)
+    expect(original.getSourceIdentity()).toEqual(originalSource)
+    expect(tabCount()).toBe(originalTabCount)
     await expect(
       settleFileOpen(openFileInNewTab(new File([], 'retry.fig'), undefined, '/tmp/retry.fig'))
     ).resolves.toBeUndefined()
 
     expect(figModule.readFigFile).toHaveBeenCalledTimes(2)
-    expect(getActiveStore().getSourceIdentity().path).toBe('/tmp/retry.fig')
+    expect(getActiveStore()).toBe(original)
+    expect(original.state.documentName).toBe('retry')
+    expect(original.getSourceIdentity().path).toBe('/tmp/retry.fig')
+    expect(tabCount()).toBe(originalTabCount)
   })
 
   test('keeps same-named files distinct without a path or handle', async () => {

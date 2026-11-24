@@ -1,3 +1,4 @@
+import { inspectCurrentFields, isCurrentPenVersion } from './compatibility/current'
 import type { DiagnosticReporter, PenImportDiagnostic } from './compatibility/diagnostics'
 import { inspectDocument } from './compatibility/document'
 import { inspectChildren } from './compatibility/nodes'
@@ -16,6 +17,7 @@ export function inspectPenCompatibility(doc: PenDocument): PenImportDiagnostic[]
   inspectDocument(doc, add)
   diagnostics.push(...inspectNoteReferences(doc))
   inspectChildren(doc, diagnostics, add)
+  if (isCurrentPenVersion(doc.version)) inspectCurrentFields(doc, add)
   return diagnostics
 }
 

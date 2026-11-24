@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 
 import { SceneGraph } from '@open-pencil/scene-graph'
+import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 
 import { assertPenCompatible } from './compatibility'
 import { pathNetwork } from './geometry'
@@ -85,6 +86,11 @@ export function buildPenGraph(doc: PenDocument, options: PenReadOptions = {}): S
   assertPenCompatible(doc)
   doc = normalizeNoteReferences(doc)
   const graph = new SceneGraph()
+  if (doc.fileToken !== undefined) {
+    graph.updateNode(graph.rootId, {
+      pluginData: withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penFileToken, doc.fileToken)
+    })
+  }
 
   for (const page of graph.getPages(true)) {
     graph.deleteNode(page.id)

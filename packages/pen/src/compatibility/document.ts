@@ -1,4 +1,5 @@
 import type { PenDocument } from '../schema'
+import { isCurrentPenVersion } from './current'
 import { pointerKey, type DiagnosticReporter } from './diagnostics'
 
 function inspectVersion(version: string | undefined, add: DiagnosticReporter): void {
@@ -10,14 +11,14 @@ function inspectVersion(version: string | undefined, add: DiagnosticReporter): v
       add(
         'unsupported-version',
         '/version',
-        `Schema ${version} is not supported; the reader targets 2.22 and legacy forms.`
+        `Schema ${version} is not supported; the reader recognizes versions through 2.25.`
       )
     }
   }
 }
 
 export function inspectDocument(doc: PenDocument, add: DiagnosticReporter): void {
-  inspectVersion(doc.version, add)
+  if (!isCurrentPenVersion(doc.version)) inspectVersion(doc.version, add)
   for (const alias of Object.keys(doc.imports ?? {})) {
     add(
       'unsupported-import',

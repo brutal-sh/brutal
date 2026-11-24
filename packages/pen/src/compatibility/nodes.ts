@@ -97,6 +97,15 @@ function inspectNodeType(node: PenOverride, location: NodeLocation, add: Diagnos
 }
 
 function inspectReusable(node: PenOverride, location: NodeLocation, add: DiagnosticReporter) {
+  if (typeof node.reusable === 'object') {
+    add(
+      'unsupported-component',
+      `${location.path}/reusable`,
+      'Variant axes and values cannot be preserved.',
+      location.nodeId
+    )
+    return
+  }
   if (node.reusable && node.type !== 'frame' && node.type !== 'script' && node.type !== 'note') {
     add(
       'unsupported-component',

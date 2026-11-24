@@ -3277,6 +3277,7 @@ dependencies = [
 name = "open_pencil"
 version = "0.16.0"
 dependencies = [
+ "arboard",
  "block2",
  "fix-path-env",
  "fontique",

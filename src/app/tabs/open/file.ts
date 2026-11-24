@@ -42,7 +42,6 @@ function cacheFigCover(path: string, store: EditorStore) {
 function createFileOpening(file: File, identity: DocumentSourceIdentity) {
   const opening = reusableTabStore()
   const { store } = opening
-  store.state.documentName = filename(file.name) ?? file.name
   const load = store.preparationController.begin({
     kind: isDOMImportFile(file) ? 'dom-import' : 'document-open',
     subject: file.name
@@ -158,6 +157,7 @@ async function loadFileOpening(
       store,
       imported,
       () => {
+        store.state.documentName = filename(file.name) ?? file.name
         store.setDocumentSource(file.name, sourceFormat, handle, path)
         if (nativeHash && path) store.setNativeSourceVersion(path, nativeHash)
         if (isFig && path) watchOpenedFigCover(path, store)
