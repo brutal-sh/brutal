@@ -13,7 +13,7 @@ function extractPage(requestId, selected = false) {
     'border-bottom-left-radius', 'border-bottom-right-radius', 'box-shadow', 'opacity',
     'overflow', 'color', 'font-family', 'font-size', 'font-weight', 'font-style',
     'line-height', 'letter-spacing', 'text-decoration-line', 'text-shadow',
-    'text-align', 'text-transform', 'white-space'
+    'text-align', 'text-transform', 'white-space', 'content-visibility'
   ]
   const unsupported = new Set(['svg', 'canvas', 'video', 'audio', 'iframe', 'object', 'embed',
     'input', 'textarea', 'select', 'math'])
@@ -79,6 +79,34 @@ function extractPage(requestId, selected = false) {
       return undefined
     }
   }
+  function clipsEntireBox(clip) {
+    const inset = /^inset\(([^()]*)\)$/.exec(clip)
+    if (!inset) return false
+    const offsets = inset[1].split(' round ')[0].trim().split(/\s+/)
+    if (offsets.length > 4) return false
+    // Opposing percentage insets that meet or overlap leave no painted area.
+    const [top, right = top, bottom = top, left = right] = offsets.map((offset) =>
+      /^[-+]?(?:\d*\.)?\d+%$/.test(offset) ? parseFloat(offset) : /^(?:0px|0)$/.test(offset) ? 0 : NaN)
+    return top + bottom >= 100 || right + left >= 100
+  }
+  function hidesDisclosureBody(element) {
+    if (element.localName !== 'details') return false
+    // A closed disclosure body can still report nonzero layout boxes.
+    if (!CSS.supports('selector(::details-content)')) return !element.open
+    return getComputedStyle(element, '::details-content').getPropertyValue('content-visibility') === 'hidden'
+  }
+  function walkChildren(element, parentId, path, depth, includeText = true) {
+    const children = Array.from(includeText ? element.childNodes : element.children)
+    const walkChild = (child, index) => walk(child, parentId,
+      `${path}/${child.nodeType === Node.TEXT_NODE ? 'text()' : child.nodeName.toLowerCase()}[${index}]`, depth + 1)
+    if (hidesDisclosureBody(element)) {
+      const first = children.findIndex((child) => child.localName === 'summary')
+      if (first >= 0) walkChild(children[first], first)
+      else if (includeText) issue(path, 'The browser-generated disclosure summary is not supported yet.')
+      return
+    }
+    children.forEach(walkChild)
+  }
   function walk(node, parentId, path, depth) {
     if (depth > 64) throw new Error('This page exceeds the 64-level import depth limit.')
     if (node.nodeType === Node.TEXT_NODE) {
@@ -106,10 +134,12 @@ function extractPage(requestId, selected = false) {
     const tag = node.tagName.toLowerCase()
     if (ignored.has(tag)) return
     const style = getComputedStyle(node)
-    if (style.display === 'none' || Number(style.opacity) === 0) return
+    if (style.display === 'none' || Number(style.opacity) === 0 ||
+      clipsEntireBox(style.getPropertyValue('clip-path'))) return
+    // The element's own box may still be painted, but its contents are skipped.
+    const contentsHidden = style.getPropertyValue('content-visibility') === 'hidden'
     if (style.visibility !== 'visible') {
-      Array.from(node.children).forEach((child, index) => walk(child, parentId,
-        `${path}/${child.tagName.toLowerCase()}[${index}]`, depth + 1))
+      if (!contentsHidden) walkChildren(node, parentId, path, depth, false)
       return
     }
     const rect = node.getBoundingClientRect()
@@ -138,19 +168,22 @@ function extractPage(requestId, selected = false) {
     if (node.scrollTop || node.scrollLeft || style.overflowX !== style.overflowY)
       issue(path, 'Scrolled or independently clipped containers cannot be preserved yet.')
     if (tag === 'li' && style.listStyleType !== 'none') issue(path, 'Generated list markers are not supported yet.')
-    for (const pseudo of ['::before', '::after']) {
-      const content = getComputedStyle(node, pseudo).content
-      if (content && content !== 'none' && content !== 'normal') issue(path, `Generated ${pseudo} content is not supported yet.`)
+    if (!contentsHidden) {
+      for (const pseudo of ['::before', '::after']) {
+        const generated = getComputedStyle(node, pseudo)
+        if (generated.content && generated.content !== 'none' && generated.content !== 'normal' &&
+          generated.display !== 'none' && generated.visibility === 'visible' && Number(generated.opacity) !== 0)
+          issue(path, `Generated ${pseudo} content is not supported yet.`)
+      }
     }
     const id = `node-${nodes.length}`
     const box = boxOf(rect)
     // A display:contents node has no box, but its rendered descendants still belong to the page.
     const hasBox = rect.width > 0 && rect.height > 0
     if (hasBox) add({ id, parentId, type: 'element', path, tag, box, style: styleOf(style),
-      ...(tag === 'img' ? { image: imageBytes(node, style, path, box) } : {}) })
-    if (tag === 'img') return
-    Array.from(node.childNodes).forEach((child, index) => walk(child, hasBox ? id : parentId,
-      `${path}/${child.nodeType === Node.TEXT_NODE ? 'text()' : child.nodeName.toLowerCase()}[${index}]`, depth + 1))
+      ...(tag === 'img' && !contentsHidden ? { image: imageBytes(node, style, path, box) } : {}) })
+    if (tag === 'img' || contentsHidden) return
+    walkChildren(node, hasBox ? id : parentId, path, depth)
   }
   try {
     if (document.readyState !== 'complete' || document.fonts.status !== 'loaded' || !document.body) throw new Error('Wait for the page to finish loading.')

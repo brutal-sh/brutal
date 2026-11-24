@@ -83,7 +83,7 @@ function validateNodes(page: ExtractedPage) {
     textLength += node.text?.length ?? 0
     if (textLength > 256000 || (node.type === 'text' && node.text === undefined))
       throw new Error('The browser returned invalid or excessive page text.')
-    if (node.tag === 'img' && !node.image)
+    if (node.tag === 'img' && node.style['content-visibility'] !== 'hidden' && !node.image)
       throw new Error(`${node.path}: image pixels are missing. The design was not changed.`)
     if (!node.image) continue
     imageLength += node.image.length
