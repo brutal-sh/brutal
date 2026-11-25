@@ -49,12 +49,13 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       issue(path, 'This image uses an unsupported object position.')
       return undefined
     }
-    const width = Math.ceil(box.width * devicePixelRatio)
-    const height = Math.ceil(box.height * devicePixelRatio)
-    if (width > 4096 || height > 4096 || width * height > 4000000) {
-      issue(path, 'The rendered image exceeds the import pixel limit.')
-      return undefined
-    }
+    const desiredWidth = Math.ceil(box.width * devicePixelRatio)
+    const desiredHeight = Math.ceil(box.height * devicePixelRatio)
+    // Limit the raster density independently from the editable layer’s CSS dimensions.
+    const density = Math.min(1, 4096 / desiredWidth, 4096 / desiredHeight,
+      Math.sqrt(4000000 / (desiredWidth * desiredHeight)))
+    const width = Math.max(1, Math.floor(desiredWidth * density))
+    const height = Math.max(1, Math.floor(desiredHeight * density))
     try {
       const canvas = document.createElement('canvas')
       canvas.width = width
@@ -67,18 +68,19 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       let drawWidth = width
       let drawHeight = height
       if (fit !== 'fill') {
-        let scale = fit === 'cover' ? Math.max(width / naturalWidth, height / naturalHeight)
-          : Math.min(width / naturalWidth, height / naturalHeight)
-        if (fit === 'none') scale = devicePixelRatio
-        if (fit === 'scale-down') scale = Math.min(devicePixelRatio, scale)
-        drawWidth = naturalWidth * scale
-        drawHeight = naturalHeight * scale
+        const widthScale = box.width / naturalWidth
+        const heightScale = box.height / naturalHeight
+        let scale = fit === 'cover' ? Math.max(widthScale, heightScale) : Math.min(widthScale, heightScale)
+        if (fit === 'none') scale = 1
+        if (fit === 'scale-down') scale = Math.min(1, scale)
+        drawWidth = naturalWidth * scale * width / box.width
+        drawHeight = naturalHeight * scale * height / box.height
       }
       context.drawImage(element, (width - drawWidth) / 2, (height - drawHeight) / 2, drawWidth, drawHeight)
       const png = canvas.toDataURL('image/png')
-      imageLength += png.length
-      if (png.length > 3 * 1024 * 1024 || imageLength > 10 * 1024 * 1024)
+      if (png.length > 3 * 1024 * 1024 || imageLength + png.length > 10 * 1024 * 1024)
         throw new Error('Image size limit')
+      imageLength += png.length
       return png
     } catch {
       issue(path, 'Image pixels are unavailable or too large (including cross-origin images without CORS).')

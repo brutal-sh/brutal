@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 
 import type { Page } from '@playwright/test'
+import { toUint8Array } from 'js-base64'
 
 import { extractedPageToGraph } from '@/app/browser-preview/dom/convert'
 import { validateExtractedPage } from '@/app/browser-preview/dom/schema'
@@ -210,4 +211,28 @@ test('loads deferred images without scrolling or requesting images in a closed m
   expect(requests).toEqual(['/lazy-import-responsive.svg'])
   await expect(page.locator('#lazy-asset')).toHaveAttribute('loading', 'LAZY')
   expect(await page.evaluate(() => scrollY)).toBe(0)
+})
+
+test('fits an oversized image bitmap within the limit while keeping its editable layer size', async ({
+  page
+}) => {
+  const extraction = await readFixture(
+    page,
+    `<img width="2400" height="1200" style="object-fit:contain"
+      src="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2716%27%20height=%2716%27%3E%3Crect%20width=%2716%27%20height=%2716%27/%3E%3C/svg%3E">
+    `
+  )
+  const image = extraction.nodes.find((node) => node.tag === 'img')
+  expect(image?.box).toMatchObject({ width: 2400, height: 1200 })
+  expect(image?.image).toMatch(/^data:image\/png;base64,/)
+  const bmp = toUint8Array(image?.image?.split(',')[1] ?? '')
+  const png = new DataView(bmp.buffer, bmp.byteOffset, bmp.byteLength)
+  const width = png.getUint32(16)
+  const height = png.getUint32(20)
+  expect(width / height).toBeCloseTo(2, 2)
+  expect(width * height).toBeLessThanOrEqual(4000000)
+  expect(width).toBeGreaterThan(2400)
+  const { graph } = extractedPageToGraph(extraction)
+  const shape = [...graph.getAllNodes()].find((node) => node.name === 'img')
+  expect(shape).toMatchObject({ width: 2400, height: 1200, fills: [{ type: 'IMAGE' }] })
 })
