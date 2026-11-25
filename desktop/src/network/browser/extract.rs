@@ -1,8 +1,11 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::time::{Instant, sleep, timeout_at};
 
 const SCRIPT: &str = include_str!("extract.js");
 const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
+const LAZY_IMAGE_WAIT: Duration = Duration::from_secs(3);
+const LAZY_IMAGE_POLL: Duration = Duration::from_millis(100);
 
 fn validate_result(input: &str, request_id: &str) -> Result<serde_json::Value, String> {
     if input.len() > MAX_PAYLOAD_BYTES {
@@ -23,14 +26,37 @@ pub async fn page(
     view: &tauri::Webview,
     request_id: &str,
     selected: bool,
+    target: &url::Url,
 ) -> Result<serde_json::Value, String> {
     let argument = serde_json::to_string(request_id).map_err(|e| e.to_string())?;
-    evaluate(
-        view,
-        format!("({SCRIPT})({argument}, {selected})"),
-        request_id,
-    )
-    .await
+    let url = serde_json::to_string(target.as_str()).map_err(|e| e.to_string())?;
+    let run = |phase| {
+        evaluate(
+            view,
+            format!("({SCRIPT})({argument}, {selected}, \"{phase}\", {url})"),
+            request_id,
+        )
+    };
+    let first = run("prepare").await?;
+    if first.get("pendingImages").and_then(|value| value.as_bool()) != Some(true) {
+        return Ok(first);
+    }
+
+    let deadline = Instant::now() + LAZY_IMAGE_WAIT;
+    while Instant::now() < deadline {
+        sleep(LAZY_IMAGE_POLL).await;
+        let Ok(state) = timeout_at(deadline, run("status")).await else {
+            break;
+        };
+        let state = state?;
+        match state.get("pendingImages").and_then(|value| value.as_bool()) {
+            Some(false) => break,
+            Some(true) => {}
+            None => return Err("The browser returned invalid image preparation state.".into()),
+        }
+    }
+    // A slow or broken image is still reported by the final extractor at its own element path.
+    run("finish").await
 }
 
 pub(super) async fn evaluate(

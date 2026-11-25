@@ -1,5 +1,7 @@
 // Fixed native operation. The picker can target an existing element; callers supply no page script or selector.
-function extractPage(requestId, selected = false) {
+function extractPage(requestId, selected = false, phase = 'extract', expectedURL = location.href) {
+  const imageStateKey = '__openPenImportImages'
+  const imageSlots = []
   let origin = { x: 0, y: 0 }
   const diagnostics = []
   const nodes = []
@@ -265,19 +267,34 @@ function extractPage(requestId, selected = false) {
     const box = boxOf(rect)
     // A display:contents node has no box, but its rendered descendants still belong to the page.
     const hasBox = rect.width > 0 && rect.height > 0
-    if (hasBox) add({ id, parentId, type: 'element', path, tag, box, style: styleOf(style),
-      ...(tag === 'img' && !contentsHidden ? { image: imageBytes(node, style, path, box) } : {}) })
+    if (hasBox) {
+      const layer = { id, parentId, type: 'element', path, tag, box, style: styleOf(style) }
+      add(layer)
+      if (tag === 'img' && !contentsHidden) imageSlots.push({ node, style, path, box, layer })
+    }
     if (tag === 'img' || contentsHidden) return
     const firstChild = nodes.length
     walkChildren(node, hasBox ? id : parentId, path, depth)
     addGenerated(node, style, rect, hasBox ? id : null, path, depth, firstChild)
   }
   try {
-    if (document.readyState !== 'complete' || document.fonts.status !== 'loaded' || !document.body) throw new Error('Wait for the page to finish loading.')
+    if (location.href !== expectedURL) throw new Error('The preview changed during extraction. Import again.')
     const picked = selected ? window.__openPenElementPicker?.root() : null
     if (selected && !picked) throw new Error('The element selection is no longer available. Select it again.')
     const selection = picked === document.body ? null : picked
     const root = selection ?? document.body
+    const imageState = window[imageStateKey]
+    if (imageState && phase === 'prepare') throw new Error('An editable import is already preparing images.')
+    if (phase === 'status' || phase === 'finish') {
+      if (imageState?.requestId !== requestId) throw new Error('The image preparation expired. Import again.')
+      if (phase === 'finish') delete window[imageStateKey]
+      if (imageState.root !== root || !root?.isConnected || imageState.images.some((image) => !root.contains(image)))
+        throw new Error('The page or selection changed during image preparation. Import again.')
+      if (phase === 'status') return {
+        requestId, url: location.href, pendingImages: imageState.images.some((image) => !image.complete)
+      }
+    }
+    if (document.readyState !== 'complete' || document.fonts.status !== 'loaded' || !root) throw new Error('Wait for the page to finish loading.')
     const rect = root.getBoundingClientRect()
     if (selection) origin = { x: rect.x + scrollX, y: rect.y + scrollY }
     const width = selection ? Math.ceil(rect.width) : Math.max(innerWidth, document.documentElement.scrollWidth, document.body.scrollWidth)
@@ -285,6 +302,25 @@ function extractPage(requestId, selected = false) {
     if (width < 1 || height < 1) throw new Error('The selected element has no visible bounds.')
     if (width > 32768 || height > 32768) throw new Error('This page exceeds the 32768-pixel import dimensions.')
     walk(root, null, root.tagName.toLowerCase(), 0)
+    if (phase === 'prepare') {
+      const images = imageSlots.map(({ node }) => node).filter((image) => !image.complete && image.loading === 'lazy')
+      if (images.length) {
+        const state = { requestId, root, images }
+        window[imageStateKey] = state
+        setTimeout(() => {
+          if (window[imageStateKey] === state) delete window[imageStateKey]
+        }, 8000)
+        for (const image of images) {
+          // Switching to eager resumes the browser's existing image request, including srcset.
+          // Restore the original attribute before layout or any other page script can run.
+          const loading = image.getAttribute('loading')
+          image.loading = 'eager'
+          image.setAttribute('loading', loading)
+        }
+        return { requestId, url: location.href, pendingImages: true }
+      }
+    }
+    for (const { node, style, path, box, layer } of imageSlots) layer.image = imageBytes(node, style, path, box)
     const background = getComputedStyle(document.documentElement).backgroundColor
     return { version: 1, requestId, url: location.href, title: document.title.slice(0, 256),
       width, height, viewportWidth: innerWidth, viewportHeight: innerHeight,

@@ -167,3 +167,47 @@ test('refuses generated text and rotated or overlapping decorations it cannot pr
     )
   ).rejects.toThrow(/Generated ::before.*\n.*Generated ::after.*\n.*Generated ::before/)
 })
+
+test('loads deferred images without scrolling or requesting images in a closed menu', async ({
+  page
+}) => {
+  const requests: string[] = []
+  await page.route('**/lazy-import-*.svg', async (route) => {
+    requests.push(new URL(route.request().url()).pathname)
+    await route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>'
+    })
+  })
+  await page.route('**/lazy-import-fixture', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><style>summary{display:block}</style><h1>Editable heading</h1>
+      <div style="height:6500px"></div>
+      <picture>
+        <source media="(min-width: 1px)" srcset="/lazy-import-responsive.svg">
+        <img id="lazy-asset" loading="LAZY" src="/lazy-import-fallback.svg" width="80" height="60">
+      </picture>
+      <details><summary>Closed menu</summary>
+        <img loading="lazy" src="/lazy-import-hidden.svg" width="80" height="60">
+      </details>`
+    })
+  )
+  await page.goto('/lazy-import-fixture')
+  const requestId = randomUUID()
+  const run = (phase: string, id = requestId) =>
+    page.evaluate<unknown>(
+      `(${extractor})(${JSON.stringify(id)},false,${JSON.stringify(phase)},${JSON.stringify(page.url())})`
+    )
+
+  expect(requests).toEqual([])
+  expect(await run('prepare')).toMatchObject({ pendingImages: true })
+  expect(await run('status', randomUUID())).toMatchObject({ error: expect.any(String) })
+  await expect.poll(() => run('status')).toMatchObject({ pendingImages: false })
+  const result = validateExtractedPage(await run('finish'), requestId, page.url())
+  expect(result.nodes.filter((node) => node.tag === 'img')).toHaveLength(1)
+  expect(result.nodes.find((node) => node.tag === 'img')?.image).toMatch(/^data:image\/png;base64,/)
+  expect(requests).toEqual(['/lazy-import-responsive.svg'])
+  await expect(page.locator('#lazy-asset')).toHaveAttribute('loading', 'LAZY')
+  expect(await page.evaluate(() => scrollY)).toBe(0)
+})
