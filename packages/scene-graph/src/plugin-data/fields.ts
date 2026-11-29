@@ -148,12 +148,44 @@ const sourceLibraryPublicationSchema: v.GenericSchema<unknown, SourceLibraryPubl
   }
 )
 
+const fontCoordinateSchema = v.pipe(v.number(), v.finite())
+const documentFontDeclarationsSchema = v.array(
+  v.strictObject({
+    name: v.pipe(v.string(), v.nonEmpty()),
+    url: v.pipe(v.string(), v.nonEmpty()),
+    style: v.optional(v.picklist(['normal', 'italic'])),
+    weight: v.optional(
+      v.union([fontCoordinateSchema, v.tuple([fontCoordinateSchema, fontCoordinateSchema])])
+    ),
+    axes: v.optional(
+      v.array(
+        v.strictObject({
+          tag: v.pipe(v.string(), v.length(4)),
+          start: v.optional(fontCoordinateSchema),
+          end: v.optional(fontCoordinateSchema)
+        })
+      )
+    )
+  })
+)
+
+export type DocumentFontDeclaration = v.InferOutput<typeof documentFontDeclarationsSchema>[number]
+
+export function parseDocumentFontDeclarations(value: unknown) {
+  return v.safeParse(documentFontDeclarationsSchema, value)
+}
+
 /**
  * Every plugin-data entry OpenPencil writes under {@link OPEN_PENCIL_PLUGIN_ID}: state Figma's
  * format has no field for. Add a key here, never as a string elsewhere, so reading and writing
  * it share one schema.
  */
 export const OPEN_PENCIL_PLUGIN_DATA = {
+  slideOrder: jsonPluginDataField(
+    'brutal:slide-order',
+    'content',
+    v.pipe(v.number(), v.safeInteger(), v.minValue(0))
+  ),
   script: jsonPluginDataField('script', 'content', scriptDefinitionSchema),
   note: jsonPluginDataField('note', 'content', noteDefinitionSchema),
   shaderSlots: jsonPluginDataField(
@@ -176,6 +208,42 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   mainAxisDistribution: textPluginDataField('mainAxisDistribution', 'content', ['SPACE_AROUND']),
   /** Opaque source file identity retained when an imported .pen document is saved again. */
   penFileToken: jsonPluginDataField('penFileToken', 'format', v.string()),
+  penLibraryImports: jsonPluginDataField(
+    'penLibraryImports',
+    'format',
+    v.record(v.string(), v.string())
+  ),
+  penLibraryLayerId: jsonPluginDataField('penLibraryLayerId', 'format', v.string()),
+  penLibraryFontScope: jsonPluginDataField('penLibraryFontScope', 'format', v.string()),
+  penLibraryFontDeclarations: jsonPluginDataField(
+    'penLibraryFontDeclarations',
+    'format',
+    v.record(v.string(), documentFontDeclarationsSchema)
+  ),
+  penLibraryCollection: jsonPluginDataField(
+    'penLibraryCollection',
+    'format',
+    v.object({
+      alias: v.string(),
+      name: v.string(),
+      modes: v.record(v.string(), v.record(v.string(), v.string())),
+      defaultMode: v.string()
+    })
+  ),
+  penLibraryVariable: jsonPluginDataField(
+    'penLibraryVariable',
+    'format',
+    v.object({
+      name: v.string(),
+      type: v.picklist(['BOOLEAN', 'COLOR', 'FLOAT', 'STRING']),
+      values: v.record(v.string(), v.union([v.string(), v.number(), v.boolean()]))
+    })
+  ),
+  documentFontDeclarations: jsonPluginDataField(
+    'documentFontDeclarations',
+    'format',
+    documentFontDeclarationsSchema
+  ),
   nodeContext: jsonPluginDataField('nodeContext', 'content', v.string()),
   deferredFill: jsonPluginDataField(
     'deferredFill',

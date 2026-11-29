@@ -247,7 +247,7 @@ export function createScriptRuntime(editor: Editor, io: IORegistry, options: Scr
   return {
     scriptRuntimeStates: states,
     attachScriptSource,
-    collectScriptSources: async () => {
+    collectScriptSources: async (collection?: { omitUnavailable?: boolean }) => {
       const graph = editor.graph
       const path = options.getDocumentPath()
       const version = sourceVersion
@@ -257,9 +257,12 @@ export function createScriptRuntime(editor: Editor, io: IORegistry, options: Scr
           return uri ? [{ id: node.id, uri, componentId: node.componentId }] : []
         })
       const original = scripts()
-      const entries = await Promise.all(
-        original.map(async ({ id, uri }) => [id, await sourceFor(uri, id)] as const)
-      )
+      const reads = original.map(async ({ id, uri }) => [id, await sourceFor(uri, id)] as const)
+      const entries = collection?.omitUnavailable
+        ? (await Promise.allSettled(reads)).flatMap((result) =>
+            result.status === 'fulfilled' ? [result.value] : []
+          )
+        : await Promise.all(reads)
       if (
         disposed ||
         graph !== editor.graph ||

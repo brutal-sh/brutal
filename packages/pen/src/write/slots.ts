@@ -1,9 +1,11 @@
 import type { ComponentPropertyDefinition, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
 import { copiedComponentLayerId } from '@open-pencil/scene-graph/instances/overrides'
+import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 import { slotOwner, slotPropertyId, slotScope } from '@open-pencil/scene-graph/slots'
 
 import type { PenExportDiagnostic } from './diagnostics'
+import { sourceLayerId } from './instances'
 
 /** Only these mapped slot fields bypass the generic non-default-content refusal. */
 export function createSlotWriter(graph: SceneGraph, diagnostics: PenExportDiagnostic[]) {
@@ -16,8 +18,21 @@ export function createSlotWriter(graph: SceneGraph, diagnostics: PenExportDiagno
   }
   const add = (node: SceneNode, field: string, message: string) =>
     diagnostics.push({ nodeId: node.id, path: `/nodes/${node.id}/${field}`, message })
+  const imports = readPluginData(
+    graph.getNode(graph.rootId)?.pluginData,
+    OPEN_PENCIL_PLUGIN_DATA.penLibraryImports
+  )
+  const linked = new Map<string, SceneNode>()
   const bindings = new Map<string, Map<string, SceneNode[]>>()
   for (const frame of graph.nodes.values()) {
+    const sourceId = readPluginData(frame.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryLayerId)
+    if (
+      frame.type === 'COMPONENT' &&
+      sourceId &&
+      imports &&
+      Object.hasOwn(imports, sourceId.split(':', 1)[0])
+    )
+      linked.set(sourceId, frame)
     const propertyId = slotPropertyId(frame)
     const owner = propertyId && slotOwner(graph, frame)
     if (!propertyId || !owner) continue
@@ -85,14 +100,19 @@ export function createSlotWriter(graph: SceneGraph, diagnostics: PenExportDiagno
         'componentPropertyDefinitions',
         'Slot limits and insertion behavior cannot be represented by .pen suggestions.'
       )
-    const preferred = definition.preferredValues ?? []
-    if (preferred.some((id) => graph.getNode(id)?.type !== 'COMPONENT'))
+    const preferred = (definition.preferredValues ?? []).map(
+      (id) => graph.getNode(id) ?? linked.get(id)
+    )
+    if (preferred.some((target) => target?.type !== 'COMPONENT'))
       add(
         owner,
         'componentPropertyDefinitions',
         'Slot suggestions must name components in this document by ID.'
       )
-    suggestions.set(frame.id, [...preferred])
+    suggestions.set(
+      frame.id,
+      preferred.flatMap((target) => (target ? [sourceLayerId(target)] : []))
+    )
   }
 
   function inspectDefinitions(node: SceneNode) {

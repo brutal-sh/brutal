@@ -30,6 +30,7 @@ import type { TextRenderer } from '#core/canvas/text/renderer'
 import { utf8Length } from '#core/canvas/text/utf8'
 import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE } from '#core/constants'
 import { shownText } from '#core/text/case'
+import { resolveDocumentText } from '#core/text/font/document'
 import { glyphAdvanceSync } from '#core/text/font/glyphs'
 
 /** A list item's indent per level, in ems of the list's first character. */
@@ -371,10 +372,11 @@ function linesWithinHeight(layout: TextLayout, height: number): number {
 /** Lay a text node out as the renderer draws it, at its own width. */
 export function buildParagraph(
   r: TextRenderer,
-  node: ParagraphNode,
+  source: ParagraphNode,
   color?: Float32Array,
   options: ParagraphBuildOptions = {}
 ): TextLayout {
+  const node = resolveDocumentText(r.fontGraph, source)
   const layout = createTextLayout(r, node, color, options)
   const heightTruncation =
     node.textTruncation === 'ENDING' &&

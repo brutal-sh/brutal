@@ -182,7 +182,6 @@ test('Binding a suggested variable resolves the issue and undoes in one step', a
   const swatchItem = panel
     .getByRole('listitem')
     .filter({ has: editor.page.locator(`[data-node-id="${scene.swatchId}"]`) })
-  await swatchItem.hover()
   await swatchItem.getByRole('button', { name: 'Bind to Colors/Brand/500' }).click()
 
   await expect(panel.getByText('Unbound color')).toHaveCount(0)
@@ -221,8 +220,7 @@ test('A suggestion applies to its row only', async () => {
     .getByRole('listitem')
     .filter({ has: editor.page.locator(`[data-node-id="${noteId}"]`) })
 
-  await noteItem.hover()
-  await noteItem.getByRole('button', { name: 'Change to 12 px' }).click()
+  await noteItem.getByRole('button', { name: 'Fix text size to 12 px' }).click()
 
   await expect(panel.getByText('Small text')).toHaveCount(0)
   await expect

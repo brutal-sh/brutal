@@ -1,4 +1,4 @@
-import { compressFigDataSync, renameFigArchive } from '@open-pencil/fig'
+import { compressFigDataSync, figCheckpointRecords, renameFigArchive } from '@open-pencil/fig'
 import {
   nameImagesForFigma,
   placeSlotContent,
@@ -19,7 +19,8 @@ import { cloneSceneGraphForFigExport } from '#core/kiwi/fig/parse/transfer'
 import {
   hasPendingReaderPages,
   populateFigInternalPages,
-  populateReaderExport
+  populateReaderExport,
+  readerCheckpoint
 } from '#core/kiwi/fig/session/document-state'
 import { originalFigArchive } from '#core/kiwi/fig/session/original-archive'
 
@@ -30,6 +31,8 @@ import {
   figFileExtras,
   type FigFileExtrasOptions,
   prepareFigExport,
+  recoveryLayerRecords,
+  reportRecoveryLayerIds,
   type FigExportSetup,
   type KiwiNodeChange
 } from './setup'
@@ -114,7 +117,13 @@ export async function exportFigFile(
     originalArchive && options.documentName
       ? renameFigArchive(originalArchive, options.documentName)
       : originalArchive
-  if (reused) return reused === originalArchive ? reused.slice() : reused
+  if (reused) {
+    if (options.onRecoveryLayerIds) {
+      const checkpoint = readerCheckpoint(sourceGraph)
+      if (checkpoint) reportRecoveryLayerIds(options, sourceGraph, figCheckpointRecords(checkpoint))
+    }
+    return reused === originalArchive ? reused.slice() : reused
+  }
   return withFigExportRuntime(
     sourceGraph,
     options.ck,
@@ -189,6 +198,8 @@ async function writeFigFile(
   }
 
   const imageNames = nameImagesForFigma(nodeChanges, graph.images)
+  if (options.onRecoveryLayerIds)
+    reportRecoveryLayerIds(options, graph, recoveryLayerRecords(setup))
   const kiwiData = compiled.encodeMessage(msg)
   const extras = await figFileExtras(graph, imageNames, options)
 

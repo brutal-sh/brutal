@@ -6,8 +6,9 @@ import {
   DropdownMenuRoot,
   DropdownMenuTrigger
 } from 'reka-ui'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
+import type { LintFixRequest } from '@open-pencil/core/lint'
 import { useDesignCheckMessages } from '@open-pencil/vue/i18n'
 
 import AppButton from '@/components/ui/button/AppButton.vue'
@@ -22,13 +23,14 @@ import IssueRow from './IssueRow.vue'
 import type { IssueGroupView, IssueRowView } from './types'
 import { designCheck } from './ui'
 
-const { group } = defineProps<{ group: IssueGroupView }>()
+const { group, scopeKey } = defineProps<{ group: IssueGroupView; scopeKey?: string }>()
 const open = defineModel<boolean>('open', { default: true })
 const emit = defineEmits<{
   openRow: [row: IssueRowView]
   hoverRow: [row: IssueRowView | null]
   fix: [row: IssueRowView]
   fixAll: []
+  fixSelected: [fixes: LintFixRequest[]]
   turnOff: []
   showMore: []
 }>()
@@ -40,6 +42,51 @@ const itemCls = menuItem({ justify: 'start' })
 const menuOpen = ref(false)
 
 const hiddenCount = computed(() => group.count - group.rows.length)
+const selecting = ref(false)
+const selected = ref(new Set<string>())
+const canSelect = computed(() => group.batchFindings.some((finding) => finding.fix))
+const chosen = computed(() =>
+  group.batchFindings.filter((finding) => selected.value.has(finding.id))
+)
+const fixes = computed(() => chosen.value.flatMap(({ fix }) => (fix ? [fix] : [])))
+const skipped = computed(() => chosen.value.length - fixes.value.length)
+
+function leaveSelection() {
+  selecting.value = false
+  selected.value.clear()
+}
+
+watch(() => scopeKey, leaveSelection)
+watch(
+  () => group.batchFindings,
+  (findings) => {
+    if (selected.value.size === 0) return
+    const inScope = new Set(findings.map(({ id }) => id))
+    for (const id of selected.value) {
+      if (!inScope.has(id)) selected.value.delete(id)
+    }
+  }
+)
+
+function toggleSelection() {
+  if (selecting.value) leaveSelection()
+  else selecting.value = true
+}
+
+function selectAll() {
+  selected.value = new Set(group.batchFindings.map(({ id }) => id))
+}
+
+function checkFinding(id: string, checked: boolean) {
+  if (checked) selected.value.add(id)
+  else selected.value.delete(id)
+}
+
+function applySelected() {
+  if (fixes.value.length === 0) return
+  emit('fixSelected', fixes.value)
+  leaveSelection()
+}
 </script>
 
 <template>
@@ -64,7 +111,12 @@ const hiddenCount = computed(() => group.count - group.rows.length)
       <span :class="styles.groupCount()">{{ group.count }}</span>
     </template>
     <template #actions>
-      <AppButton v-if="group.fixes.length > 1" color="primary" size="xs" @click="emit('fixAll')">
+      <AppButton
+        v-if="group.fixes.length > 1 && !selecting"
+        color="primary"
+        size="xs"
+        @click="emit('fixAll')"
+      >
         {{
           group.bindsOnly
             ? messages.bindAll({ count: group.fixes.length })
@@ -90,11 +142,48 @@ const hiddenCount = computed(() => group.count - group.rows.length)
       </DropdownMenuRoot>
     </template>
 
+    <div v-if="canSelect || selecting" :class="styles.batchToolbar()">
+      <AppButton size="xs" :aria-pressed="selecting" @click="toggleSelection">
+        {{ selecting ? messages.doneSelecting : messages.selectFindings }}
+      </AppButton>
+      <template v-if="selecting">
+        <AppButton
+          size="xs"
+          :disabled="chosen.length === group.batchFindings.length"
+          @click="selectAll"
+        >
+          {{ messages.selectAllFindings({ count: group.batchFindings.length }) }}
+        </AppButton>
+        <AppButton v-if="chosen.length" size="xs" @click="selected.clear()">
+          {{ messages.clearFindingSelection }}
+        </AppButton>
+        <AppButton
+          size="xs"
+          color="primary"
+          variant="outline"
+          :disabled="fixes.length === 0"
+          @click="applySelected"
+        >
+          {{ messages.fixSelectedFindings({ count: fixes.length }) }}
+        </AppButton>
+        <div :class="styles.batchStatus()" role="status">
+          <span>{{ messages.selectedFindingsCount({ count: chosen.length }) }}</span>
+          <span v-if="skipped">{{ messages.skippedFindingsCount({ count: skipped }) }}</span>
+          <span v-if="hiddenCount">{{
+            messages.selectAllIncludesHidden({ count: hiddenCount })
+          }}</span>
+        </div>
+      </template>
+    </div>
+
     <ul :class="styles.rows()">
       <IssueRow
         v-for="row in group.rows"
         :key="row.issue.id"
         :row="row"
+        :selecting="selecting"
+        :checked="selected.has(row.issue.id)"
+        @check="(checked) => checkFinding(row.issue.id, checked)"
         @open="emit('openRow', row)"
         @hover="(hovered) => emit('hoverRow', hovered ? row : null)"
         @fix="emit('fix', row)"

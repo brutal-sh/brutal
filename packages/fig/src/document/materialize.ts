@@ -51,6 +51,8 @@ export interface DocumentAssemblyOptions extends InterpretInstanceOptions {
   /** Explicitly preserve expression-valued variables without evaluating them. */
   onUnsupportedVariableExpression?: (diagnostic: UnsupportedVariableExpressionDiagnostic) => void
   onUnresolvedBinding?: (diagnostic: BindingReferenceDiagnostic) => void
+  /** Local recovery records can retain the editor IDs changed by serialization. */
+  recoveryLayerIds?: ReadonlyArray<readonly [string, string]>
 }
 
 /** Assemble every page of an archive into one graph. */
@@ -76,6 +78,7 @@ export interface AssemblyState {
   nextImportedId: number
   /** Every GUID the archive's records keep, on pages loaded or not; minted ids skip them. */
   recordIds: ReadonlySet<string>
+  recoveryLayerIds: ReadonlyMap<string, string>
   sources: Map<string, string>
   components: Map<string, MaterializedComponentOccurrence>
   componentIds: Map<string, string>
@@ -87,6 +90,7 @@ export interface AssemblyState {
 export interface FigSessionCheckpoint {
   /** Continuation of the import's counter ids, including ids consumed then deleted. */
   nextImportedId?: number
+  recoveryLayerIds?: Array<[string, string]>
   sources: Array<[string, string]>
   componentIds: Array<[string, string]>
   savedSizeNodeIds: string[]
@@ -136,7 +140,8 @@ function restoreAssemblyState(
   return {
     graph,
     nextImportedId: checkpoint.nextImportedId ?? inferNextImportedId(graph),
-    recordIds: reader.recordIds,
+    recordIds: withRecoveryIds(reader.recordIds, checkpoint.recoveryLayerIds),
+    recoveryLayerIds: new Map(checkpoint.recoveryLayerIds),
     components,
     sources: new Map(checkpoint.sources),
     componentIds: new Map(checkpoint.componentIds),
@@ -163,6 +168,7 @@ export function createFigDocumentSession(
     checkpoint(): FigSessionCheckpoint {
       return structuredClone({
         nextImportedId: state.nextImportedId,
+        ...(state.recoveryLayerIds.size ? { recoveryLayerIds: [...state.recoveryLayerIds] } : {}),
         sources: [...state.sources],
         componentIds: [...state.componentIds],
         savedSizeNodeIds: [...state.savedSizeNodes],
@@ -286,6 +292,26 @@ function documentRootId(document: NodeChange, recordIds: ReadonlySet<string>): s
   return document.guid && guidToString(document.guid)
 }
 
+function withRecoveryIds(
+  ids: ReadonlySet<string>,
+  recoveryIds?: ReadonlyArray<readonly [string, string]>
+): ReadonlySet<string> {
+  return recoveryIds?.length ? new Set([...ids, ...recoveryIds.map(([, id]) => id)]) : ids
+}
+
+function recoveryLayerIdMap(
+  ids: ReadonlySet<string>,
+  entries: DocumentAssemblyOptions['recoveryLayerIds'] = []
+): Map<string, string> {
+  const aliases = new Map(entries.filter(([guid]) => ids.has(guid)))
+  const targets = new Set<string>()
+  for (const id of aliases.values()) {
+    if (targets.has(id) || (ids.has(id) && !aliases.has(id))) return new Map()
+    targets.add(id)
+  }
+  return aliases
+}
+
 function createAssemblyState(
   reader: ReturnType<typeof createDocumentReader>,
   options: DocumentAssemblyOptions
@@ -294,13 +320,18 @@ function createAssemblyState(
   // inspection, patches, and rooms. Authored entities use the production allocator even when
   // created in a previously imported graph.
   const document = reader.documentRecord
-  const { recordIds } = reader
-  const imported = createImportedGraph(document && documentRootId(document, recordIds), recordIds)
+  const recoveryLayerIds = recoveryLayerIdMap(reader.recordIds, options.recoveryLayerIds)
+  const recordIds = withRecoveryIds(reader.recordIds, [...recoveryLayerIds])
+  const imported = createImportedGraph(
+    document && documentRootId(document, reader.recordIds),
+    recordIds
+  )
   const { graph } = imported
   const state: AssemblyState = {
     graph,
     nextImportedId: imported.nextImportedId,
     recordIds,
+    recoveryLayerIds,
     sources: new Map(),
     components: new Map(),
     componentIds: new Map(),
@@ -417,8 +448,10 @@ function materializeReaderInto(
     }
   }
   /** A record's layer keeps the record's GUID, unless a layer has it already: a repeated record. */
-  const recordId = ({ sourceId }: InstanceOccurrence): string | undefined =>
-    graph.isEntityIdTaken(sourceId) ? undefined : sourceId
+  const recordId = ({ sourceId }: InstanceOccurrence): string | undefined => {
+    const id = state.recoveryLayerIds.get(sourceId) ?? sourceId
+    return graph.isEntityIdTaken(id) ? undefined : id
+  }
   /** Generated frames whose records name other layers, linked once the pass has made them. */
   const linked: Array<{ node: SceneNode; record: NodeChange }> = []
   const createShells = (occurrence: InstanceOccurrence, parentId: string): void => {

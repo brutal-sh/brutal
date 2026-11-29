@@ -13,6 +13,7 @@ import { useEditorCommands } from '@open-pencil/vue/editor/commands'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
+import { stepCanvasZoom } from '@/app/editor/canvas/zoom'
 import {
   setCommentsOnCanvas,
   setDesignIssuesOnCanvas,
@@ -38,7 +39,8 @@ const menuCls = useMenuUI({ content: 'min-w-52' })
 const itemCls = menuItem({ justify: 'start', class: 'relative pl-7' })
 
 function zoomPercent() {
-  return Math.round(store.state.zoom * 100)
+  const percent = store.state.zoom * 100
+  return percent < 10 ? Number(percent.toPrecision(2)) : Math.round(percent)
 }
 
 function startEditing() {
@@ -48,9 +50,10 @@ function startEditing() {
 }
 
 function commitInput() {
-  const parsed = Number.parseInt(inputValue.value, 10)
-  if (!Number.isNaN(parsed) && parsed > 0) {
-    store.zoomToLevel(parsed / 100)
+  const input = inputValue.value.trim()
+  if (/^(?:\d+(?:\.\d+)?|\.\d+)\s*%?$/.test(input)) {
+    const percent = Number.parseFloat(input)
+    if (Number.isFinite(percent) && percent > 0) store.zoomToLevel(percent / 100)
   }
   editing.value = false
 }
@@ -72,16 +75,6 @@ function togglePixelGrid() {
 function toggleRemoteCursors() {
   store.state.showRemoteCursors = !store.state.showRemoteCursors
   store.requestRepaint()
-}
-
-function zoomIn() {
-  const center = store.viewportCanvasCenter()
-  store.applyZoom(-100, center.x, center.y)
-}
-
-function zoomOut() {
-  const center = store.viewportCanvasCenter()
-  store.applyZoom(100, center.x, center.y)
 }
 
 const ZOOM_PRESETS = [
@@ -151,11 +144,11 @@ watch(open, (v) => {
 
           <DropdownMenuSeparator :class="menuCls.separator" />
 
-          <DropdownMenuItem :class="itemCls" @select="zoomIn">
+          <DropdownMenuItem :class="itemCls" @select="stepCanvasZoom(store, 'in')">
             <span class="flex-1">{{ menuText.zoomIn }}</span>
             <AppShortcutText>{{ appMenuShortcutLabel('zoom-in') }}</AppShortcutText>
           </DropdownMenuItem>
-          <DropdownMenuItem :class="itemCls" @select="zoomOut">
+          <DropdownMenuItem :class="itemCls" @select="stepCanvasZoom(store, 'out')">
             <span class="flex-1">{{ menuText.zoomOut }}</span>
             <AppShortcutText>{{ appMenuShortcutLabel('zoom-out') }}</AppShortcutText>
           </DropdownMenuItem>

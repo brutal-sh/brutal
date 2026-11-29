@@ -68,7 +68,7 @@ export async function openRecentDocument(
 ): Promise<void> {
   try {
     if (document.kind === 'local') {
-      await openFileFromPath(document.path)
+      await openFileFromPath(document.path, { reselectIfDenied: true })
       return
     }
     const location = storageLocationOf(document)

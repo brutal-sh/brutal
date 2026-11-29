@@ -13,7 +13,9 @@ export function downloadNameFromPath(path: string): string {
 }
 
 export function documentDownloadName(fileName: string, sourceFormat: string): string {
-  return sourceFormat === 'fig' || sourceFormat === 'pen'
-    ? fileName
-    : `${filename(fileName) ?? fileName}.fig`
+  return isWritableDocumentFormat(sourceFormat) ? fileName : `${filename(fileName) ?? fileName}.fig`
+}
+
+export function isWritableDocumentFormat(format: string): boolean {
+  return format === 'brut' || format === 'fig' || format === 'pen'
 }

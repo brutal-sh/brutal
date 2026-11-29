@@ -211,6 +211,7 @@ export interface NavigationState {
 export interface EditorState extends EditorSharedState, EditorViewState {}
 
 export interface ClipboardImageResolution {
+  source?: 'pen'
   total: number
   missing: number
   fetchAttempted: boolean

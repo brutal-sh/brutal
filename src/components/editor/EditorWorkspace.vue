@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useLocalStorage } from '@vueuse/core'
+import { useDocumentVisibility, useLocalStorage } from '@vueuse/core'
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle, ToolbarButton } from 'reka-ui'
 import { tv } from 'tailwind-variants'
 import { computed, nextTick, onScopeDispose, provide, ref, useTemplateRef, watch } from 'vue'
@@ -19,6 +19,7 @@ import { authorizeBrowserExport } from '@/app/browser-preview/native'
 import { browserViewportPreferences } from '@/app/browser-preview/preferences'
 import { isVersionHistoryOpen } from '@/app/cloud/integration'
 import { provideTabEditorStore } from '@/app/editor/active-store'
+import { stepCanvasZoom } from '@/app/editor/canvas/zoom'
 import { openVariablesDialog } from '@/app/editor/tokens/dialog'
 import { consumeHomeBrowserRequest } from '@/app/home/creation'
 import { appRuntimeConfig } from '@/app/runtime/config'
@@ -57,9 +58,14 @@ const showChrome = appRuntimeConfig.showChrome
  * its store are fixed for its lifetime, and its editor UI stays bound to that document rather
  * than following the active tab to the next document when this one closes.
  */
-const { tab } = defineProps<{ tab: Tab }>()
+const { tab, headerActions } = defineProps<{ tab: Tab; headerActions: HTMLElement | null }>()
 const store = tab.store
 provideTabEditorStore(store)
+watch(
+  useDocumentVisibility(),
+  (visibility) => store.preparationController.setPresentationVisible(visibility === 'visible'),
+  { immediate: true, flush: 'sync' }
+)
 const { isMobile } = useViewportKind()
 const initialSidebarWidth = loadSidebarWidth()
 const inspectorPinned = ref(false)
@@ -148,10 +154,6 @@ function rememberLayout(layout: number[]) {
   emit('headerWidth', layout.length === 3 ? (layout[0] ?? 0) + (layout[1] ?? 0) : 100)
   if (layout.length === 2 && sidebar.value) saveSidebarWidth(sidebar.value.getSize())
 }
-function zoom(delta: number) {
-  const center = store.viewportCanvasCenter()
-  store.applyZoom(delta, center.x, center.y)
-}
 const horizontalSplitterStyles = tv(splitterTheme)({ direction: 'horizontal' })
 /** One canvas previewing takes the whole window, in the canvas-only layout; split view keeps panels. */
 const playingAlone = computed(() => store.state.play !== null && store.visiblePaneCount.value <= 1)
@@ -185,7 +187,7 @@ const { pending: roomPending } = useRoomActions()
       :default-size="initialSidebarWidth"
       :min-size="SIDEBAR_WIDTH.min"
       :max-size="SIDEBAR_WIDTH.max"
-      class="flex min-w-0 pt-12"
+      class="flex min-w-0 pt-(--workspace-header-inset)"
     >
       <WorkspaceSidebar
         :composer-target="layout[0] === 0 ? floatingComposer : null"
@@ -209,7 +211,7 @@ const { pending: roomPending } = useRoomActions()
           <CanvasSplitRoot />
           <ActiveRoomOverlay />
           <div
-            class="absolute top-14 left-2 z-10 size-9 rounded-full border border-island-border bg-panel p-[3px]"
+            class="absolute top-[calc(var(--workspace-header-inset)+0.5rem)] left-2 z-10 size-9 rounded-full border border-island-border bg-panel p-[3px]"
           >
             <IconButton
               label="Toggle sidebar"
@@ -253,7 +255,7 @@ const { pending: roomPending } = useRoomActions()
             v-show="inspectorVisible"
             data-canvas-obstacle
             :class="compactInspectorCollapsed ? 'h-10' : 'bottom-0'"
-            class="absolute top-[50px] right-0 z-10 flex w-[221px] flex-col overflow-hidden rounded-[14px] bg-panel shadow-lg after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-island-border after:ring-inset"
+            class="absolute top-[calc(var(--workspace-header-inset)+2px)] right-0 z-10 flex w-[221px] flex-col overflow-hidden rounded-[14px] bg-panel shadow-lg after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-island-border after:ring-inset"
           >
             <PropertiesPanel v-model:collapsed="inspectorCollapsed" :agent-on-left="true" />
           </div>
@@ -262,11 +264,11 @@ const { pending: roomPending } = useRoomActions()
             class="absolute bottom-0 z-10 flex items-center gap-1 rounded-[20px] border border-island-border bg-panel p-0.5"
             :class="inspectorVisible && !compactInspectorCollapsed ? 'right-[229px]' : 'right-0'"
           >
-            <IconButton label="Zoom out" size="sm" @click="zoom(100)"
+            <IconButton label="Zoom out" size="sm" @click="stepCanvasZoom(store, 'out')"
               ><icon-lucide-minus class="size-4"
             /></IconButton>
             <ZoomDropdown canvas />
-            <IconButton label="Zoom in" size="sm" @click="zoom(-100)"
+            <IconButton label="Zoom in" size="sm" @click="stepCanvasZoom(store, 'in')"
               ><icon-lucide-plus class="size-4"
             /></IconButton>
           </div>
@@ -276,42 +278,44 @@ const { pending: roomPending } = useRoomActions()
             :class="inspectorVisible && !compactInspectorCollapsed ? 'right-[245px]' : 'right-4'"
           />
         </div>
-        <div
-          data-canvas-obstacle
-          class="absolute top-0 right-0 z-20 flex h-[42px] items-center gap-1 rounded-full border border-island-border bg-panel px-2"
-        >
-          <CollabPanel class="min-w-0" />
-          <PresentationControl />
-          <IconButton
-            v-if="IS_TAURI"
-            label="Browser preview"
-            data-test-id="browser-preview-open"
-            size="sm"
-            @click="browserOpen = true"
+        <Teleport v-if="headerActions" :to="headerActions">
+          <div
+            data-canvas-obstacle
+            class="flex h-[42px] items-center gap-1 rounded-full border border-island-border bg-panel px-2"
           >
-            <icon-lucide-globe class="size-4" />
-          </IconButton>
-          <IconButton
-            label="Toggle inspector"
-            size="sm"
-            :toggle="true"
-            :active="inspectorPinned"
-            @click="inspectorPinned = !inspectorPinned"
-          >
-            <icon-lucide-panel-right class="size-4" />
-          </IconButton>
-          <IconButton
-            :label="
-              editor.startPreview({
-                shortcut: formatShortcut(appMenuShortcut('toggle-preview')) ?? ''
-              })
-            "
-            data-test-id="editor-start-preview"
-            @click="store.startPlay()"
-          >
-            <icon-lucide-play class="size-3.5" />
-          </IconButton>
-        </div>
+            <CollabPanel class="min-w-0" />
+            <PresentationControl />
+            <IconButton
+              v-if="IS_TAURI"
+              label="Browser preview"
+              data-test-id="browser-preview-open"
+              size="sm"
+              @click="browserOpen = true"
+            >
+              <icon-lucide-globe class="size-4" />
+            </IconButton>
+            <IconButton
+              label="Toggle inspector"
+              size="sm"
+              :toggle="true"
+              :active="inspectorPinned"
+              @click="inspectorPinned = !inspectorPinned"
+            >
+              <icon-lucide-panel-right class="size-4" />
+            </IconButton>
+            <IconButton
+              :label="
+                editor.startPreview({
+                  shortcut: formatShortcut(appMenuShortcut('toggle-preview')) ?? ''
+                })
+              "
+              data-test-id="editor-start-preview"
+              @click="store.startPlay()"
+            >
+              <icon-lucide-play class="size-3.5" />
+            </IconButton>
+          </div>
+        </Teleport>
         <Teleport
           v-if="browserOpen"
           :to="browserTarget ?? undefined"
@@ -324,7 +328,7 @@ const { pending: roomPending } = useRoomActions()
             :session="browserSession"
             :class="
               codingMode
-                ? 'absolute top-[50px] right-0 bottom-0 left-2 z-20 overflow-hidden rounded-[20px] border border-island-border'
+                ? 'absolute top-[calc(var(--workspace-header-inset)+2px)] right-0 bottom-0 left-2 z-20 overflow-hidden rounded-[20px] border border-island-border'
                 : ''
             "
           />

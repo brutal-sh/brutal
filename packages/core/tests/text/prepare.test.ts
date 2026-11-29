@@ -14,6 +14,24 @@ function graphWithText(text: string) {
   return { graph, nodeIds: [node.id] }
 }
 
+test('prepares each face once with characters from all layers and the export', async () => {
+  const graph = new SceneGraph()
+  const page = graph.getPages()[0].id
+  graph.createNode('TEXT', page, { text: 'A', fontFamily: 'Inter' })
+  graph.createNode('TEXT', page, { text: 'B', fontFamily: 'Inter' })
+  graph.createNode('TEXT', page, { text: 'C', fontFamily: 'Inter', fontWeight: 600 })
+  const load = spyOn(fontManager, 'loadFont').mockResolvedValue(null)
+  try {
+    await prepareGraphFonts(graph, [page], '!')
+    expect(load.mock.calls).toEqual([
+      ['Inter', 'Regular', 'ABC!'],
+      ['Inter', 'SemiBold', 'ABC!']
+    ])
+  } finally {
+    load.mockRestore()
+  }
+})
+
 /**
  * Where nothing draws platform emoji, Noto Color Emoji is fetched for the emoji a text's layout
  * leaves to the emoji metrics font, and only those: a symbol the text font has stays text and

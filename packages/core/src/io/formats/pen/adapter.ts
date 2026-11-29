@@ -5,6 +5,7 @@ import {
   parsePenDocument,
   penAssets,
   writePenDocument,
+  withPenLibraries,
   type PenDocument,
   type PenOverride
 } from '@open-pencil/pen'
@@ -19,9 +20,12 @@ import { extractExportGraph } from '#core/io/subgraph'
 import type { ExportResult, IOContext, IOFormatAdapter, ReadDocumentInput } from '#core/io/types'
 import { layoutAuthoredNodes } from '#core/layout'
 import { withTextMeasurer } from '#core/layout/text-measurement'
+import { loadDocumentFonts } from '#core/text/font/document/load'
 import { prepareGraphFonts } from '#core/text/prepare'
 
 import { loadPenIcons } from './icons'
+import { readPenImageFile } from './image-files'
+import { readPenLibraries } from './libraries'
 
 /**
  * An image's bytes: a data URL decoded by the platform's own URL handling, a file through the
@@ -31,8 +35,8 @@ async function loadPenImage(
   url: string,
   input: Pick<ReadDocumentInput, 'readAsset'>
 ): Promise<Uint8Array | null> {
+  if (!isDataURL(url)) return readPenImageFile(input.readAsset, url)
   try {
-    if (!isDataURL(url)) return (await input.readAsset?.(url)) ?? null
     // Through `URL`, which lowercases the scheme for runtimes that only fetch `data:`.
     return new Uint8Array(await (await fetch(new URL(url))).arrayBuffer())
   } catch {
@@ -82,8 +86,10 @@ export async function readPenDocumentGraph(
   input: Pick<ReadDocumentInput, 'readAsset'>,
   context?: IOContext
 ): Promise<SceneGraph> {
-  assertPenCompatible(doc)
-  const assets = penAssets(doc)
+  const libraries = await readPenLibraries(doc, input.readAsset)
+  const combined = libraries ? withPenLibraries(doc, libraries) : doc
+  assertPenCompatible(combined)
+  const assets = penAssets(combined)
   const [images, icons, shaders] = await Promise.all([
     loadPenImages(assets.images, input),
     loadPenIcons(assets.icons, context?.icons ?? defaultIcons),
@@ -93,29 +99,33 @@ export async function readPenDocumentGraph(
   const build = () =>
     buildPenGraph(doc, {
       images,
+      libraries,
       icons: icons.source,
       shaders,
       layout: (target) =>
         layoutAuthoredNodes(
           target,
-          target.getPages().map((page) => page.id)
+          target.getPages(Boolean(libraries)).map((page) => page.id)
         )
     })
   let graph = build()
   if (await icons.loadMissing()) graph = build()
-  const pages = graph.getPages().map((page) => page.id)
+  await loadDocumentFonts(graph, input)
+  const pages = graph.getPages(Boolean(libraries)).map((page) => page.id)
   const fonts = await prepareGraphFonts(graph, pages)
   if (fonts.faces.length) {
     const ck = context?.canvasKit ?? (await getCanvasKit())
     // Pen text uses the canvas paragraph metrics regardless of other open documents.
-    await withTextShaper(ck, async (_shape, measure) =>
-      withTextMeasurer(measure, () => layoutAuthoredNodes(graph, pages))
+    await withTextShaper(
+      ck,
+      async (_shape, measure) => withTextMeasurer(measure, () => layoutAuthoredNodes(graph, pages)),
+      graph
     )
   }
   return graph
 }
 
-const penExtensions = ['pen', 'brut']
+const penExtensions = ['pen']
 
 export const penFormat: IOFormatAdapter<'pen'> = {
   id: 'pen',

@@ -40,6 +40,7 @@ export type LintFixProperty =
 export type LintFix =
   | { kind: 'bind-variable'; path: string; variableId: string; variableName: string }
   | { kind: 'set'; changes: Readonly<Partial<Record<LintFixProperty, number>>> }
+  | { kind: 'adjust-text-contrast'; color: string; background: string; ratio: number }
   /** Turns a group into a frame in place, keeping its children, bounds and look. */
   | { kind: 'convert-to-frame' }
   /** Deletes the layer with its children. */
@@ -107,6 +108,8 @@ export interface LintNode {
    */
   textStyles?: { fontSize: number; fontWeight: number }[]
   styleRunCount: number
+  simpleContrastPaint?: boolean
+  linkedTextPaint?: boolean
   boundVariables: Record<string, string>
   fills: Array<{
     type: string

@@ -1,13 +1,23 @@
 import * as v from 'valibot'
 
 import { SceneGraph } from '@open-pencil/scene-graph'
-import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
+import {
+  OPEN_PENCIL_PLUGIN_DATA,
+  parseDocumentFontDeclarations,
+  withPluginData
+} from '@open-pencil/scene-graph/plugin-data'
 
 import { assertPenCompatible } from './compatibility'
-import { pathNetwork } from './geometry'
+import { createPathNetworkBuilder } from './geometry'
 import { removeUnusedIconComponents } from './icons'
 import { createImageStore } from './images'
 import { inAncestorThemes, populateInstances } from './instances'
+import {
+  assertLinkedInstances,
+  installLibraryDefinitions,
+  withPenLibraries,
+  type PenLinkedLibraries
+} from './libraries'
 import { createSceneNode, redrawIconAtLaidOutSize, type Build, type PenIconSource } from './nodes'
 import { normalizeNoteReferences } from './notes/normalize'
 import { placeLayers } from './placement'
@@ -24,6 +34,8 @@ export interface PenReadOptions {
   layout?(graph: SceneGraph): void
   /** The image files the document's paints name, by their URL in it; see `penAssets`. */
   images?: ReadonlyMap<string, Uint8Array>
+  /** Definitions resolved by the host from the document's relative library imports. */
+  libraries?: PenLinkedLibraries
   /** GLSL sources loaded by the host, keyed by the shader URL. */
   shaders?: ReadonlyMap<string, string>
   /** Where icon glyphs come from; icons are empty frames without it. */
@@ -52,6 +64,7 @@ function groupsInFlow(graph: SceneGraph, groupIds: Iterable<string>): boolean {
  * once laid out, and redraws each icon laying out sized.
  */
 function drawAtFinalSize(build: Build, laidOut: boolean): void {
+  const pathNetwork = createPathNetworkBuilder(build.effective.values())
   for (const [id, pen] of build.effective) {
     const node = build.graph.getNode(id)
     if (!node) continue
@@ -82,15 +95,31 @@ export function parsePenDocument(json: string): PenDocument {
 }
 
 /** Builds the scene graph of a document `parsePenDocument` read. */
-export function buildPenGraph(doc: PenDocument, options: PenReadOptions = {}): SceneGraph {
+export function buildPenGraph(source: PenDocument, options: PenReadOptions = {}): SceneGraph {
+  const imports = options.libraries ? source.imports : undefined
+  const authoredCount = source.children.length
+  let doc = options.libraries ? withPenLibraries(source, options.libraries) : source
   assertPenCompatible(doc)
   doc = normalizeNoteReferences(doc)
   const graph = new SceneGraph()
-  if (doc.fileToken !== undefined) {
-    graph.updateNode(graph.rootId, {
-      pluginData: withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penFileToken, doc.fileToken)
-    })
+  const fonts = parseDocumentFontDeclarations(doc.fonts)
+  let pluginData = withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penFileToken, doc.fileToken)
+  if (imports)
+    pluginData = withPluginData(pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports, imports)
+  if (fonts.success && fonts.output.length) {
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.documentFontDeclarations,
+      fonts.output
+    )
   }
+  if (options.libraries && Object.keys(options.libraries.fonts).length)
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penLibraryFontDeclarations,
+      options.libraries.fonts
+    )
+  if (pluginData.length) graph.updateNode(graph.rootId, { pluginData })
 
   for (const page of graph.getPages(true)) {
     graph.deleteNode(page.id)
@@ -98,7 +127,7 @@ export function buildPenGraph(doc: PenDocument, options: PenReadOptions = {}): S
 
   const build: Build = {
     graph,
-    ctx: buildVarContext(graph, doc),
+    ctx: buildVarContext(graph, source, options.libraries?.variableSources),
     images: createImageStore(graph, options.images, options.shaders),
     icons: options.icons,
     components: new Map(),
@@ -113,9 +142,11 @@ export function buildPenGraph(doc: PenDocument, options: PenReadOptions = {}): S
   collectComponents(doc.children, build.components)
 
   const page = graph.addPage(doc.children[0]?.name ?? 'Page 1')
-  for (const child of doc.children) createSceneNode(child, page.id, build)
+  for (const child of doc.children.slice(0, authoredCount)) createSceneNode(child, page.id, build)
+  installLibraryDefinitions(build, doc.children.slice(authoredCount))
   installPenSlots(build)
   populateInstances(build)
+  if (imports) assertLinkedInstances(build, imports)
 
   options.layout?.(graph)
   drawAtFinalSize(build, options.layout !== undefined)

@@ -15,6 +15,13 @@ import {
  * `$name` reference in place of the value. Legacy parsing retains unrecognized fields for inspection.
  */
 
+export const PEN_SLIDE_METADATA_TYPE = 'brutal:slide-order'
+
+export const penSlideMetadataSchema = v.strictObject({
+  type: v.literal(PEN_SLIDE_METADATA_TYPE),
+  order: v.pipe(v.number(), v.safeInteger(), v.minValue(0))
+})
+
 const numSchema = v.union([v.number(), v.string()])
 const boolSchema = v.union([v.boolean(), v.string()])
 const strSchema = v.string()
@@ -34,6 +41,14 @@ export interface PenOverride extends NodeFields {
 export interface PenNode extends PenOverride {
   type: string
   id: string
+  metadata?: unknown
+}
+
+function projectSlideMetadata(node: PenNode): PenNode {
+  if (node.type === 'frame' && v.safeParse(penSlideMetadataSchema, node.metadata).success)
+    return node
+  const { metadata: _metadata, ...fields } = node
+  return fields
 }
 
 // The ordinary parser retains vendor fields so compatibility diagnostics can identify
@@ -283,13 +298,18 @@ function createPenSchemas(project: boolean) {
     )
   })
 
-  const nodeSchema: v.GenericSchema<unknown, PenNode> = object({
+  const nodeShape: v.GenericSchema<unknown, PenNode> = object({
     ...nodeFields,
+    metadata: v.optional(v.unknown()),
     type: strSchema,
     id: strSchema,
     children: v.optional(v.array(v.lazy(() => nodeSchema))),
     descendants: v.optional(v.record(strSchema, overrideSchema))
   })
+
+  const nodeSchema: v.GenericSchema<unknown, PenNode> = project
+    ? v.pipe(nodeShape, v.transform(projectSlideMetadata))
+    : nodeShape
 
   const variableScalarSchema = v.union([v.string(), v.number(), v.boolean()])
 
@@ -351,9 +371,10 @@ export type PenEffect = v.InferOutput<(typeof legacy)['effectSchema']>
 export type PenSides = v.InferOutput<(typeof legacy)['sidesSchema']>
 export type PenNumber = v.InferOutput<typeof numSchema>
 
-// pen.dev accepts JSON comments. Keep whitespace/strict JSON parsing so token boundaries,
-// malformed input, unterminated block comments and trailing commas remain errors.
-export const penFileSchema = v.pipe(
+const plainSourceSchema = v.pipe(v.string(), v.parseJson())
+
+// .pen files can include comments. Keep whitespace so comment removal cannot join tokens.
+const commentedSourceSchema = v.pipe(
   v.string(),
   v.transform((source) =>
     // The library only terminates line comments on LF/CRLF. Raw CR is illegal inside JSON
@@ -363,6 +384,10 @@ export const penFileSchema = v.pipe(
       trailingCommas: false
     })
   ),
-  v.parseJson(),
+  v.parseJson()
+)
+
+export const penFileSchema = v.pipe(
+  v.union([plainSourceSchema, commentedSourceSchema]),
   penDocumentSchema
 )

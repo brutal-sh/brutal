@@ -4,7 +4,8 @@ import { ResourceCache } from '#core/cache/resource'
 
 /**
  * Points one node path cache keeps, about 64 MB of CanvasKit heap. A page of 20,000 icons with 100
- * points each takes half of it; a page larger than the cache rebuilds every path on each recording.
+ * points each takes half of it. Recency eviction during a page-wide scan can discard paths that
+ * later parts of the same scan will need.
  */
 export const PATH_CACHE_POINTS = 4_000_000
 export const PATH_CACHE_ENTRIES = 65_536
@@ -58,6 +59,8 @@ export class NodePathCaches {
   readonly strokeGeometry: NodePathCache
   private readonly caches: readonly NodePathCache[]
   private uncached: Path[][] = []
+  private recentUncachedVector: { key: string; paths: Path[] } | null = null
+  private preserveVectorPaths = false
 
   constructor(limits: PathCacheLimits = {}) {
     this.vector = createPathCache(limits)
@@ -74,14 +77,36 @@ export class NodePathCaches {
     ]
   }
 
+  getVector(key: string): Path[] | undefined {
+    return (
+      this.vector.get(key) ??
+      (this.recentUncachedVector?.key === key ? this.recentUncachedVector.paths : undefined)
+    )
+  }
+
+  /** A full-page redraw must keep paths that it will revisit later in the same scan. */
+  withPreservedVectorPaths<T>(draw: () => T): T {
+    const previous = this.preserveVectorPaths
+    this.preserveVectorPaths = true
+    try {
+      return draw()
+    } finally {
+      this.preserveVectorPaths = previous
+    }
+  }
+
   /** Stores paths built for drawing; the caller borrows them until the next `releaseUncached`. */
   store(cache: NodePathCache, key: string, paths: Path[]): void {
-    if (!cache.set(key, paths)) this.uncached.push(paths)
+    const preserve = cache === this.vector && this.preserveVectorPaths
+    if (cache.set(key, paths, preserve ? { evict: false } : undefined)) return
+    this.uncached.push(paths)
+    if (preserve) this.recentUncachedVector = { key, paths }
   }
 
   /** Deletes every path built for a node. */
   invalidate(nodeId: string): void {
     for (const cache of this.caches) cache.delete(nodeId)
+    if (this.recentUncachedVector?.key === nodeId) this.recentUncachedVector = null
     const outlinePrefix = `${nodeId}|`
     this.strokeOutline.deleteWhere((_, key) => key.startsWith(outlinePrefix))
   }
@@ -91,6 +116,7 @@ export class NodePathCaches {
     const uncached = this.uncached
     if (uncached.length === 0) return
     this.uncached = []
+    this.recentUncachedVector = null
     for (const paths of uncached) deletePaths(paths)
   }
 

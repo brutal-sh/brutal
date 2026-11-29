@@ -160,12 +160,32 @@ export async function chooseTauriOpenPaths(): Promise<string[]> {
   return typeof paths === 'string' ? [paths] : paths
 }
 
-export async function openFileFromPath(path: string) {
+type NativeOpenOptions = { reselectIfDenied?: boolean }
+
+async function reselectRecentFile(path: string): Promise<boolean> {
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  const title = notificationMessages.get().reselectRecentFile({ name: basename(path) })
+  const selected = await open({ title, defaultPath: path, multiple: false })
+  if (selected === path) return true
+  if (selected) toast.warning(title)
+  return false
+}
+
+export async function openFileFromPath(path: string, options?: NativeOpenOptions) {
   if (!isTauri()) return
   let nativeHash: string | undefined
-  const file = await readTauriDesignFile(path, async (bytes) => {
+  const capture = async (bytes: Uint8Array) => {
     if (WRITABLE_DOCUMENT_NAME.test(path)) nativeHash = await hashNativeSource(bytes)
-  })
+  }
+  let file: File
+  try {
+    file = await readTauriDesignFile(path, capture)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (!options?.reselectIfDenied || !message.startsWith('forbidden path: ')) throw error
+    if (!(await reselectRecentFile(path))) return
+    file = await readTauriDesignFile(path, capture)
+  }
   await openFileInNewTab(file, undefined, path, nativeHash)
   rememberRecentFile(path)
 }

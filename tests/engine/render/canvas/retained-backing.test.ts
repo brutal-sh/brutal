@@ -5,6 +5,7 @@ import type { Canvas, Image as CKImage, ImageInfo, Paint, Surface } from 'canvas
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { getAbsolutePositionFull } from '@open-pencil/scene-graph/coordinate'
 
+import { NodePathCaches } from '#core/canvas/paths/cache'
 import type { SkiaRenderer } from '#core/canvas/renderer'
 import {
   computeRetainedSubtreeBounds,
@@ -43,6 +44,7 @@ function createRenderer(surfaceFactory: (info: ImageInfo) => Surface | null) {
     viewportHeight: 100,
     pageColor: { r: 1, g: 1, b: 1, a: 1 },
     pageId: 'page',
+    nodePaths: new NodePathCaches(),
     navigationPhase: 'idle',
     sceneBacking: null,
     sceneBackingBuild: null,
@@ -291,32 +293,96 @@ test('retained scene backing allows same-zoom previews while panning', () => {
   expect(r.surface.makeSurface).not.toHaveBeenCalled()
 })
 
-test('retained scene backing invalidates stale position-preview metadata', () => {
-  const r = createRenderer(() => null)
+test('zoom previews a committed scene during a font refresh and settles with the new fonts', () => {
+  const oldImage = asDouble<CKImage>({ delete: mock() })
+  const newImage = asDouble<CKImage>({ delete: mock() })
+  const offscreen = asCanvas({ clear: mock() })
+  const r = createRenderer(() =>
+    asDouble<Surface>({
+      getCanvas: () => offscreen,
+      flush: mock(),
+      makeImageSnapshot: () => newImage,
+      delete: mock()
+    })
+  )
   r.sceneBacking = {
     anchorPanX: 0,
     anchorPanY: 0,
     marginDeviceX: 0,
     marginDeviceY: 0,
-    image: asDouble<CKImage>({ delete: mock() }),
+    image: oldImage,
     pageId: 'page',
     sceneVersion: 1,
-    positionPreviewVersion: 1,
+    positionPreviewVersion: 0,
+    fontGeneration: 5,
     panX: 0,
     panY: 0,
-    zoom: 1,
-    width: 100,
-    height: 100,
+    zoom: 0.5,
+    width: 300,
+    height: 300,
     dpr: 1,
     worldX: 0,
     worldY: 0,
-    worldWidth: 100,
-    worldHeight: 100
-  } as NonNullable<SkiaRenderer['sceneBacking']>
-  r.scenePicturePositionPreviewVersion = 1
+    worldWidth: 600,
+    worldHeight: 600
+  }
+  r.fontGeneration = 6
+  r.sceneBackingPreviewUntil = Number.POSITIVE_INFINITY
   const canvas = createCanvas()
-  const graph = createGraph(2)
+  const graph = createGraph()
 
-  expect(renderSceneBacking(r, canvas, graph, 1)).toBe(false)
-  expect(canvas.drawImageRectOptions).not.toHaveBeenCalled()
+  expect(renderSceneBacking(r, canvas, graph, 1)).toBe('backing')
+  expect(canvas.drawImageRectOptions).toHaveBeenCalledWith(
+    oldImage,
+    expect.anything(),
+    expect.anything(),
+    r.ck.FilterMode.Linear,
+    r.ck.MipmapMode.None,
+    r.opacityPaint
+  )
+  expect(r.sceneBackingNeedsCrispRender).toBe(true)
+  expect(r.surface.makeSurface).not.toHaveBeenCalled()
+
+  r.sceneBackingPreviewUntil = 0
+  expect(renderSceneBacking(r, canvas, graph, 1)).toBe('retained-pictures')
+  expect(r.sceneBacking).toMatchObject({ image: newImage, fontGeneration: 6, zoom: 1 })
+  expect(r.sceneBackingNeedsCrispRender).toBe(false)
+  expect(oldImage.delete).toHaveBeenCalledTimes(1)
 })
+
+test.each([
+  { change: 'scene', sceneVersion: 2, positionPreviewVersion: 1 },
+  { change: 'position preview', sceneVersion: 1, positionPreviewVersion: 2 }
+])(
+  'retained scene backing invalidates stale $change metadata',
+  ({ sceneVersion, positionPreviewVersion }) => {
+    const r = createRenderer(() => null)
+    r.sceneBacking = {
+      anchorPanX: 0,
+      anchorPanY: 0,
+      marginDeviceX: 0,
+      marginDeviceY: 0,
+      image: asDouble<CKImage>({ delete: mock() }),
+      pageId: 'page',
+      sceneVersion: 1,
+      positionPreviewVersion: 1,
+      panX: 0,
+      panY: 0,
+      zoom: 1,
+      width: 100,
+      height: 100,
+      dpr: 1,
+      worldX: 0,
+      worldY: 0,
+      worldWidth: 100,
+      worldHeight: 100
+    } as NonNullable<SkiaRenderer['sceneBacking']>
+    r.scenePicturePositionPreviewVersion = 1
+    r.sceneBackingPreviewUntil = Number.POSITIVE_INFINITY
+    const canvas = createCanvas()
+    const graph = createGraph(positionPreviewVersion)
+
+    expect(renderSceneBacking(r, canvas, graph, sceneVersion)).toBe(false)
+    expect(canvas.drawImageRectOptions).not.toHaveBeenCalled()
+  }
+)

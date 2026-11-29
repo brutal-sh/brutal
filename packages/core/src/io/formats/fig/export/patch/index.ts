@@ -22,6 +22,8 @@ import {
   figExportRecordOptions,
   figFileExtras,
   prepareFigExport,
+  recoveryLayerRecords,
+  reportRecoveryLayerIds,
   type FigFileExtrasOptions,
   type FigExportSetup,
   type KiwiNodeChange
@@ -332,7 +334,7 @@ async function buildPatch(
   info: FigArchiveRecordInfo,
   changes: ArchiveChangeSummary,
   archived: ArchiveRecords
-): Promise<{ patch: FigRecordPatch; graph: SceneGraph } | null> {
+): Promise<{ patch: FigRecordPatch; setup: FigExportSetup } | null> {
   // Serializing reads the document and writes nothing to it, so the records come from it directly.
   const graph = source
   const plan = planRecords(graph, changes, archived)
@@ -364,7 +366,7 @@ async function buildPatch(
     baselineWriter(info)
   )
   return {
-    graph,
+    setup,
     patch: {
       records: narrowed.records,
       fields: narrowed.fields,
@@ -424,8 +426,14 @@ export async function writePatchedFigFile(
     throw error
   }
   if (!built) return null
-  const imageNames = nameImagesForFigma(built.patch.records, built.graph.images)
-  const extras = await figFileExtras(built.graph, imageNames, options)
+  const { graph } = built.setup
+  if (options.onRecoveryLayerIds) {
+    const records = new Map(archived.byGuid)
+    for (const [guid, id] of recoveryLayerRecords(built.setup)) records.set(guid, id)
+    reportRecoveryLayerIds(options, graph, records)
+  }
+  const imageNames = nameImagesForFigma(built.patch.records, graph.images)
+  const extras = await figFileExtras(graph, imageNames, options)
   const archivedImages = new Set(info.imageHashes.map((hash) => `images/${hash}`))
   return archive.patch(built.patch, {
     thumbnailPNG: extras.thumbnailPNG,

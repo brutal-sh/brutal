@@ -10,16 +10,26 @@ import type { EditorState } from '#core/editor/types'
 import { emitNavigationTrace } from '#core/profiler'
 
 import { drawChromePass, drawLabelPass, drawOverlayPass } from './overlay-pass'
-import { renderSceneBacking, updateSceneBackingPreviewState } from './retained-backing'
+import {
+  continueVisibleSceneBacking,
+  renderSceneBacking,
+  updateSceneBackingPreviewState
+} from './retained-backing'
+import { cancelSceneBackingBuild } from './retained-backing/recording'
 import { hasTransientPreviews, renderPageWithPreviews } from './transient-previews'
 
 export function renderSceneToCanvas(
-  r: Pick<SkiaRenderer, 'worldViewport' | 'viewportImageRendering' | 'renderNode' | 'nodePaths'>,
+  r: Pick<
+    SkiaRenderer,
+    'worldViewport' | 'viewportImageRendering' | 'renderNode' | 'nodePaths' | 'fontGraph'
+  >,
   canvas: Canvas,
   graph: SceneGraph,
   pageId: string
 ): void {
   r.nodePaths.releaseUncached()
+  const previousGraph = r.fontGraph
+  r.fontGraph = graph
   const prevViewport = r.worldViewport
   const previewMode = r.viewportImageRendering
   r.viewportImageRendering = false
@@ -30,6 +40,7 @@ export function renderSceneToCanvas(
       for (const childId of pageNode.childIds) r.renderNode(canvas, graph, childId, {})
     }
   } finally {
+    r.fontGraph = previousGraph
     r.worldViewport = prevViewport
     r.viewportImageRendering = previewMode
   }
@@ -222,6 +233,26 @@ function drawAboveScene(
   canvas.restore()
 }
 
+/** Returns true when a partial recording can advance with the visible canvas in place. */
+function prepareSceneFrame(
+  r: SkiaRenderer,
+  graph: SceneGraph,
+  layer: RenderLayer,
+  sceneVersion: number,
+  requiresUncachedSceneRender: boolean
+): boolean {
+  if (layer === 'overlays') return false
+  if (requiresUncachedSceneRender || layer === 'full') cancelSceneBackingBuild(r)
+  if (requiresUncachedSceneRender) {
+    r.sceneBackingNeedsCrispRender = false
+    r.tiledScenePending = false
+    return false
+  }
+  return (
+    layer === 'scene' && !r.tiledSceneEnabled && continueVisibleSceneBacking(r, graph, sceneVersion)
+  )
+}
+
 export function render(
   r: SkiaRenderer,
   graph: SceneGraph,
@@ -231,6 +262,7 @@ export function render(
   layer: RenderLayer = 'full',
   interactive = false
 ): void {
+  r.fontGraph = graph
   emitNavigationTrace('render:start', {
     layer,
     sceneVersion,
@@ -248,13 +280,6 @@ export function render(
 
   graph.clearAbsPosCache()
 
-  const canvas = r.surface.getCanvas()
-  if (layer === 'overlays') {
-    canvas.clear(r.ck.Color4f(0, 0, 0, 0))
-  } else {
-    canvas.clear(r.ck.Color4f(r.pageColor.r, r.pageColor.g, r.pageColor.b, 1))
-  }
-
   r.worldViewport = {
     x: -r.panX / r.zoom,
     y: -r.panY / r.zoom,
@@ -271,11 +296,20 @@ export function render(
     interactive
   )
 
+  if (prepareSceneFrame(r, graph, layer, sceneVersion, requiresUncachedSceneRender)) {
+    p.setScenePictureMode('hit', 'backing-build')
+    finishRenderFrame(r, layer, sceneVersion, 0)
+    return
+  }
+
+  const canvas = r.surface.getCanvas()
+  if (layer === 'overlays') {
+    canvas.clear(r.ck.Color4f(0, 0, 0, 0))
+  } else {
+    canvas.clear(r.ck.Color4f(r.pageColor.r, r.pageColor.g, r.pageColor.b, 1))
+  }
+
   if (layer !== 'overlays') {
-    if (requiresUncachedSceneRender) {
-      r.sceneBackingNeedsCrispRender = false
-      r.tiledScenePending = false
-    }
     canvas.save()
     canvas.scale(r.dpr, r.dpr)
 
@@ -338,6 +372,16 @@ export function render(
   p.setFlushTime(flushDuration)
   p.endPhase('render:flush')
 
+  finishRenderFrame(r, layer, sceneVersion, flushDuration)
+}
+
+function finishRenderFrame(
+  r: SkiaRenderer,
+  layer: RenderLayer,
+  sceneVersion: number,
+  flushDuration: number
+): void {
+  const p = r.profiler
   p.setNodeCounts(r._nodeCount, r._culledCount)
   p.endFrame()
   emitNavigationTrace('render:end', {

@@ -1,3 +1,5 @@
+import { parseDocumentFontDeclarations } from '@open-pencil/scene-graph/plugin-data'
+
 import type { PenDocument } from '../schema'
 import { isCurrentPenVersion } from './current'
 import { pointerKey, type DiagnosticReporter } from './diagnostics'
@@ -26,7 +28,7 @@ export function inspectDocument(doc: PenDocument, add: DiagnosticReporter): void
       'Imported .pen libraries are not resolved.'
     )
   }
-  if (doc.fonts !== undefined && (!Array.isArray(doc.fonts) || doc.fonts.length > 0)) {
-    add('unsupported-font', '/fonts', 'Custom font file declarations cannot be preserved yet.')
+  if (doc.fonts !== undefined && !parseDocumentFontDeclarations(doc.fonts).success) {
+    add('unsupported-font', '/fonts', 'Custom font file declarations are invalid or unsupported.')
   }
 }

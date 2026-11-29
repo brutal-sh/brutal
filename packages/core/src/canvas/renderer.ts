@@ -80,6 +80,7 @@ export class SkiaRenderer {
   componentLabelFont: Skia.Font | null = null
   fontMgr: Skia.FontMgr | null = null
   fontProvider: Skia.TypefaceFontProvider | null = null
+  fontGraph: SceneGraph | null = null
   fontsLoaded = false
   fontGeneration = 0
   onFontResolutionSettled: RendererTypes.FontResolutionListener | undefined

@@ -9,10 +9,12 @@ import {
   recordInstanceOverride,
   swapInstanceComponent
 } from '@open-pencil/scene-graph/instances'
+import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 import { claimSlotContent, slotScope } from '@open-pencil/scene-graph/slots'
 
 import { PenImportError } from './compatibility'
 import { fieldsSetBy } from './fields'
+import { PEN_FONT_SCOPE, type FontScopedPen } from './library-font-scope'
 import { applyPenProperties, createSceneNode, isLinkedComponent, type Build } from './nodes'
 import { claimNoteContent, readNote } from './notes'
 import type { PenNode, PenOverride } from './schema'
@@ -162,11 +164,24 @@ function recordOwnFields(graph: SceneGraph, instance: SceneNode, ref: PenNode): 
   recordInstanceOverride(graph, instance.id, [...changed, ...fieldsSetBy(ref)])
 }
 
-function overrideLayer(build: Build, target: SceneNode, override: PenOverride): void {
+function overrideLayer(
+  build: Build,
+  target: SceneNode,
+  override: FontScopedPen<PenOverride>
+): void {
   const { graph, ctx, effective } = build
-  const base = effective.get(target.id) ?? { type: 'frame', id: target.id }
+  const base: FontScopedPen<PenNode> = effective.get(target.id) ?? { type: 'frame', id: target.id }
   const { descendants: _descendants, children, ...fields } = override
-  const merged: PenNode = { ...base, ...fields, type: base.type, id: base.id }
+  const merged: FontScopedPen<PenNode> = {
+    ...base,
+    ...fields,
+    type: base.type,
+    id: base.id,
+    [PEN_FONT_SCOPE]:
+      fields.fontFamily === undefined
+        ? base[PEN_FONT_SCOPE]
+        : (fields[PEN_FONT_SCOPE] ?? (base[PEN_FONT_SCOPE] ? '' : undefined))
+  }
   const before = structuredClone(pick(target, INSTANCE_OVERRIDE_FIELDS))
   inAncestorThemes(build, target, () => {
     const leave = merged.theme ? ctx.enterTheme(merged.theme) : undefined
@@ -214,16 +229,23 @@ function applyDescendants(
   descendants: PenNode['descendants'],
   populate: Populate
 ): void {
+  const component = instance.componentId ? build.graph.getNode(instance.componentId) : undefined
+  const libraryLayer = readPluginData(
+    component?.pluginData,
+    OPEN_PENCIL_PLUGIN_DATA.penLibraryLayerId
+  )
   for (const [path, override] of Object.entries(descendants ?? {})) {
     const target = resolvePath(build.graph, instance, path)
     if (!target) {
-      if (override.children)
+      if (override.children || libraryLayer)
         throw new PenImportError([
           {
             code: 'unsupported-slot',
             nodeId: instance.id,
             path: `/instances/${instance.id}/descendants/${path}`,
-            message: 'The target of this children replacement does not exist.'
+            message: libraryLayer
+              ? 'The linked library no longer has the target of this override.'
+              : 'The target of this children replacement does not exist.'
           }
         ])
       continue

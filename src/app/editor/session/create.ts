@@ -145,11 +145,8 @@ function buildEditorStore(initialGraph?: SceneGraph) {
     pageId: string,
     options: {
       preparation?: EditorPreparationHandle
-      onProgress?: Parameters<typeof editor.switchPage>[1] extends infer Options
-        ? Options extends { onProgress?: infer Progress }
-          ? Progress
-          : never
-        : never
+      fitToViewport?: boolean
+      onProgress?: NonNullable<Parameters<typeof editor.switchPage>[1]>['onProgress']
     } = {}
   ) {
     const page = editor.graph.getNode(pageId)
@@ -176,6 +173,7 @@ function buildEditorStore(initialGraph?: SceneGraph) {
       preparation.signal.throwIfAborted()
       if (prepared) {
         editor.commitPageSwitch(prepared)
+        if (options.fitToViewport) editor.zoomToFit()
         preparation.update({ phase: 'preparing-render', detail: page?.name ?? null })
         await preparationController.waitForPresentation(preparation.id, editor.state.sceneVersion)
         preparation.signal.throwIfAborted()

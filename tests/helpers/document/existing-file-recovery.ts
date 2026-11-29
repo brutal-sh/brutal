@@ -76,7 +76,7 @@ export async function openOwnedFile(page: Page) {
   return canvas
 }
 
-async function reloadAndRestore(page: Page) {
+export async function reloadAndRestore(page: Page) {
   const acceptUnload = (dialog: Dialog) => dialog.accept()
   page.on('dialog', acceptUnload)
   try {
@@ -127,15 +127,20 @@ export async function recoverExistingFile(page: Page) {
   return { canvas, original }
 }
 
-export async function expectRectangles(bytes: Uint8Array, count: number) {
+export async function expectRectangles(
+  bytes: Uint8Array,
+  count: number,
+  format: 'pen' | 'brut' = 'pen'
+) {
   const document = await new IORegistry(BUILTIN_IO_FORMATS).readDocument({
-    name: 'owned.pen',
+    name: `owned.${format}`,
     data: bytes
   })
-  expect(document.sourceFormat).toBe('pen')
+  expect(document.sourceFormat).toBe(format)
   const rectangles = [...document.graph.nodes.values()].filter((node) => node.type === 'RECTANGLE')
   expect(rectangles).toHaveLength(count)
   for (const rectangle of rectangles) expect(rectangle).toMatchObject({ width: 64, height: 64 })
+  return rectangles
 }
 
 export async function saveOriginal(page: Page) {

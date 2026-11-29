@@ -1,6 +1,7 @@
 import { validateRecoveryFileSource } from '@/app/document/io/source/recovery'
 import type { DocumentSourceIdentity } from '@/app/document/io/types'
 import { getRecoveryStore } from '@/app/document/recovery'
+import { parseRecoveryLayerIds } from '@/app/document/recovery/metadata'
 import type { RecoverySnapshot, RecoverySnapshotMeta } from '@/app/document/recovery/types'
 import type { EditorPreparationHandle } from '@/app/editor/preparation/types'
 import type { EditorStore } from '@/app/editor/session'
@@ -51,7 +52,12 @@ export async function showRecoverySnapshot(
   const source = snapshot.source === undefined ? null : validateRecoveryFileSource(snapshot.source)
   load.update({ phase: 'reading', detail: snapshot.documentName })
   load.update({ phase: 'decoding', detail: snapshot.documentName })
-  const imported = await readFigBytes(snapshot.figBytes, snapshot.documentName, load.signal)
+  const imported = await readFigBytes(
+    snapshot.figBytes,
+    snapshot.documentName,
+    load.signal,
+    parseRecoveryLayerIds(snapshot.layerIds)
+  )
   await showImportedGraph(
     store,
     imported,

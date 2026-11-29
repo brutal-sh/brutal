@@ -1,8 +1,14 @@
-import { expect, test } from 'bun:test'
+import { expect, jest, test } from 'bun:test'
 
 import type { WatchEventKind } from '@tauri-apps/plugin-fs'
 
-import { sameWatchDirectory, shouldReloadFile } from '@/app/document/io/watch/targets'
+import {
+  sameWatchDirectory,
+  shouldReloadFile,
+  watchTauriFile
+} from '@/app/document/io/watch/targets'
+
+import { clearTauriMocks, mockTauriIPC } from '#tests/helpers/tauri/mocks'
 
 test('native file notifications include atomic saves without reloading on sibling access or recent self-writes', () => {
   const path = '/design/checks.glsl'
@@ -48,4 +54,65 @@ test('document watchers ignore metadata-only changes and still report external w
   expect(check({ modify: { kind: 'rename', mode: 'any' } })).toBe(true)
   expect(check({ create: { kind: 'file' } })).toBe(true)
   expect(shouldReloadFile({ type: permissions, paths: [path], attrs: null }, path, 0)).toBe(true)
+})
+
+test('a document selected in a hidden folder can watch only its own file metadata', async () => {
+  const folder = '/home/user/.managed/document'
+  const path = `${folder}/design.pen`
+  const metadata = { isFile: true, size: 123, mtime: '2026-11-25T10:00:00Z', ino: 1, dev: 1 }
+  const reads: string[] = []
+  let reloads = 0
+  let stop: (() => void) | undefined
+  const scheduleImmediate = setImmediate
+  const settlePoll = () =>
+    new Promise<void>((resolve) => {
+      scheduleImmediate(resolve)
+    })
+  await mockTauriIPC((cmd, args) => {
+    switch (cmd) {
+      case 'plugin:path|resolve':
+        return path
+      case 'plugin:path|dirname':
+        return folder
+      case 'plugin:path|basename':
+        return 'design.pen'
+      case 'plugin:fs|watch':
+        expect(args).toMatchObject({ paths: [folder] })
+        throw new Error(`forbidden path: ${folder}`)
+      case 'plugin:fs|stat': {
+        const statPath = args && typeof args === 'object' && 'path' in args ? args.path : null
+        if (statPath === folder) throw new Error(`forbidden path: ${folder}`)
+        expect(statPath).toBe(path)
+        reads.push(path)
+        return { ...metadata }
+      }
+      default:
+        throw new Error(`Unexpected command: ${cmd}`)
+    }
+  })
+  jest.useFakeTimers()
+  try {
+    stop = await watchTauriFile(
+      path,
+      () => 0,
+      () => reloads++,
+      { pollOnWatchFailure: true }
+    )
+    expect(reads).toEqual([path])
+    jest.advanceTimersByTime(2000)
+    await settlePoll()
+    expect(reloads).toBe(0)
+    metadata.ino = 2
+    jest.advanceTimersByTime(2000)
+    await settlePoll()
+    expect(reloads).toBe(1)
+    stop()
+    jest.advanceTimersByTime(2000)
+    expect(reads).toEqual([path, path, path])
+  } finally {
+    stop?.()
+    jest.useRealTimers()
+    await clearTauriMocks()
+    Reflect.deleteProperty(globalThis, 'window')
+  }
 })

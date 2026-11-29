@@ -74,9 +74,26 @@ pub fn choose_face(faces: &[FaceTraits], weight: f32, italic: bool) -> Option<us
         })
 }
 
+// WebKit and saved designs use different names for the same system mono design.
+// Core Text can group both slants under a hidden name, so select the files explicitly.
+#[cfg(target_os = "macos")]
+const SYSTEM_MONOSPACE_ALIASES: [&str; 2] = ["ui-monospace", "SFMono-Regular"];
+
+#[cfg(target_os = "macos")]
+fn ui_monospace_path(italic: bool) -> &'static std::path::Path {
+    std::path::Path::new(if italic {
+        "/System/Library/Fonts/SFNSMonoItalic.ttf"
+    } else {
+        "/System/Library/Fonts/SFNSMono.ttf"
+    })
+}
+
+#[cfg(target_os = "macos")]
+const UI_MONOSPACE_WEIGHT_RANGE: (f32, f32) = (300.0, 900.0);
+
 /// Visible family names with the traits of each face.
 pub fn families() -> Vec<(String, Vec<FaceTraits>)> {
-    with_catalog(|catalog| {
+    let mut families: Vec<_> = with_catalog(|catalog| {
         let names: Vec<String> = catalog
             .collection
             .family_names()
@@ -91,10 +108,50 @@ pub fn families() -> Vec<(String, Vec<FaceTraits>)> {
                 Some((name, faces))
             })
             .collect()
-    })
+    });
+    #[cfg(target_os = "macos")]
+    {
+        families.retain(|(name, _)| {
+            !SYSTEM_MONOSPACE_ALIASES
+                .iter()
+                .any(|alias| name.eq_ignore_ascii_case(alias))
+        });
+        let faces: Vec<_> = [false, true]
+            .into_iter()
+            .filter(|&italic| ui_monospace_path(italic).is_file())
+            .map(|italic| FaceTraits {
+                weight: 400.0,
+                italic,
+                weight_axis: Some(UI_MONOSPACE_WEIGHT_RANGE),
+            })
+            .collect();
+        if !faces.is_empty() {
+            families.extend(
+                SYSTEM_MONOSPACE_ALIASES
+                    .into_iter()
+                    .map(|alias| (alias.into(), faces.clone())),
+            );
+        }
+    }
+    families
 }
 
 pub fn load_face(family: &str, weight: f32, italic: bool) -> Option<Face> {
+    #[cfg(target_os = "macos")]
+    if SYSTEM_MONOSPACE_ALIASES
+        .iter()
+        .any(|alias| family.eq_ignore_ascii_case(alias))
+    {
+        let (min, max) = UI_MONOSPACE_WEIGHT_RANGE;
+        if !(min..=max).contains(&weight) {
+            return None;
+        }
+        let bytes = std::fs::read(ui_monospace_path(italic)).ok()?;
+        return Some(Face {
+            data: bytes.into(),
+            index: 0,
+        });
+    }
     with_catalog(|catalog| {
         let family = catalog.collection.family_by_name(family)?;
         let traits: Vec<FaceTraits> = family.fonts().iter().map(FaceTraits::of).collect();
@@ -115,6 +172,26 @@ mod tests {
             weight,
             italic,
             weight_axis: None,
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn exposes_both_system_monospace_names_at_the_requested_weight_and_slant() {
+        let catalog = families();
+        for family in ["ui-monospace", "SFMono-Regular"] {
+            let (_, styles) = catalog
+                .iter()
+                .find(|(name, _)| name == family)
+                .expect("system monospace family");
+            for italic in [false, true] {
+                let expected = std::fs::read(ui_monospace_path(italic)).expect("system font file");
+                for weight in [400.0, 600.0, 610.0] {
+                    assert!(choose_face(styles, weight, italic).is_some());
+                    let face = load_face(family, weight, italic).expect("native font data");
+                    assert_eq!(face.data.as_ref(), expected.as_slice());
+                }
+            }
         }
     }
 

@@ -20,6 +20,7 @@ import { getCanvasKit } from '#core/canvaskit'
 import type { TextMeasurer } from '#core/layout/text-measurement'
 import { shownText } from '#core/text/case'
 import { EMOJI_METRICS_FAMILY } from '#core/text/emoji'
+import { resolveDocumentText } from '#core/text/font/document'
 import type { OutlineCommand } from '#core/text/font/glyphs'
 import { fontManager } from '#core/text/fonts'
 import { nextGraphemeBoundary } from '#core/text/graphemes'
@@ -213,7 +214,8 @@ const shaperProviderUsers = new Map<TypefaceFontProvider, number>()
  */
 export async function withTextShaper<T>(
   canvasKit: CanvasKit,
-  use: (shape: (node: SceneNode) => ShapedText | null, measure: TextMeasurer) => Promise<T>
+  use: (shape: (node: SceneNode) => ShapedText | null, measure: TextMeasurer) => Promise<T>,
+  graph?: SceneGraph
 ): Promise<T> {
   const attached = fontManager.providerFor(canvasKit)
   const provider = attached ?? canvasKit.TypefaceFontProvider.Make()
@@ -222,11 +224,11 @@ export async function withTextShaper<T>(
   if (shared) shaperProviderUsers.set(provider, (shaperProviderUsers.get(provider) ?? 0) + 1)
   try {
     return await use(
-      (node) => shapeText(canvasKit, provider, node),
+      (node) => shapeText(canvasKit, provider, resolveDocumentText(graph, node)),
       (node, maxWidth) =>
         measureTextNode(
           { ck: canvasKit, fontProvider: provider, fontsLoaded: true },
-          node,
+          resolveDocumentText(graph, node),
           maxWidth
         )
     )
@@ -251,7 +253,9 @@ export async function withFigExportRuntime<T>(
   write: (runtime: FigNodeChangeExportRuntime) => Promise<T>
 ): Promise<T> {
   if (!needsShaping(graph)) return write({ ...EMPTY_EXPORT_RUNTIME, textDecorations })
-  return withTextShaper(ck ?? (await getCanvasKit()), (shapeText) =>
-    write({ shapeText, textDecorations })
+  return withTextShaper(
+    ck ?? (await getCanvasKit()),
+    (shapeText) => write({ shapeText, textDecorations }),
+    graph
   )
 }

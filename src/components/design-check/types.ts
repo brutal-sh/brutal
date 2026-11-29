@@ -19,6 +19,11 @@ export interface IssueRowView {
   pageLabel: string | null
 }
 
+export interface BatchFinding {
+  id: string
+  fix: LintFixRequest | null
+}
+
 export interface IssueGroupView {
   ruleId: string
   severity: DesignIssueSeverity
@@ -30,6 +35,7 @@ export interface IssueGroupView {
   rows: IssueRowView[]
   /** Safe fixes of the rows, which the group applies together. */
   fixes: LintFixRequest[]
+  batchFindings: BatchFinding[]
   /** Whether every safe fix binds a variable, which the group button names. */
   bindsOnly: boolean
 }

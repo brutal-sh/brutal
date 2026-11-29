@@ -7,7 +7,7 @@ pub(super) async fn pixel_ratio(view: &tauri::Webview) -> Result<f64, String> {
     let density = view.window().scale_factor().map_err(|e| e.to_string())?;
     let (sender, receiver) = tokio::sync::oneshot::channel();
     view.with_webview(move |native| {
-        // WK page zoom changes CSS-to-bitmap density without changing window.devicePixelRatio.
+        // CSS-to-bitmap density includes page zoom as well as the display backing scale.
         let zoom = unsafe { (&*native.inner().cast::<WKWebView>()).pageZoom() };
         let _ = sender.send(density * zoom);
     })

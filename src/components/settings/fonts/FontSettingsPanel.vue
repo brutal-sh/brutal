@@ -25,6 +25,8 @@ const {
   accessState,
   accessStateLabel,
   busyAction,
+  fallbackDownloadState,
+  missingFallbackPacks,
   cacheCount,
   cacheSize,
   cacheUpdatedLabel,
@@ -39,6 +41,21 @@ const {
   setFontProviderEnabled,
   setOnlineFontsEnabled
 } = useFontSettings()
+
+const fallbackDownloadLabel = computed(() => {
+  if (busyAction.value === 'download') return common.value.downloading
+  if (fallbackDownloadState.value === 'downloaded') return fonts.value.fallbackPackInstalled
+  if (fallbackDownloadState.value === 'retry') return fonts.value.retry
+  return common.value.download
+})
+
+const fallbackPackDescription = computed(() => {
+  if (fallbackDownloadState.value !== 'retry') return fonts.value.downloadFallbackPacksDescription
+  const packs = missingFallbackPacks.value
+    .map((pack) => (pack === 'cjk' ? 'CJK' : fonts.value.fallbackPackArabic))
+    .join(' · ')
+  return fonts.value.fallbackPacksMissing({ packs })
+})
 
 const online = computed(() => onlineFontsEnabled.value)
 const providerEnabled = (provider: WebFontProviderId) => fontProviderSettings.value[provider]
@@ -133,18 +150,15 @@ onMounted(() => {
               </AppButton>
             </span>
           </SettingsRow>
-          <SettingsRow
-            :label="fonts.fallbackPacks"
-            :description="fonts.downloadFallbackPacksDescription"
-          >
+          <SettingsRow :label="fonts.fallbackPacks" :description="fallbackPackDescription">
             <AppButton
               variant="outline"
               data-test-id="font-settings-download-fallbacks"
               :loading="busyAction === 'download'"
-              :disabled="busyAction !== null"
+              :disabled="busyAction !== null || fallbackDownloadState === 'downloaded'"
               @click="downloadFallbacks"
             >
-              {{ common.download }}
+              {{ fallbackDownloadLabel }}
             </AppButton>
           </SettingsRow>
         </SettingsGroup>

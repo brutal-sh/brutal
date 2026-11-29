@@ -2,11 +2,12 @@ import type { FileInfo, WatchEvent } from '@tauri-apps/plugin-fs'
 import { useIntervalFn, useTimeoutFn } from '@vueuse/core'
 
 const RECENT_WRITE_MS = 1000
-const BROWSER_POLL_MS = 2000
+const FILE_POLL_MS = 2000
 const TAURI_WATCH_DELAY_MS = 500
 
 type TauriFileWatchOptions = {
   ignoreMetadata?: boolean
+  pollOnWatchFailure?: boolean
 }
 
 /** Atomic saves create or rename a replacement. A metadata event can be a permissions change. */
@@ -45,6 +46,36 @@ export function sameWatchDirectory(
     left.dev === right.dev &&
     left.ino === right.ino
   )
+}
+
+function pollTauriFile(
+  read: () => Promise<FileInfo>,
+  previous: FileInfo,
+  getLastWriteTime: () => number,
+  reloadFromDisk: () => void
+) {
+  let active = true
+  const { start, stop } = useTimeoutFn(() => void check(), FILE_POLL_MS, { immediate: false })
+
+  async function check() {
+    const next = await read().catch(() => null)
+    if (!active) return
+    start()
+    if (!next?.isFile) return
+    const changed =
+      next.mtime?.getTime() !== previous.mtime?.getTime() ||
+      next.size !== previous.size ||
+      next.ino !== previous.ino ||
+      next.dev !== previous.dev
+    previous = next
+    if (changed && Date.now() - getLastWriteTime() >= RECENT_WRITE_MS) reloadFromDisk()
+  }
+
+  start()
+  return () => {
+    active = false
+    stop()
+  }
 }
 
 export async function watchTauriFile(
@@ -90,7 +121,16 @@ export async function watchTauriFile(
     if (isActive() && matches && canReloadFile(event, getLastWriteTime(), options)) reload.start()
   }
   // The plugin's debounced watcher synchronously walks the folder to seed its rename cache.
-  const unwatch = await watchImmediate(folder, (event) => void onEvent(event))
+  let unwatch: () => void
+  try {
+    unwatch = await watchImmediate(folder, (event) => void onEvent(event))
+  } catch (error) {
+    // The file picker can authorize a document without authorizing its parent folder.
+    if (!options.pollOnWatchFailure) throw error
+    const initial = await stat(path).catch(() => null)
+    if (!initial?.isFile) throw error
+    return pollTauriFile(() => stat(path), initial, getLastWriteTime, reloadFromDisk)
+  }
   return () => {
     active = false
     reload.stop()
@@ -110,7 +150,7 @@ export async function watchBrowserFile(
     () => {
       void checkBrowserFileModified(fileHandle)
     },
-    BROWSER_POLL_MS,
+    FILE_POLL_MS,
     { immediate: false }
   )
   resume()

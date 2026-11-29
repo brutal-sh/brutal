@@ -1,11 +1,18 @@
 import { clipPolygon } from '@open-pencil/scene-graph/clipping'
-import { colorToHex, compositeOver, contrastRatio } from '@open-pencil/scene-graph/color'
-import { BLACK } from '@open-pencil/scene-graph/constants'
+import {
+  colorDistance,
+  colorToHex,
+  compositeOver,
+  contrastRatio,
+  parseColor
+} from '@open-pencil/scene-graph/color'
+import { BLACK, WHITE } from '@open-pencil/scene-graph/constants'
 import { degToRad, rotatedCorners, rotatePoint } from '@open-pencil/scene-graph/geometry'
 import type { Color, Vector } from '@open-pencil/scene-graph/primitives'
 
 import { defineRule } from '#core/lint/rule'
-import type { LintNode, RuleContext } from '#core/lint/types'
+import type { LintFix, LintNode, RuleContext } from '#core/lint/types'
+import { ownsComponentTree } from '#core/lint/utils'
 
 /** WCAG AA: 4.5:1 for text, 3:1 for large text, which is 24px, or 18.66px when bold. */
 const MIN_CONTRAST = 4.5
@@ -143,6 +150,41 @@ function layersBelow(parent: LintNode, child: LintNode, context: RuleContext): L
   return siblings.slice(0, Math.max(index, 0)).toReversed()
 }
 
+function singleOpaqueFill(node: LintNode): boolean {
+  const fill = node.fills.at(0)
+  return node.fills.length === 1 && fill !== undefined && isSolidPaint(fill) && fill.opacity === 1
+}
+
+function safeContrastContext(node: LintNode, context: RuleContext): boolean {
+  let text = boxCorners(node)
+  let branch = node
+  for (let parent = context.getParent(node); parent; parent = context.getParent(parent)) {
+    if (
+      !parent.simpleContrastPaint ||
+      parent.locked ||
+      !parent.visible ||
+      ownsComponentTree(parent.type)
+    )
+      return false
+    if (
+      parent.type !== 'CANVAS' &&
+      coverage(text, { ...parent, x: 0, y: 0, rotation: 0 }) !== 'all'
+    )
+      return false
+    const siblings = context.getChildren(parent)
+    const branchId = branch.id
+    const above = siblings.slice(siblings.findIndex((sibling) => sibling.id === branchId) + 1)
+    const quad = text
+    if (above.some((layer) => layer.visible && coverage(quad, layer) !== 'none')) return false
+    text = toParentSpace(text, parent)
+    branch = parent
+  }
+  return true
+}
+
+type ContrastFix = Extract<LintFix, { kind: 'adjust-text-contrast' }>
+type Backdrop = { color: Color; singleOpaquePaint: boolean }
+
 /**
  * What the text sits on, in paint order: at each ancestor, the layers painted before the
  * branch holding the text, topmost first, then the ancestor's own fills. Translucent solid
@@ -151,7 +193,7 @@ function layersBelow(parent: LintNode, child: LintNode, context: RuleContext): L
  * gradient or image shows above it; and when a layer under the text covers only part of it or
  * is not a box, since the text then has more than one background.
  */
-function backdrop(node: LintNode, context: RuleContext): Color | undefined {
+function backdrop(node: LintNode, context: RuleContext): Backdrop | undefined {
   const coats: Coat[] = []
   let text = boxCorners(node)
   let branch = node
@@ -166,14 +208,59 @@ function backdrop(node: LintNode, context: RuleContext): Color | undefined {
       if (covers === 'part' || !BOX_TYPES.has(layer.type) || layer.childIds.length > 0)
         return undefined
       const result = coatUnder(coats, layer.fills, layer.opacity)
-      if (result !== undefined) return result ?? undefined
+      if (result !== undefined) {
+        return result
+          ? {
+              color: result,
+              singleOpaquePaint:
+                coats.length === 0 && !!layer.simpleContrastPaint && singleOpaqueFill(layer)
+            }
+          : undefined
+      }
     }
     const result = coatUnder(coats, parent.fills, 1)
-    if (result !== undefined) return result ?? undefined
+    if (result !== undefined) {
+      return result
+        ? {
+            color: result,
+            singleOpaquePaint:
+              coats.length === 0 && !!parent.simpleContrastPaint && singleOpaqueFill(parent)
+          }
+        : undefined
+    }
     text = toParentSpace(text, parent)
     branch = parent
   }
   return undefined
+}
+
+/** Finds the closest passing tint or shade along each path while retaining the 8-bit preview. */
+function nearestContrastColor(fg: Color, bg: Color, minRatio: number): ContrastFix | undefined {
+  function toward(endpoint: Color): Color | undefined {
+    if (contrastRatio(endpoint, bg) < minRatio) return undefined
+    const steps = 2 ** 16
+    const at = (step: number) => parseColor(colorToHex(compositeOver(endpoint, fg, step / steps)))
+    let fails = 0
+    let passes = steps
+    while (passes - fails > 1) {
+      const middle = Math.floor((fails + passes) / 2)
+      if (contrastRatio(at(middle), bg) >= minRatio) passes = middle
+      else fails = middle
+    }
+    return at(passes)
+  }
+
+  const dark = toward(BLACK)
+  const light = toward(WHITE)
+  const closest =
+    !light || (dark && colorDistance(dark, fg) <= colorDistance(light, fg)) ? dark : light
+  if (!closest) return undefined
+  return {
+    kind: 'adjust-text-contrast',
+    color: colorToHex(closest),
+    background: colorToHex(bg),
+    ratio: contrastRatio(closest, bg)
+  }
 }
 
 export default defineRule({
@@ -193,15 +280,28 @@ export default defineRule({
       return
     const text = visible.filter(isSolidPaint)
     if (!text.some((paint) => paint.opacity > 0)) return
-    const bg = backdrop(node, context)
-    if (!bg) return
+    const behind = backdrop(node, context)
+    if (!behind) return
+    const bg = behind.color
     const fg = text.reduce(
       (color, paint) => compositeOver(opaque(paint.color), color, paint.opacity),
       bg
     )
     const ratio = contrastRatio(fg, bg)
     const minRatio = requiredContrast(node)
-    if (ratio < minRatio)
+    if (ratio < minRatio) {
+      let reason = 'context'
+      if (node.linkedTextPaint) reason = 'linked'
+      else if (node.styleRunCount > 0 || !singleOpaqueFill(node)) reason = 'mixed'
+      const fix =
+        reason === 'context' &&
+        behind.singleOpaquePaint &&
+        node.simpleContrastPaint &&
+        node.visible &&
+        !node.locked &&
+        safeContrastContext(node, context)
+          ? nearestContrastColor(fg, bg, minRatio)
+          : undefined
       context.report({
         node,
         message: `Contrast ratio ${ratio.toFixed(2)}:1 is below WCAG AA`,
@@ -210,8 +310,11 @@ export default defineRule({
           ratio: Math.floor(ratio * 100) / 100,
           minRatio,
           foreground: colorToHex(fg),
-          background: colorToHex(bg)
-        }
+          background: colorToHex(bg),
+          reviewReason: fix ? '' : reason
+        },
+        suggestions: fix ? [fix] : undefined
       })
+    }
   }
 })

@@ -3,6 +3,7 @@ use std::time::Duration;
 use tokio::time::{Instant, sleep, timeout_at};
 
 const SCRIPT: &str = include_str!("extract.js");
+const IDENTIFY_RASTER: &str = include_str!("identify-raster.js");
 const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 const LAZY_IMAGE_WAIT: Duration = Duration::from_secs(3);
 const LAZY_IMAGE_POLL: Duration = Duration::from_millis(100);
@@ -30,10 +31,13 @@ pub async fn page(
 ) -> Result<serde_json::Value, String> {
     let argument = serde_json::to_string(request_id).map_err(|e| e.to_string())?;
     let url = serde_json::to_string(target.as_str()).map_err(|e| e.to_string())?;
+    let raster_supported = cfg!(target_os = "macos");
     let run = |phase| {
         evaluate(
             view,
-            format!("({SCRIPT})({argument}, {selected}, \"{phase}\", {url})"),
+            format!(
+                "(() => {{ {IDENTIFY_RASTER}\nreturn ({SCRIPT})({argument}, {selected}, \"{phase}\", {url}, {raster_supported}); }})()"
+            ),
             request_id,
         )
     };

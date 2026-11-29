@@ -9,8 +9,7 @@ import type { DocumentSaveFormat } from './format'
 export type SaveActionsOptions = Omit<DocumentSourceAccess, 'getSavedVersion'> & {
   state: EditorState & { documentName: string }
   version: () => number
-  buildFigFile: () => Uint8Array | Promise<Uint8Array>
-  buildPenFile?: () => Uint8Array | Promise<Uint8Array>
+  buildDocument: (format: DocumentSaveFormat) => Uint8Array | Promise<Uint8Array>
   startWatchingFile: () => void
   nativeSource?: ReturnType<typeof createNativeSource>
   onWriteSuccess?: (version: number) => void | Promise<void>

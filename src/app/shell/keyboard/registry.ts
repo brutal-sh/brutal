@@ -7,6 +7,7 @@ import { editorCommandMetadata, type EditorCommandId } from '@open-pencil/vue/ed
 
 import { isCloudBinding, openVersionDialog } from '@/app/cloud/integration'
 import { useComments } from '@/app/comments/use'
+import { stepCanvasZoom } from '@/app/editor/canvas/zoom'
 import {
   copySelectionProperties,
   pasteClipboardProperties
@@ -62,11 +63,8 @@ function commandShortcuts(...commands: EditorCommandId[]): ShortcutDefinition[] 
   })
 }
 
-function zoomAtViewportCenter(delta: number): ShortcutAction {
-  return ({ store }) => {
-    const center = store.viewportCanvasCenter()
-    store.applyZoom(delta, center.x, center.y)
-  }
+function zoomAtViewportCenter(direction: 'in' | 'out'): ShortcutAction {
+  return ({ store }) => stepCanvasZoom(store, direction)
 }
 
 function opacityBindings(): ShortcutDefinition[] {
@@ -262,24 +260,24 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
     {
       id: 'zoom-in',
       keys: [appMenuTinykeysShortcut('zoom-in') ?? '$mod+Equal', '$mod+Shift+Equal'],
-      run: zoomAtViewportCenter(-100),
+      run: zoomAtViewportCenter('in'),
       global: true
     },
     {
       id: 'zoom-out',
       keys: appMenuTinykeysShortcut('zoom-out') ?? '$mod+Minus',
-      run: zoomAtViewportCenter(100),
+      run: zoomAtViewportCenter('out'),
       global: true
     },
     {
       id: 'zoom-in-unmodified',
       keys: 'Shift+Equal',
-      run: zoomAtViewportCenter(-100)
+      run: zoomAtViewportCenter('in')
     },
     {
       id: 'zoom-out-unmodified',
       keys: 'Minus',
-      run: zoomAtViewportCenter(100)
+      run: zoomAtViewportCenter('out')
     },
     {
       id: 'close-tab',

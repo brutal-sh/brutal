@@ -3,6 +3,11 @@ import { pick } from 'es-toolkit/object'
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { findInstanceAncestor, recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 import { cloneInstanceOverrideState } from '@open-pencil/scene-graph/instances/overrides'
+import {
+  OPEN_PENCIL_PLUGIN_DATA,
+  readPluginData,
+  withPluginData
+} from '@open-pencil/scene-graph/plugin-data'
 import { scriptChangedFields, SCRIPT_INPUT_BINDING_PREFIX } from '@open-pencil/scene-graph/scripts'
 import { styleDetachmentChanges } from '@open-pencil/scene-graph/shared-styles'
 
@@ -61,16 +66,31 @@ export function createNodeActions(ctx: EditorContext) {
     ctx.runLayoutForNode(id)
   }
 
+  function prepareNodeChanges(node: SceneNode, changes: Partial<SceneNode>) {
+    const libraryFont = readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryFontScope)
+    const authored =
+      node.type === 'TEXT' && changes.fontFamily !== undefined && libraryFont
+        ? {
+            ...changes,
+            pluginData: withPluginData(
+              changes.pluginData ?? node.pluginData,
+              OPEN_PENCIL_PLUGIN_DATA.penLibraryFontScope,
+              ''
+            )
+          }
+        : changes
+    // Path-text reflow wins over auto-resize's glyph clear.
+    return styleDetachmentChanges(node, {
+      ...authored,
+      ...textAutoResizeChanges(node, authored, ctx.graph),
+      ...pathTextEditChanges(node, authored)
+    })
+  }
+
   function updateNode(id: string, changes: Partial<SceneNode>) {
     const node = ctx.graph.getNode(id)
     if (!node) return
-    // Path-edit last so its reflowed glyphs win over auto-resize's glyph clear
-    // (path text is textAutoResize NONE so they don't collide today).
-    const nextChanges = styleDetachmentChanges(node, {
-      ...changes,
-      ...textAutoResizeChanges(node, changes),
-      ...pathTextEditChanges(node, changes)
-    })
+    const nextChanges = prepareNodeChanges(node, changes)
     const fields = nodeOverrideFields(node, nextChanges)
     ctx.graph.updateNode(id, nextChanges)
     recordInstanceOverride(ctx.graph, id, fields)
@@ -95,12 +115,7 @@ export function createNodeActions(ctx: EditorContext) {
 
   function recordNodeUpdate(node: SceneNode, changes: Partial<SceneNode>, label: string) {
     const { id } = node
-    // Same ordering rationale as updateNode: reflowed path-text glyphs win.
-    const nextChanges = styleDetachmentChanges(node, {
-      ...changes,
-      ...textAutoResizeChanges(node, changes),
-      ...pathTextEditChanges(node, changes)
-    })
+    const nextChanges = prepareNodeChanges(node, changes)
     const owner = findInstanceAncestor(ctx.graph, id)
     const previousOverrides = owner
       ? cloneInstanceOverrideState(owner.instanceOverrides)

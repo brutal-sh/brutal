@@ -5,11 +5,18 @@ use std::time::Duration;
 const SCRIPT: &str = include_str!("screenshot.js");
 const MAX_PIXELS: u64 = 64_000_000;
 static CAPTURING: AtomicBool = AtomicBool::new(false);
-struct Lease;
+pub(super) struct Lease;
 impl Drop for Lease {
     fn drop(&mut self) {
         CAPTURING.store(false, Ordering::SeqCst);
     }
+}
+
+pub(super) fn acquire() -> Result<Lease, String> {
+    CAPTURING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .map_err(|_| "A browser screenshot is already in progress.")?;
+    Ok(Lease)
 }
 
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
@@ -364,10 +371,7 @@ pub(super) async fn run(
     navigation: u64,
     cancellation: u64,
 ) -> Result<Vec<u8>, String> {
-    CAPTURING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .map_err(|_| "A browser screenshot is already in progress.")?;
-    let _lease = Lease;
+    let _lease = acquire()?;
     unchanged(view, url, navigation, cancellation).await?;
     picker::stage(view, true).await?;
     let result = collect(view, url, id, scope, navigation, cancellation).await;
@@ -424,20 +428,22 @@ mod tests {
         assert_eq!(row.get_pixel(7, 1).0, [7, 3, 55, 255]);
         assert_eq!(row.get_pixel(8, 0).0, [6, 4, 55, 255]);
         assert_eq!(row.get_pixel(9, 1).0, [7, 5, 55, 255]);
-        assert!(append_tile(
-            &mut row,
-            &pixels,
-            (4.0, 3.0),
-            2.0,
-            Rect {
-                x: 3.0,
-                y: 2.0,
-                width: 2.0,
-                height: 1.0
-            },
-            0.0
-        )
-        .is_err());
+        assert!(
+            append_tile(
+                &mut row,
+                &pixels,
+                (4.0, 3.0),
+                2.0,
+                Rect {
+                    x: 3.0,
+                    y: 2.0,
+                    width: 2.0,
+                    height: 1.0
+                },
+                0.0
+            )
+            .is_err()
+        );
     }
 
     #[test]

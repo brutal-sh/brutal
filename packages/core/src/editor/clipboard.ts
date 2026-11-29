@@ -163,11 +163,12 @@ export function createClipboardActions(ctx: EditorContext) {
     cursorPos?: Vector,
     options: PasteOptions = {}
   ) {
-    if (snapshot.properties) return
+    if (snapshot.properties) return []
     const created = ctx.undo.runBatch('Paste', () =>
       pasteSnapshotNodes(snapshot, cursorPos, options)
     )
     await fontActions.loadFontsForNodes(created)
+    return created
   }
 
   function pasteSnapshotNodes(
@@ -231,7 +232,9 @@ export function createClipboardActions(ctx: EditorContext) {
     if (hasPenClipboardHTML(html)) {
       const destination = ctx.graph
       const destinationPage = ctx.state.currentPageId
-      const imported = await readPenClipboard(html, { icons: ctx.icons })
+      const { graph: imported, unavailableImages } = await readPenClipboard(html, {
+        icons: ctx.icons
+      })
       if (
         ctx.graph !== destination ||
         ctx.state.currentPageId !== destinationPage ||
@@ -240,7 +243,15 @@ export function createClipboardActions(ctx: EditorContext) {
         return
       const [page] = imported.getPages()
       const snapshot = captureClipboardSnapshot(imported, imported.getChildren(page.id))
-      await pasteSnapshot(snapshot, cursorPos, options)
+      const created = await pasteSnapshot(snapshot, cursorPos, options)
+      if (created.length && unavailableImages) {
+        ctx.emitEditorEvent('clipboard:images-missing', {
+          source: 'pen',
+          total: unavailableImages,
+          missing: unavailableImages,
+          fetchAttempted: false
+        })
+      }
       return
     }
 

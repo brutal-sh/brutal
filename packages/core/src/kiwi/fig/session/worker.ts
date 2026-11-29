@@ -112,7 +112,11 @@ self.onmessage = async (event: MessageEvent<FigSessionOpenRequest>) => {
   const archiveBytes = request.buffer.slice(0)
   try {
     await loadFigDataDecompressor()
-    const opened = openReaderSession(request.buffer, request.options?.populate)
+    const opened = openReaderSession(
+      request.buffer,
+      request.options?.populate,
+      request.options?.recoveryLayerIds
+    )
     const archiveInfo = opened.session.archiveRecordInfo()
     archive = createFigArchiveOperations(archiveBytes, () => archiveInfo)
     respond({ type: 'page-manifest', pages: opened.pages })

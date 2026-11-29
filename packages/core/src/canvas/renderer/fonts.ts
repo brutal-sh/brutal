@@ -14,6 +14,7 @@ import {
 } from '#core/constants'
 import { withTextMeasurer } from '#core/layout/text-measurement'
 import { EMOJI_METRICS_FAMILY } from '#core/text/emoji'
+import { resolveDocumentText } from '#core/text/font/document'
 import { fontManager } from '#core/text/fonts'
 import { prepareGraphFonts } from '#core/text/prepare'
 import {
@@ -165,7 +166,7 @@ export async function prepareForExport(
   await prepareGraphFonts(graph, nodeIds)
   syncFontGeneration(r)
   withTextMeasurer(
-    (node, maxWidth) => r.measureTextNode(node, maxWidth),
+    (node, maxWidth) => r.measureTextNode(resolveDocumentText(graph, node), maxWidth),
     () => graph.applyDerivedLayoutDuring(() => computeAllLayouts(graph, pageId))
   )
 }

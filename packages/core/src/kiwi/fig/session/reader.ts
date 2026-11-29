@@ -7,10 +7,14 @@ import { readerSessionOptions, type FigReaderDiagnostic } from '#core/kiwi/fig/s
 /** Worker and main-thread transport for the .fig reader session for the FIG reader session. */
 export function openReaderSession(
   bytes: ArrayBuffer,
-  populate: 'all' | 'first-page' | 'none' = 'all'
+  populate: 'all' | 'first-page' | 'none' = 'all',
+  recoveryLayerIds?: ReadonlyArray<readonly [string, string]>
 ) {
   const diagnostics: FigReaderDiagnostic[] = []
-  const session = createFigDocumentSession(bytes, readerSessionOptions(diagnostics))
+  const session = createFigDocumentSession(bytes, {
+    ...readerSessionOptions(diagnostics),
+    recoveryLayerIds
+  })
   const pages: FigPageManifestEntry[] = session.pages.map((page) => ({
     sourceId: page.id,
     name: page.name,

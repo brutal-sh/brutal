@@ -5,6 +5,20 @@ import type { Matrix, Size } from '@open-pencil/scene-graph/primitives'
 
 import type { PenImagePaint } from './schema'
 
+/**
+ * Whether an image URL names a file in the document's folder: no scheme, no absolute path, and no
+ * `..` step out of it.
+ */
+export function isDocumentAssetPath(url: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('/') || url.startsWith('\\')) return false
+  return !url.split(/[/\\]/).includes('..')
+}
+
+/** Whether an image URL carries the image itself, for the host to decode as a URL. */
+export function isDataURL(url: string): boolean {
+  return /^data:/i.test(url)
+}
+
 /** An image a paint draws: its bytes' name in the graph and its size in pixels. */
 export interface PenImage {
   hash: string
@@ -36,7 +50,7 @@ export function createImageStore(
     get(url) {
       if (byURL.has(url)) return byURL.get(url)
       const file = files.get(url)
-      const image = file ? store(file) : undefined
+      const image = file?.byteLength ? store(file) : undefined
       byURL.set(url, image)
       return image
     }
@@ -79,7 +93,7 @@ const IDENTITY: Matrix = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 }
  */
 function placement(
   paint: PenImagePaint,
-  image: PenImage,
+  image: PenImage | undefined,
   box: Size
 ): { imageScaleMode: ImageScaleMode; imageTransform?: Matrix } {
   const mode = paint.mode ?? 'cover'
@@ -88,7 +102,7 @@ function placement(
     if (mode === 'stretch') return { imageScaleMode: 'CROP', imageTransform: IDENTITY }
     return { imageScaleMode: mode === 'contain' ? 'FIT' : 'FILL' }
   }
-  if (mode === 'stretch' || !image.size) return { imageScaleMode: 'CROP', imageTransform: crop }
+  if (mode === 'stretch' || !image?.size) return { imageScaleMode: 'CROP', imageTransform: crop }
   const cropWidth = image.size.width * Math.hypot(crop.m00, crop.m10)
   const cropHeight = image.size.height * Math.hypot(crop.m01, crop.m11)
   const covered = coverImageTransform(box.width, box.height, cropWidth, cropHeight)
@@ -97,18 +111,23 @@ function placement(
 
 export function imagePaint(
   paint: PenImagePaint,
-  image: PenImage,
+  image: PenImage | undefined,
   box: Size,
   opacity: number
 ): Fill {
+  const mode = paint.mode
+  const pendingMode =
+    mode === 'contain' || mode === 'stretch' || mode === 'cover' ? mode : undefined
   return {
     type: 'IMAGE',
     color: { ...BLACK },
     opacity,
     visible: true,
-    imageHash: image.hash,
+    imageHash: image?.hash,
     imageSource:
-      paint.url && !/^data:/i.test(paint.url) ? { hash: image.hash, url: paint.url } : undefined,
+      paint.url && !isDataURL(paint.url)
+        ? { hash: image?.hash ?? '', url: paint.url, ...(image ? {} : { pendingMode }) }
+        : undefined,
     ...placement(paint, image, box)
   }
 }

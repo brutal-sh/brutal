@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useHead } from '@unhead/vue'
 import { useEventListener, whenever } from '@vueuse/core'
-import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, provide, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
@@ -61,6 +61,7 @@ import { IS_BROWSER, IS_ROOM_BROWSER, IS_CLOUD_SITE } from '@/constants'
 
 const commandPaletteOpen = ref(false)
 const headerWidth = ref(100)
+const headerActions = useTemplateRef<HTMLElement>('headerActions')
 const { isMobile } = useViewportKind()
 const route = useRoute()
 /**
@@ -314,19 +315,30 @@ onUnmounted(() => {
 
 <template>
   <div data-test-id="editor-root" class="flex h-screen w-screen flex-col">
-    <FileApiBanner />
-    <ColorSpaceBanner />
-    <FontStatusBanner />
     <RenameSelectionDialog />
     <SnapshotExportDialog />
     <CommandPalette v-model:open="commandPaletteOpen" />
-    <div class="relative flex min-h-0 flex-1 flex-col">
+    <div
+      :data-floating-header="floatingHeader || undefined"
+      class="relative flex min-h-0 flex-1 flex-col [--workspace-header-inset:3rem] data-[floating-header=true]:has-[>[data-workspace-notices]>*]:[--workspace-header-inset:0px]"
+    >
       <div
         :data-floating="floatingHeader || undefined"
         class="z-20 flex h-14 shrink-0 items-center px-2 data-[floating=true]:pointer-events-none data-[floating=true]:absolute data-[floating=true]:top-0 data-[floating=true]:left-0"
         :style="{ width: `${floatingHeader ? headerWidth : 100}%` }"
       >
-        <TabBar class="pointer-events-auto max-w-[55%]" />
+        <TabBar class="pointer-events-auto max-w-[55%] shrink" />
+        <div ref="headerActions" class="pointer-events-auto ml-auto shrink-0" />
+      </div>
+      <!-- Notices get their own space below the header, which aligns with native window controls. -->
+      <div
+        data-workspace-notices
+        class="shrink-0 empty:hidden"
+        :class="{ 'pt-14': floatingHeader }"
+      >
+        <FileApiBanner />
+        <ColorSpaceBanner />
+        <FontStatusBanner />
       </div>
       <HomeWorkspace v-show="activeTab?.kind === 'home'" @new-document="createTab()" />
       <CloudVersionDialog />
@@ -334,6 +346,7 @@ onUnmounted(() => {
         v-if="shown && shown.tab.kind !== 'home'"
         :key="shown.key"
         :tab="shown.tab"
+        :header-actions="headerActions"
         @open-command-palette="commandPaletteOpen = true"
         @header-width="headerWidth = $event"
       />

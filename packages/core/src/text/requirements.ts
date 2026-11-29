@@ -7,6 +7,7 @@ import { DEFAULT_FONT_FAMILY } from '#core/constants'
 import { shownCharacters } from '#core/text/case'
 import type { FontFaceRef } from '#core/text/face'
 import { fontFallbackScriptForCharacter, type FontFallbackScript } from '#core/text/fallbacks'
+import { resolveDocumentText } from '#core/text/font/document'
 
 /** The face a text draws in, or the face a style run over it draws in. */
 export function textFontFace(node: SceneNode, style: CharacterStyleOverride = {}): FontFaceRef {
@@ -38,7 +39,7 @@ export function collectGraphFontKeys(
     const node = graph.getNode(nodeId)
     if (!node) return
     if (node.type === 'TEXT') {
-      for (const { family, style } of collectNodeFontFaces(node)) {
+      for (const { family, style } of collectNodeFontFaces(resolveDocumentText(graph, node))) {
         fontKeys.add(`${family}\0${style}`)
       }
     }

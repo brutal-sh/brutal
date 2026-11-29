@@ -14,7 +14,7 @@ import {
   makeDocumentNodeChange
 } from '@open-pencil/fig/node-change'
 import { getCompiledSchema, getSchemaBytes, type NodeChange } from '@open-pencil/kiwi/fig/codec'
-import { stringToGuid } from '@open-pencil/kiwi/fig/guid'
+import { guidToString, stringToGuid } from '@open-pencil/kiwi/fig/guid'
 import { decodeBinarySchema, compileSchema, ByteBuffer } from '@open-pencil/kiwi/schema-runtime'
 import type { PluginDataEntry, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import {
@@ -538,6 +538,26 @@ export interface FigFileExtrasOptions {
   renderHeadlessThumbnail?: boolean
   /** The name `meta.json` records for the file. */
   documentName?: string
+  /** Records whose on-disk GUID differs from the editor layer ID, for local recovery only. */
+  onRecoveryLayerIds?: (ids: Array<[string, string]>) => void
+}
+
+export function reportRecoveryLayerIds(
+  options: FigFileExtrasOptions,
+  graph: SceneGraph,
+  records: Iterable<readonly [string, string]>
+): void {
+  if (!options.onRecoveryLayerIds) return
+  const ids: Array<[string, string]> = []
+  for (const [guid, id] of records) {
+    const layer = graph.getNode(id)
+    if (guid !== id && layer?.sharedStyleType === null) ids.push([guid, id])
+  }
+  options.onRecoveryLayerIds(ids)
+}
+
+export function recoveryLayerRecords(setup: FigExportSetup): Array<[string, string]> {
+  return [...setup.nodeIdToGuid].map(([id, guid]) => [guidToString(guid), id])
 }
 
 /**

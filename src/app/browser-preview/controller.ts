@@ -172,6 +172,10 @@ async function importPage(state: ControllerState, selected: boolean, clipHeight?
     selected ? page : clipBrowserPage(page, clipHeight),
     () => isActive(state) && target.isCurrent()
   )
-  if (isActive(state))
-    state.notice.value = 'Editable page added at its captured width. You can undo it in the editor.'
+  if (isActive(state)) {
+    const images = page.nodes.filter((node) => node.rasterized !== undefined).length
+    state.notice.value = images
+      ? `Page added with ${images} captured image ${images === 1 ? 'layer' : 'layers'} alongside editable layers. You can undo it in the editor.`
+      : 'Editable page added at its captured width. You can undo it in the editor.'
+  }
 }

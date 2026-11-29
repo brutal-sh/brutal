@@ -1,4 +1,4 @@
-import { uniq } from 'es-toolkit'
+import { limitAsync, uniq } from 'es-toolkit'
 import type { FontFaceData, RemoteFontSource, ResolveFontResult } from 'unifont'
 
 import { parseFontStyle } from '@open-pencil/scene-graph/font-style'
@@ -38,24 +38,8 @@ export const DEFAULT_WEB_FONT_PROVIDER_SETTINGS: Record<WebFontProviderId, boole
 
 export type WebFontFetch = (url: string, init?: RequestInit) => Promise<Response>
 
-/**
- * Hosts the font providers' metadata and stylesheet requests go to. Only these are proxied while
- * a provider resolves; the app's other requests in that window keep their own fetch.
- */
-const WEB_FONT_PROVIDER_HOSTS = new Set([
-  'api.fontshare.com',
-  'api.fontsource.org',
-  'cdn.jsdelivr.net',
-  'fonts.bunny.net',
-  'fonts.google.com',
-  'fonts.googleapis.com'
-])
-
-function isWebFontProviderURL(value: string): boolean {
-  if (!URL.canParse(value)) return false
-  const url = new URL(value)
-  return url.protocol === 'https:' && WEB_FONT_PROVIDER_HOSTS.has(url.hostname)
-}
+const MAX_CONCURRENT_PROVIDER_REQUESTS = 6
+const WEB_FONT_FORMATS: WebFontResolveOptions['formats'] = ['woff2', 'ttf', 'otf', 'woff']
 
 const DEFAULT_WEB_FONT_SUBSETS = [
   'latin',
@@ -205,6 +189,12 @@ export interface ResolvedWebFont {
   provider: WebFontProviderId
 }
 
+interface PendingFontDownload {
+  controller: AbortController
+  result: Promise<ArrayBuffer | null>
+  waiters: number
+}
+
 export class WebFontResolver {
   private enabled = new Set<WebFontProviderId>(
     WEB_FONT_PROVIDER_IDS.filter((provider) => DEFAULT_WEB_FONT_PROVIDER_SETTINGS[provider])
@@ -216,7 +206,15 @@ export class WebFontResolver {
   private failedFonts = new Set<string>()
   private fontPromises = new Map<string, Promise<ArrayBuffer[]>>()
   private remoteFetch: WebFontFetch | null = null
-  private fetchProxyQueue: Promise<void> = Promise.resolve()
+  private pendingFontDownloads = new Map<string, PendingFontDownload>()
+  private readonly pendingStylesheets = new WeakMap<
+    WebUnifont,
+    Map<string, Promise<ResolveFontResult>>
+  >()
+  private readonly fetchProviderMetadata = limitAsync(
+    (fetcher: WebFontFetch, url: string, init?: RequestInit) => fetcher(url, init),
+    MAX_CONCURRENT_PROVIDER_REQUESTS
+  )
 
   setEnabled(settings: Partial<Record<WebFontProviderId, boolean>>): void {
     this.enabled = new Set(WEB_FONT_PROVIDER_IDS.filter((provider) => settings[provider] === true))
@@ -226,6 +224,7 @@ export class WebFontResolver {
 
   setRemoteFetch(fetcher: WebFontFetch | null): void {
     this.remoteFetch = fetcher
+    this.pendingFontDownloads = new Map()
     this.unifontPromises.clear()
     this.familiesPromises.clear()
     this.familiesCache.clear()
@@ -235,9 +234,17 @@ export class WebFontResolver {
 
   resetFailures(family?: string, style?: string): void {
     for (const key of this.failedFonts) {
-      const [, failedFamily, failedStyle] = key.split('|')
+      const [failedProvider, failedFamily, failedStyle] = key.split('|')
       if (!family || (failedFamily === family && (!style || failedStyle === style))) {
         this.failedFonts.delete(key)
+        const provider = WEB_FONT_PROVIDER_IDS.find((id) => id === failedProvider)
+        if (provider) {
+          // A provider may have cached its failed initialization.
+          this.unifontPromises.delete(provider)
+          this.familiesPromises.delete(provider)
+          this.familiesCache.delete(provider)
+          this.facesCache.clear()
+        }
       }
     }
   }
@@ -270,13 +277,11 @@ export class WebFontResolver {
     for (const provider of this.enabledProviders()) {
       try {
         const unifont = await this.unifont(provider)
-        const result = await this.withFetchProxy<ResolveFontResult>(() =>
-          unifont.resolveFont(family, {
-            weights: STANDARD_WEIGHTS.map(String),
-            styles: ['normal', 'italic'],
-            formats: ['woff2', 'woff', 'ttf', 'otf']
-          })
-        )
+        const result = await unifont.resolveFont(family, {
+          weights: STANDARD_WEIGHTS.map(String),
+          styles: ['normal', 'italic'],
+          formats: ['woff2', 'woff', 'ttf', 'otf']
+        })
         const faces = familyFacesOf(result)
         if (faces.length > 0) return faces
       } catch (error) {
@@ -320,44 +325,6 @@ export class WebFontResolver {
     return null
   }
 
-  private async withFetchProxy<T>(operation: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (!this.remoteFetch) return operation()
-
-    const previous = this.fetchProxyQueue
-    let release: (() => void) | undefined
-    this.fetchProxyQueue = new Promise<void>((resolve) => {
-      release = () => resolve()
-    })
-    try {
-      await waitForFontOperation(previous, signal)
-      signal?.throwIfAborted()
-    } catch (error) {
-      void previous.finally(() => release?.())
-      throw error
-    }
-
-    const originalFetch = globalThis.fetch
-    const proxyFetch = (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === 'string' || input instanceof URL ? input.toString() : input.url
-      if (isWebFontProviderURL(url)) {
-        signal?.throwIfAborted()
-        return (
-          this.remoteFetch?.(url, { ...init, signal: signal ?? init?.signal }) ??
-          Promise.reject(new TypeError('No font proxy fetcher'))
-        )
-      }
-      return originalFetch(input, init)
-    }
-    globalThis.fetch = proxyFetch as typeof fetch
-
-    try {
-      return await waitForFontOperation(operation(), signal)
-    } finally {
-      if (globalThis.fetch === proxyFetch) globalThis.fetch = originalFetch
-      release?.()
-    }
-  }
-
   /**
    * The weights to ask for a style in, and the other axes: a variable family's whole range, so one
    * file draws every weight and axis it has, or the style's own weight. unifont narrows each range
@@ -369,7 +336,7 @@ export class WebFontResolver {
     weight: number,
     signal?: AbortSignal
   ): Promise<Pick<WebFontResolveOptions, 'weights' | 'variableAxis'>> {
-    const properties = await this.withFetchProxy(() => unifont.getFontProperties(family), signal)
+    const properties = await waitForFontOperation(unifont.getFontProperties(family), signal)
     const axes = properties?.axes ?? []
     const wght = axes.find((axis) => axis.tag === 'wght')
     const range = wght
@@ -396,7 +363,11 @@ export class WebFontResolver {
   private async unifont(provider: WebFontProviderId, signal?: AbortSignal): Promise<WebUnifont> {
     let promise = this.unifontPromises.get(provider)
     if (!promise) {
-      promise = this.withFetchProxy(() => createProviderUnifont(provider))
+      const fetcher = this.remoteFetch
+      promise = createProviderUnifont(
+        provider,
+        fetcher && ((url, init) => this.fetchProviderMetadata(fetcher, url, init))
+      )
       this.unifontPromises.set(provider, promise)
     }
     return waitForFontOperation(promise, signal)
@@ -407,7 +378,7 @@ export class WebFontResolver {
 
     try {
       const unifont = await this.unifont(provider)
-      const listedFamilies = await this.withFetchProxy(() => unifont.listFonts())
+      const listedFamilies = await unifont.listFonts()
       const families = listedFamilies ? uniq(listedFamilies).sort((a, b) => a.localeCompare(b)) : []
       this.familiesCache.set(provider, families)
       return families
@@ -449,6 +420,86 @@ export class WebFontResolver {
     }
   }
 
+  private resolveStylesheet(
+    unifont: WebUnifont,
+    family: string,
+    options: WebFontResolveOptions
+  ): Promise<ResolveFontResult> {
+    let pending = this.pendingStylesheets.get(unifont)
+    if (!pending) {
+      pending = new Map()
+      this.pendingStylesheets.set(unifont, pending)
+    }
+    const key = JSON.stringify([family, options])
+    const active = pending.get(key)
+    if (active) return active
+    const request = unifont.resolveFont(family, options).finally(() => pending.delete(key))
+    pending.set(key, request)
+    return request
+  }
+
+  private async readFontFile(url: string, init: RequestInit): Promise<ArrayBuffer | null> {
+    const response = await this.fetchRemote(url, init)
+    return response.ok ? sfntFont(await response.arrayBuffer()) : null
+  }
+
+  /** Variable styles can share a file. A canceled waiter leaves the other styles downloading. */
+  private async downloadSharedFontFile(
+    url: string,
+    signal?: AbortSignal
+  ): Promise<ArrayBuffer | null> {
+    signal?.throwIfAborted()
+    const pending = this.pendingFontDownloads
+    let download = pending.get(url)
+    if (!download) {
+      const controller = new AbortController()
+      const result = Promise.resolve()
+        .then(() => {
+          controller.signal.throwIfAborted()
+          return this.readFontFile(url, { signal: controller.signal })
+        })
+        .finally(() => {
+          if (pending.get(url)?.controller === controller) pending.delete(url)
+        })
+      download = { controller, result, waiters: 0 }
+      pending.set(url, download)
+    }
+    download.waiters += 1
+    try {
+      return await waitForFontOperation(download.result, signal)
+    } finally {
+      download.waiters -= 1
+      if (download.waiters === 0 && pending.get(url) === download) {
+        pending.delete(url)
+        download.controller.abort()
+      }
+    }
+  }
+
+  private async downloadProviderFaces(
+    unifont: WebUnifont,
+    family: string,
+    options: WebFontResolveOptions,
+    characters: string,
+    signal?: AbortSignal
+  ): Promise<ArrayBuffer[]> {
+    signal?.throwIfAborted()
+    const result = await waitForFontOperation(
+      this.resolveStylesheet(unifont, family, options),
+      signal
+    )
+    signal?.throwIfAborted()
+    const faces = resolvedRemoteFaces(result, characters)
+    const buffers = await Promise.all(
+      faces.map(({ source, init }) =>
+        init
+          ? this.readFontFile(source.url, { ...init, signal })
+          : this.downloadSharedFontFile(source.url, signal)
+      )
+    )
+    return buffers.filter(isArrayBuffer)
+  }
+
   private async loadFromProvider(
     family: string,
     style: string,
@@ -469,26 +520,29 @@ export class WebFontResolver {
       const options: WebFontResolveOptions = {
         weights,
         styles: [parsed.italic ? 'italic' : 'normal'],
-        formats: ['woff2', 'ttf', 'otf', 'woff'],
+        formats: WEB_FONT_FORMATS,
         subsets: webFontSubsetsForText(characters),
         variableAxis
       }
       if (provider === 'google' && characters) {
         options.options = { google: { experimental: { glyphs: [characters] } } }
       }
-      const result = await this.withFetchProxy<ResolveFontResult>(
-        () => unifont.resolveFont(family, options),
-        signal
-      )
-      signal?.throwIfAborted()
-      const faces = resolvedRemoteFaces(result, characters)
-      const buffers = await Promise.all(
-        faces.map(async ({ source, init }) => {
-          const response = await this.fetchRemote(source.url, { ...init, signal })
-          return response.ok ? sfntFont(await response.arrayBuffer()) : null
+      if (provider === 'google') {
+        // Google requests a separate stylesheet for each format it supports.
+        const preferred = await this.downloadProviderFaces(
+          unifont,
+          family,
+          { ...options, formats: ['woff2'] },
+          characters,
+          signal
+        ).catch((error: unknown) => {
+          if (signal?.aborted) throw error
+          return []
         })
-      )
-      return buffers.filter(isArrayBuffer)
+        if (preferred.length > 0) return preferred
+        options.formats = WEB_FONT_FORMATS.slice(1)
+      }
+      return await this.downloadProviderFaces(unifont, family, options, characters, signal)
     } catch (error) {
       if (signal?.aborted) throw error
       return []

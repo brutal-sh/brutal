@@ -123,7 +123,7 @@ export function createTextActions(ctx: EditorContext) {
     if (!node) return
     const { width, height } = node
     ctx.graph.updateNode(nodeId, {
-      ...textAutoResizeChanges(node, changes),
+      ...textAutoResizeChanges(node, changes, ctx.graph),
       ...changes,
       ...pathTextEditChanges(node, changes)
     })

@@ -251,3 +251,45 @@ test('Tauri paste reads Pen HTML and inserts one undoable editable frame', async
   await expect(page.getByText('Could not paste these Pen layers.', { exact: false })).toBeVisible()
   expect(await pageChildren(page)).toEqual([{ name: 'Clipboard test', type: 'FRAME' }])
 })
+
+test('Pen paste retains the editable frame and warns when image bytes are absent', async ({
+  page
+}) => {
+  const { canvas, clipboard } = await createTauriEditorPage(page)
+  const data = encode(
+    JSON.stringify({
+      remoteData: {
+        nodes: [
+          {
+            id: 'imported-page',
+            name: 'Imported page',
+            type: 'frame',
+            layout: 'none',
+            width: 300,
+            height: 160,
+            children: [
+              { id: 'title', type: 'text', content: 'Editable heading' },
+              { id: 'photo', type: 'rectangle', width: 120, height: 80, fill: { type: 'image' } }
+            ]
+          }
+        ]
+      }
+    })
+  )
+  clipboard.setExternalClipboard(
+    `<span data-pen-node-clipboard="${data}">Node ID: imported-page</span>`,
+    'Node ID: imported-page'
+  )
+
+  await dispatchClipboardEvent(page, 'paste')
+  await expect.poll(() => pageChildren(page)).toEqual([{ name: 'Imported page', type: 'FRAME' }])
+  const notifications = page.getByRole('region', { name: /^Notifications/ })
+  await expect(
+    notifications.getByText(/Open the original \.pen file with its asset folder/)
+  ).toBeVisible()
+  await canvas.undo()
+  await expect.poll(() => pageChildren(page)).toEqual([])
+  await canvas.redo()
+  await expect.poll(() => pageChildren(page)).toEqual([{ name: 'Imported page', type: 'FRAME' }])
+  canvas.assertNoErrors()
+})

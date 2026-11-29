@@ -1,6 +1,8 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { TEXT_METRIC_FIELDS } from '@open-pencil/scene-graph/fields'
 
+import { resolveDocumentText } from '#core/text/font/document'
+
 import { measureTextForLayout } from './text-measurement'
 
 /** Case and direction change what the lines hold, so how wide they are and where they break. */
@@ -35,7 +37,8 @@ type TextSizeChanges = Partial<
 
 export function textAutoResizeChanges(
   node: SceneNode | undefined,
-  changes: Partial<SceneNode>
+  changes: Partial<SceneNode>,
+  graph?: SceneGraph
 ): TextSizeChanges {
   if (node?.type !== 'TEXT' || !hasTextAutoResizeChange(changes)) return {}
   // Path text is laid out along its path (derivedTextGlyphs on textPathBox),
@@ -46,7 +49,7 @@ export function textAutoResizeChanges(
   // owns path-text reflow; leave its glyphs alone.
   if (node.textPathData) return {}
 
-  const next = { ...node, ...changes }
+  const next = resolveDocumentText(graph, { ...node, ...changes })
   const mode = next.textAutoResize
   // A fixed-size box keeps its size; its lines are measured at its width, since they draw past it.
   if (mode !== 'HEIGHT' && mode !== 'WIDTH_AND_HEIGHT')
@@ -86,9 +89,13 @@ export function sizeAutoResizingText(
     if (node.type !== 'TEXT' || (wrappingOnly && node.textAutoResize !== 'HEIGHT')) continue
     // Wrapping text the source gave no width wraps at the width its content takes.
     const unsized = node.textAutoResize === 'HEIGHT' && node.width <= 0
-    const changes = textAutoResizeChanges(node, {
-      textAutoResize: unsized ? 'WIDTH_AND_HEIGHT' : node.textAutoResize
-    })
+    const changes = textAutoResizeChanges(
+      node,
+      {
+        textAutoResize: unsized ? 'WIDTH_AND_HEIGHT' : node.textAutoResize
+      },
+      graph
+    )
     const resized =
       (changes.width !== undefined && changes.width !== node.width) ||
       (changes.height !== undefined && changes.height !== node.height)

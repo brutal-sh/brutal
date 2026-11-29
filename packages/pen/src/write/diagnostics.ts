@@ -129,6 +129,12 @@ export function nodeDiagnostics(
   for (const field of Object.keys(defaults) as (keyof SceneNode)[]) {
     if (copy && (field === 'componentId' || field === 'instanceOverrides')) continue
     if (field === 'componentId' && node.componentId === '') continue
+    // Native archives can write explicit identity factors for bound numeric properties.
+    if (
+      field === 'variableBindingScales' &&
+      Object.values(node.variableBindingScales).every((scale) => scale === 1)
+    )
+      continue
     // FIG recovery writes these default shaping features explicitly.
     if (
       field === 'fontFeatures' &&
@@ -190,6 +196,10 @@ function inspectPluginContent(node: SceneNode, add: NodeProblem) {
           ? [OPEN_PENCIL_PLUGIN_DATA.shader]
           : []),
         OPEN_PENCIL_PLUGIN_DATA.nodeContext,
+        ...(node.type === 'FRAME' &&
+        readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.slideOrder) !== undefined
+          ? [OPEN_PENCIL_PLUGIN_DATA.slideOrder]
+          : []),
         ...(scriptOfNode(node) ? [OPEN_PENCIL_PLUGIN_DATA.script] : []),
         ...(noteOfNode(node) ? [OPEN_PENCIL_PLUGIN_DATA.note] : []),
         OPEN_PENCIL_PLUGIN_DATA.meshPaints,
@@ -240,16 +250,22 @@ function inspectLayout(node: SceneNode, add: NodeProblem) {
 
 export function documentDiagnostics(graph: SceneGraph): PenExportDiagnostic[] {
   const diagnostics: PenExportDiagnostic[] = []
-  if (
-    graph.getPages(true).filter((page) => !page.internalOnly || page.childIds.length > 0).length !==
-    1
-  )
+  const root = graph.getNode(graph.rootId)
+  const imports = readPluginData(root?.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports)
+  const pages = graph.getPages(true)
+  const authoredPages = pages.filter((page) => {
+    if (!page.internalOnly) return true
+    return graph.getChildren(page.id).some((node) => {
+      const source = readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryLayerId)
+      return !source || !imports || !Object.hasOwn(imports, source.split(':', 1)[0])
+    })
+  })
+  if (authoredPages.length !== 1)
     diagnostics.push({
       path: '/pages',
       message: '.pen stores one canvas. Export one page at a time.'
     })
-  const root = graph.getNode(graph.rootId)
-  for (const node of [root, ...graph.getPages(true)]) {
+  for (const node of [root, ...pages]) {
     if (!node) continue
     const path = node.id === graph.rootId ? '/document' : `/pages/${node.id}`
     if (

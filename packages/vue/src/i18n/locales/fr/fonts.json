@@ -37,6 +37,9 @@
   "settingsBrowserDescription": "Autorisez l’accès du navigateur aux polices locales et gérez les fournisseurs de polices en ligne.",
   "providerEnabled": "{provider} activé.",
   "providerDisabled": "{provider} désactivé.",
+  "fallbackPackInstalled": "Téléchargées",
+  "fallbackPackArabic": "Arabe",
+  "fallbackPacksMissing": "Encore manquantes : {packs}",
   "fallbackDownloaded": "Polices de secours téléchargées.",
   "fallbackDownloadFailed": "Impossible de télécharger les polices de secours.",
   "clearCache": "Vider le cache"

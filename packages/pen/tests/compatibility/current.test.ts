@@ -99,6 +99,15 @@ test.each([
   expect(() => parsePenFile(JSON.stringify(document))).toThrow(path)
 })
 
+test('round-trips authored slide order in current frame metadata', () => {
+  const metadata = { type: 'brutal:slide-order', order: 0 }
+  const document = { version: '2.25', children: [{ ...board, metadata }] }
+  expect(diagnostics(document)).toEqual([])
+  expect(writePenDocument(parsePenFile(JSON.stringify(document))).children[0]?.metadata).toEqual(
+    metadata
+  )
+})
+
 test('distinguishes supported current Notes and empty optional collections from new root fields', () => {
   const document = {
     version: '2.25',

@@ -276,7 +276,7 @@ export function clipNodeShape(r: SkiaRenderer, canvas: Canvas, node: SceneNode):
 
 export function getVectorPaths(r: SkiaRenderer, node: SceneNode): Path[] | null {
   if (!node.vectorNetwork) return null
-  const cached = r.nodePaths.vector.get(node.id)
+  const cached = r.nodePaths.getVector(node.id)
   if (cached) return cached
   const paths = vectorNetworkToPath(r.ck, node.vectorNetwork, node.cornerRadius)
   r.nodePaths.store(r.nodePaths.vector, node.id, paths)

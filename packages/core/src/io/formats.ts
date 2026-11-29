@@ -4,6 +4,7 @@ import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import { layoutAuthoredNodes } from '#core/layout'
 
+import { brutFormat } from './formats/brut'
 import type { DrawIOExportTarget } from './formats/drawio/export'
 import { figFormat, jamFormat } from './formats/fig/adapter'
 import { mermaidFormat } from './formats/mermaid/adapter'
@@ -296,6 +297,7 @@ export const tailwindJSXFormat: IOFormatAdapter<'tailwind-jsx'> = {
 }
 
 export const BUILTIN_IO_FORMATS = [
+  brutFormat,
   figFormat,
   jamFormat,
   sketchFormat,

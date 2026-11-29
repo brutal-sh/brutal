@@ -1,0 +1,4 @@
+- Reuse cached vector paths when rebuilding a large page’s canvas.
+- Keep zoom responsive while newly resolved fonts refresh the canvas.
+- Divide large canvas redraws across frames so zoom stays responsive while fonts refresh.
+- Share a web font download across styles that use the same variable font file.

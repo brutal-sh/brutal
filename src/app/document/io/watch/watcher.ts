@@ -39,7 +39,10 @@ export function createFileWatcher({
 
     let release: (() => void) | null = null
     if (filePath && IS_TAURI) {
-      release = await watchTauriFile(filePath, getLastWriteTime, reload, { ignoreMetadata: true })
+      release = await watchTauriFile(filePath, getLastWriteTime, reload, {
+        ignoreMetadata: true,
+        pollOnWatchFailure: true
+      })
     } else if (fileHandle) {
       release = await watchBrowserFile(fileHandle, getFileHandle, getLastWriteTime, reload, stop)
     }

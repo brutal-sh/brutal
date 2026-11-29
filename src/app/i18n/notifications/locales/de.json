@@ -7,6 +7,7 @@
   "copiedProperties": "Eigenschaften kopiert.",
   "pngClipboardUnavailable": "Der PNG-Export in die Zwischenablage ist in diesem Browser nicht verfügbar.",
   "openFileFailed": "„{name}“ konnte nicht geöffnet werden: {error}",
+  "reselectRecentFile": "Wähle „{name}“ erneut aus, um die Datei aus der Liste der zuletzt geöffneten Dateien zu öffnen.",
   "viewDiagnostics": "Diagnose anzeigen",
   "importedDOMCSS": "DOM/CSS-Dokument importiert.",
   "importDOMCSSFailed": "DOM/CSS konnte nicht importiert werden: {error}",

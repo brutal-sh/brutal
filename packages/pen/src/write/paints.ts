@@ -96,7 +96,10 @@ function image(
 ): PenImagePaint | null {
   const bytes = fill.imageHash ? graph.images.get(fill.imageHash) : undefined
   const header = bytes ? imageHeader(bytes) : null
-  if (!bytes || !header) {
+  const unresolved = !fill.imageHash && fill.imageSource?.hash === '' ? fill.imageSource : null
+  const url =
+    bytes && header ? `data:${header.type};base64,${fromUint8Array(bytes)}` : unresolved?.url
+  if (!url) {
     problem(
       `${path}/imageHash`,
       'Image bytes are missing or are not a supported PNG, JPEG, GIF or WebP.'
@@ -120,10 +123,12 @@ function image(
   }
   return {
     type: 'image',
-    url: `data:${header.type};base64,${fromUint8Array(bytes)}`,
-    mode: { CROP: 'stretch', FIT: 'contain', FILL: 'cover', TILE: 'cover' }[
-      fill.imageScaleMode ?? 'FILL'
-    ],
+    url,
+    mode: unresolved
+      ? (unresolved.pendingMode ?? 'cover')
+      : { CROP: 'stretch', FIT: 'contain', FILL: 'cover', TILE: 'cover' }[
+          fill.imageScaleMode ?? 'FILL'
+        ],
     opacity: fill.opacity,
     transform
   }

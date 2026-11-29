@@ -80,6 +80,9 @@ fn queue_pending<R: tauri::Runtime>(app: &tauri::AppHandle<R>, files: Vec<Pendin
     }
 
     let _ = app.emit("open-associated-files", ());
+    #[cfg(target_os = "macos")]
+    crate::system::window::show_main_window(app);
+    #[cfg(not(target_os = "macos"))]
     if let Some(window) = app.get_window("main") {
         let _ = window.set_focus();
     }

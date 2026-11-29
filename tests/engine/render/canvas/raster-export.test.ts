@@ -49,12 +49,15 @@ describe('raster export', () => {
     const page = graph.getPages()[0]
     graph.createNode('RECTANGLE', page.id)
     const viewport = { x: 1, y: 2, w: 3, h: 4 }
+    const editorGraph = new SceneGraph()
     const renderer = {
+      fontGraph: editorGraph,
       viewportImageRendering: true,
       worldViewport: viewport,
       nodePaths: new NodePathCaches(),
       renderNode() {
         expect(this.viewportImageRendering).toBe(false)
+        expect(this.fontGraph).toBe(graph)
         throw new Error('drawing failed')
       }
     }
@@ -63,6 +66,7 @@ describe('raster export', () => {
     )
     expect(renderer.viewportImageRendering).toBe(true)
     expect(renderer.worldViewport).toBe(viewport)
+    expect(renderer.fontGraph).toBe(editorGraph)
   })
 
   test('preserves transformed top-level nodes when preparing a page export', () => {

@@ -85,6 +85,55 @@ self-hosted server and the app skips hosted Cloud discovery. Keep the Cloud serv
 PostgreSQL, object storage, and sign-in configuration separate from usage stats. See the
 [deployment guide](../packages/cloud/deploy/README.md).
 
+### Live room relay
+
+Set `VITE_BRUTAL_TURN_CREDENTIALS_URL` to the same Brutal-controlled HTTPS credential endpoint when
+building the Mac beta and the public Rooms web app (`bun run build:rooms`). The URL is public
+build configuration. Keep the provider API key on the server.
+
+When the issuer is on a separate hostname, add its exact HTTPS origin to the Rooms page's
+`connect-src` policy. Check the response headers on a deployed `/rooms/<room-id>/` URL and
+verify that the browser actually sends the credential request. The endpoint URL must resolve
+directly to the issuer because the client rejects redirects.
+
+Prepare the staged Vercel configuration from the deployed site's configuration and Rooms
+index plus the new `build:rooms` index. Use the same endpoint environment variable for both
+the build and this command.
+
+```sh
+bun tools/release/release-packages/src/rooms/prepare-policy.ts \
+  current/vercel.json current/rooms/index.html built/index.html staged/vercel.json
+```
+
+The command updates the generated boot script hash and issuer origin in the Rooms header.
+Review the staged configuration and test the credential request before deploying it.
+
+At room entry, the client sends a GET without cookies. The endpoint returns an
+`iceServers` array of TURN entries with `urls`, `username` and `credential` values. Allow the
+deployed Rooms origin and the desktop webview origin in the endpoint's CORS policy, give issued
+credentials a finite lifetime that covers the intended room session, and use `Cache-Control: no-store`.
+Apply server-side issuance and usage limits before exposing the endpoint. If the endpoint is
+absent, unreachable or returns no usable credentials, peer discovery still runs with direct ICE.
+
+The [Brutal TURN issuer Worker](../packages/cloud/deploy/cloudflare/wrangler.brutal-turn.jsonc)
+provides the endpoint for Cloudflare Realtime TURN. Deploy it on a dedicated HTTPS
+hostname under Brutal's domain and use its `/ice` URL for both builds. The Worker
+accepts `https://brutal.sh` and the Mac webview origin `tauri://localhost`.
+It runs separately from the editor, the Cloud service and usage reporting.
+
+Keep `TURN_KEY_ID` and `TURN_KEY_API_TOKEN` in Worker secrets. The Worker issues four-hour
+credentials from that key. The checked-in config disables issuance. Enable it with
+`TURN_ENABLED=on` after the managed TURN key and the account's usage controls are in place.
+The two rate limit bindings limit issuance per IP and across requests in each Cloudflare
+location. They are approximate and do not cap billed relay bandwidth. Set account monitoring
+and a rollback threshold before activation. Switch issuance off to stop minting new
+credentials. Already issued credentials can remain valid until expiration or revocation.
+[Cloudflare TURN credentials](https://developers.cloudflare.com/realtime/turn/generate-credentials/)
+· [Worker rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+
+Before releasing, verify document delivery, edits in both directions, and reconnect using the
+signed app and the public Rooms URL on separate networks.
+
 ## Provider callbacks
 
 OpenRouter native sign-in now acquires a loopback-only listener on an OS-assigned port before opening the system browser. Its callback is `http://localhost:<port>/auth/callback`. The existing PKCE exchange, per-attempt state validation, bounded request parsing, cancellation and listener cleanup remain in the flow. No hosted upstream relay receives the native callback. The browser popup flow remains separate.

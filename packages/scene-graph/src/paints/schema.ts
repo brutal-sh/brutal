@@ -93,7 +93,13 @@ export const fillSchema = v.looseObject({
   gradientStops: v.optional(v.array(gradientStopSchema)),
   gradientTransform: v.optional(matrixSchema),
   imageTransform: v.optional(matrixSchema),
-  imageSource: v.optional(v.object({ hash: v.string(), url: v.string() })),
+  imageSource: v.optional(
+    v.object({
+      hash: v.string(),
+      url: v.string(),
+      pendingMode: v.optional(v.picklist(['cover', 'contain', 'stretch']))
+    })
+  ),
   patternSpacing: v.optional(vectorSchema),
   noiseSize: v.optional(vectorSchema)
 })

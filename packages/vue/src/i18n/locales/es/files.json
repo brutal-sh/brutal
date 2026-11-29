@@ -17,6 +17,7 @@
   "clipboardImagesUnavailableWeb": "El diseño pegado contiene {count} imágenes que no se pueden cargar en la aplicación web. Usa la aplicación de escritorio para incluirlas.",
   "clipboardImageFetchFailed": "No se ha podido obtener 1 imagen de Figma. Comprueba que el archivo de origen sea accesible e inténtalo de nuevo.",
   "clipboardImagesFetchFailed": "No se han podido obtener {count} imágenes de Figma. Comprueba que el archivo de origen sea accesible e inténtalo de nuevo.",
+  "penClipboardImagesMissing": "Se han pegado las capas de Pen con imágenes faltantes. Abre el archivo .pen original junto con su carpeta de recursos para incluirlas.",
   "mermaidPasteFailed": "No se ha podido leer el diagrama de Mermaid. {error}",
   "recentFiles": "Archivos recientes",
   "recentFilesDescription": "Continúa trabajando en un diseño o crea uno nuevo.",
@@ -30,8 +31,12 @@
   "browserFileAPINotSupported": "Tu navegador no admite la API de archivos locales. Los archivos se descargarán en lugar de guardarse en el mismo lugar.",
   "newDesignIn": "Nuevo diseño en {place}",
   "snapshotTitle": "Exportar instantánea",
-  "snapshotDescription": "Una instantánea reúne este diseño y sus imágenes, shaders y scripts en un ZIP para otro equipo.",
+  "snapshotDescription": "Una instantánea reúne este diseño y sus imágenes, fuentes, shaders y scripts en un ZIP para otro equipo.",
   "snapshotDependencies": "Dependencias",
+  "snapshotFonts": {
+    "one": "{count} fuente",
+    "many": "{count} fuentes"
+  },
   "snapshotImages": {
     "one": "{count} imagen",
     "many": "{count} imágenes"
@@ -40,6 +45,10 @@
     "one": "{count} sombreador",
     "many": "{count} sombreadores"
   },
+  "snapshotMissingTitle": "Faltan dependencias",
+  "snapshotMissingDescription": "Restaura los archivos de la lista y vuelve a intentarlo, o exporta una copia sin ellos.",
+  "snapshotRetry": "Volver a comprobar las dependencias",
+  "snapshotExportIncomplete": "Exportar instantánea incompleta",
   "snapshotFailed": "No se pudo exportar la instantánea. Inténtalo de nuevo.",
   "codeGuideTitle": "Exportar diseño a código",
   "codeGuideDescription": "Conecta un agente de programación al servidor MCP local de Brutal para convertir tus diseños en código dentro de tu proyecto.",

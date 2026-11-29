@@ -11,6 +11,7 @@ import {
   forEachInstanceOverride,
   overriddenBindingField
 } from '@open-pencil/scene-graph/instances/overrides'
+import { hasPluginData, OPEN_PENCIL_PLUGIN_DATA } from '@open-pencil/scene-graph/plugin-data'
 import type { GUID, Vector } from '@open-pencil/scene-graph/primitives'
 import { scaleNodeChanges } from '@open-pencil/scene-graph/scaling'
 import { ownsSlotContent } from '@open-pencil/scene-graph/slots'
@@ -133,7 +134,13 @@ function rawClaim(
     case 'node': {
       const record = nodeFields()
       const claimed = raw in record ? record[raw] : definition.absent
-      return claimed === undefined ? undefined : { [raw]: claimed }
+      if (claimed === undefined) return undefined
+      if (
+        raw === 'fontName' &&
+        hasPluginData(target.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryFontScope)
+      )
+        return { [raw]: claimed, pluginData: record.pluginData }
+      return { [raw]: claimed }
     }
     case 'scalar':
       return { [raw]: target[field] }

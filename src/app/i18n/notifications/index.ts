@@ -23,6 +23,7 @@ export const notificationMessageDefaults = {
   xPaths: 'XPaths',
   pngClipboardUnavailable: 'PNG clipboard export is not available in this browser.',
   openFileFailed: params('Could not open “{name}”: {error}'),
+  reselectRecentFile: params('Select “{name}” again to reopen it from Recents.'),
   viewDiagnostics: 'View diagnostics',
   pdfArtworkImported:
     'Opened each PDF page as an image. Save a separate .fig copy to keep your changes.',

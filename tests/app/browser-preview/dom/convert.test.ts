@@ -58,3 +58,30 @@ test('rejects stale responses, missing parents, malformed dimensions and explici
   image.nodes[1].image = 'data:image/png;base64,SGVsbG8='
   expect(() => validate(image)).toThrow('not PNG')
 })
+
+test('keeps captured regions labeled alongside editable text and rejects missing pixels', () => {
+  const page = extractedFixture()
+  const captured = {
+    id: 'node-3',
+    parentId: 'node-1',
+    type: 'element',
+    tag: 'img',
+    path: 'body/section[0]/figure[1]',
+    box: { x: 24, y: 56, width: 160, height: 48 },
+    style: {},
+    rasterized: 'image-comparison'
+  } as const
+  expect(() =>
+    validateExtractedPage({ ...page, nodes: [...page.nodes, captured] }, page.requestId, page.url)
+  ).toThrow('captured image pixels are missing')
+  const image =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADElEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  page.nodes.push({ ...captured, image })
+  const { graph } = extractedPageToGraph(validateExtractedPage(page, page.requestId, page.url))
+  expect(
+    [...graph.nodes.values()].find((node) => node.name === 'Comparison artwork (image)')
+  ).toMatchObject({ width: 160, height: 48, fills: [{ type: 'IMAGE' }] })
+  expect([...graph.nodes.values()].find((node) => node.type === 'TEXT')).toMatchObject({
+    text: 'Editable heading'
+  })
+})

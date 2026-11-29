@@ -23,10 +23,12 @@ import {
   mapLayoutMode,
   parseSize
 } from './layout'
+import { PEN_FONT_SCOPE, type FontScopedPen } from './library-font-scope'
 import { readNote } from './notes'
 import { applyStroke, convertPaints, strokeFields } from './paints'
 import { isPlain, type PenPlacement } from './placement'
 import type { PenNode, PenOverride } from './schema'
+import { readPenSlideMetadata } from './slide-order'
 import { applyTextProps } from './text'
 import { bindIfVar, isVarRef, resolveBoolean, resolveNumber, type VarContext } from './variables'
 
@@ -173,7 +175,11 @@ export function redrawIconAtLaidOutSize(node: SceneNode, pen: PenNode, build: Bu
  * upright and placed once laid out.
  */
 // eslint-disable-next-line complexity -- .pen node mapping touches many format-specific fields
-export function applyPenProperties(node: SceneNode, pen: PenNode, build: Build): void {
+export function applyPenProperties(
+  node: SceneNode,
+  pen: FontScopedPen<PenNode>,
+  build: Build
+): void {
   const { graph, ctx } = build
   const { w, h, layout, isTextLike } = resolveSizing(pen, ctx)
   const parentLayout = (node.parentId && graph.getNode(node.parentId)?.layoutMode) || 'NONE'
@@ -203,7 +209,7 @@ export function applyPenProperties(node: SceneNode, pen: PenNode, build: Build):
     layoutGrow: 0,
     layoutAlignSelf: 'AUTO',
     boundVariables: {},
-    variableModes: pen.theme ? { [ctx.collectionId]: ctx.modeId() } : {}
+    variableModes: pen.theme ? ctx.selectedModes(pen.theme) : {}
   } satisfies Partial<SceneNode>)
   if (pen.type === 'script') {
     node.pluginData = withScript(node, { uri: pen.scriptUri ?? '', inputs: pen.inputs ?? {} })
@@ -256,7 +262,14 @@ export function applyPenProperties(node: SceneNode, pen: PenNode, build: Build):
   )
 
   // Text without a width resizes to its content, which laying out the document measures.
-  if (isTextLike) applyTextProps(node, pen, ctx)
+  if (isTextLike) {
+    applyTextProps(node, pen, ctx)
+    node.pluginData = withPluginData(
+      node.pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penLibraryFontScope,
+      pen[PEN_FONT_SCOPE]
+    )
+  }
 
   if (pen.type === 'icon') drawIconLayer(node, pen, build)
   if (pen.type === 'ellipse') node.arcData = ellipseArc(pen, ctx)
@@ -307,6 +320,7 @@ export function createSceneNode(pen: PenNode, parentId: string, build: Build): s
     const type = instanceOf || iconInstance ? 'INSTANCE' : sceneType(fields)
     const node = build.graph.createNode(type, parentId, { id: pen.id })
     applyPenProperties(node, fields, build)
+    readPenSlideMetadata(node, pen.metadata)
     if (instanceOf) {
       build.graph.updateNode(node.id, { componentId: instanceOf.id })
       build.instances.set(node.id, pen)

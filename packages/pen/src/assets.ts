@@ -1,6 +1,9 @@
 import type { IconOptions } from '@open-pencil/scene-graph/icons'
 
+import { isDataURL, isDocumentAssetPath } from './images'
 import { isLegacyStroke } from './paints'
+
+export { isDataURL, isDocumentAssetPath } from './images'
 import type { PenDocument, PenNode, PenOverride, PenPaint, PenPaints } from './schema'
 import { possibleValues } from './variables'
 
@@ -75,26 +78,14 @@ export interface PenIconRequest {
   options?: Record<string, number>
 }
 
-/**
- * Whether an image URL names a file in the document's folder: no scheme, no absolute path, and no
- * `..` step out of it.
- */
-export function isDocumentAssetPath(url: string): boolean {
-  if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('/') || url.startsWith('\\')) return false
-  return !url.split(/[/\\]/).includes('..')
-}
-
-/** Whether an image URL carries the image itself, for the host to decode as a URL. */
-export function isDataURL(url: string): boolean {
-  return /^data:/i.test(url)
-}
-
 /** What a document draws from outside itself. */
 export interface PenAssets {
   /** Every icon, each way it is drawn. */
   icons: PenIconRequest[]
   /** Images to load: files relative to the document, and data URLs. */
   images: string[]
+  /** Image paints without a source the document reader can load. */
+  unavailableImages: number
   /** Local GLSL files; a missing file retains its URL and any Brutal snapshot. */
   shaders: string[]
 }
@@ -104,10 +95,21 @@ function paintList(paints: PenPaints | undefined): PenPaint[] {
   return Array.isArray(paints) ? paints : [paints]
 }
 
-function paintFiles(paints: PenPaints | undefined, assets: Pick<Found, 'images' | 'shaders'>) {
+function paintFiles(
+  paints: PenPaints | undefined,
+  assets: Pick<Found, 'images' | 'unavailableImages' | 'shaders'>
+) {
   for (const paint of paintList(paints)) {
-    if (typeof paint === 'object' && paint.type === 'image' && typeof paint.url === 'string') {
-      if (isDocumentAssetPath(paint.url) || isDataURL(paint.url)) assets.images.add(paint.url)
+    if (typeof paint === 'object' && paint.type === 'image') {
+      if (
+        typeof paint.url === 'string' &&
+        paint.url &&
+        (isDocumentAssetPath(paint.url) || isDataURL(paint.url))
+      ) {
+        assets.images.add(paint.url)
+      } else {
+        assets.unavailableImages++
+      }
     }
     if (
       typeof paint === 'object' &&
@@ -125,6 +127,7 @@ interface Found {
   /** Requests by their name and options, so each is listed once. */
   icons: Map<string, PenIconRequest>
   images: Set<string>
+  unavailableImages: number
   shaders: Set<string>
   libraries: Set<string>
   /** Icons an override names without its library, which comes from the layer it overrides. */
@@ -194,6 +197,7 @@ export function penAssets(doc: PenDocument): PenAssets {
     doc,
     icons: new Map(),
     images: new Set(),
+    unavailableImages: 0,
     shaders: new Set(),
     libraries: new Set(),
     bareIcons: new Set(),
@@ -204,6 +208,7 @@ export function penAssets(doc: PenDocument): PenAssets {
   return {
     icons: [...assets.icons.values()],
     images: [...assets.images],
+    unavailableImages: assets.unavailableImages,
     shaders: [...assets.shaders]
   }
 }

@@ -89,6 +89,7 @@ describe('penAssets', () => {
         { name: 'ph:star' }
       ],
       images: ['./photo.png', `data:image/png;base64,${PNG}`],
+      unavailableImages: 3,
       shaders: []
     })
   })
@@ -223,7 +224,7 @@ describe('parsePenFile — images', () => {
     expect(Object.values(window).every(Number.isFinite)).toBe(true)
   })
 
-  test('reads image files the host loaded, and skips the ones it did not', () => {
+  test('keeps unloaded local image links on their original paint', () => {
     const graph = parseDocument(
       [
         {
@@ -236,7 +237,10 @@ describe('parsePenFile — images', () => {
       {},
       { images: new Map([['./a.png', toUint8Array(PNG)]]) }
     )
-    expect(getNodeOrThrow(graph, 'missing').fills.map((fill) => fill.type)).toEqual(['SOLID'])
+    const missing = getNodeOrThrow(graph, 'missing').fills
+    expect(missing.map((fill) => fill.type)).toEqual(['IMAGE', 'SOLID'])
+    expect(missing[0]).toMatchObject({ imageSource: { hash: '', url: './b.png' } })
+    expect(missing[0]?.imageHash).toBeUndefined()
     expect(getNodeOrThrow(graph, 'loaded').fills[0]).toMatchObject({ type: 'IMAGE', opacity: 0.5 })
   })
 })

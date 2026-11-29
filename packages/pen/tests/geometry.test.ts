@@ -112,6 +112,28 @@ describe('parsePenFile — shapes', () => {
       expectDefined(node.vectorNetwork).regions.every((region) => region.windingRule === 'EVENODD')
     ).toBe(true)
   })
+
+  test('fits repeated geometry independently for each layer box and winding rule', () => {
+    const geometry = 'M0 0 C0 10 10 10 10 0 Z'
+    const graph = parseDocument([
+      { id: 'small', type: 'path', width: 20, height: 10, geometry },
+      { id: 'wide', type: 'path', width: 80, height: 30, geometry, viewBox: [0, 0, 20, 10] },
+      { id: 'odd', type: 'path', width: 20, height: 10, geometry, fillRule: 'evenodd' }
+    ])
+    const small = expectDefined(getNodeOrThrow(graph, 'small').vectorNetwork)
+    const wide = expectDefined(getNodeOrThrow(graph, 'wide').vectorNetwork)
+    const odd = expectDefined(getNodeOrThrow(graph, 'odd').vectorNetwork)
+    expect(small.vertices[1]).toEqual({ x: 20, y: 0 })
+    expect(wide.vertices[1]).toEqual({ x: 40, y: 0 })
+    expect(small.regions[0]?.windingRule).toBe('NONZERO')
+    expect(odd.regions[0]?.windingRule).toBe('EVENODD')
+
+    expectDefined(small.vertices[1]).x = 7
+    expectDefined(small.segments[0]).tangentStart.y = 3
+    expect(wide.vertices[1]?.x).toBe(40)
+    expect(wide.segments[0]?.tangentStart.y).toBe(30)
+    expect(odd.vertices[1]?.x).toBe(20)
+  })
 })
 
 // Measured on pen.dev 2.21: a layer turns counter-clockwise about its x, y corner, and mirrors

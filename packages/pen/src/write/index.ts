@@ -14,6 +14,7 @@ import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { vectorNetworkPaths } from '@open-pencil/scene-graph/vector-network'
 
 import type { PenDocument, PenNode } from '../schema'
+import { writePenSlideMetadata } from '../slide-order'
 import {
   documentDiagnostics,
   nodeDiagnostics,
@@ -193,6 +194,7 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
       name: node.name,
       context: readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.nodeContext),
       type: type ?? 'frame',
+      metadata: writePenSlideMetadata(node),
       x,
       y,
       width: size(node, 'HORIZONTAL'),
@@ -281,12 +283,12 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
   const children = page
     ? graph.getChildren(page.id).map((node, index) => write(node, `/children/${index}`, true))
     : []
+  const rootData = graph.getNode(graph.rootId)?.pluginData
   const document: PenDocument = {
     version: children.some(includesNote) ? '2.22' : '2.21',
-    fileToken: readPluginData(
-      graph.getNode(graph.rootId)?.pluginData,
-      OPEN_PENCIL_PLUGIN_DATA.penFileToken
-    ),
+    fileToken: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penFileToken),
+    fonts: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.documentFontDeclarations),
+    imports: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports),
     themes: variableContext.themes,
     variables: variableContext.variables,
     children

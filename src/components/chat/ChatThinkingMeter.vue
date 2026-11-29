@@ -8,10 +8,7 @@ import { chatThinkingTheme } from './ui'
 const { level } = defineProps<{ level: ThinkingLevel }>()
 const ui = chatThinkingTheme()
 
-/** Bars per level. The provider default fills every bar in grey: the provider decides. */
-const FILLED: Record<ThinkingLevel, number> = {
-  default: 5,
-  off: 0,
+const FILLED: Record<Exclude<ThinkingLevel, 'default' | 'off'>, number> = {
   minimal: 1,
   low: 2,
   medium: 3,
@@ -19,17 +16,21 @@ const FILLED: Record<ThinkingLevel, number> = {
   xhigh: 5
 }
 const BAR_HEIGHTS = ['40%', '55%', '70%', '85%', '100%']
-const filled = computed(() => FILLED[level])
+const filled = computed(() => (level === 'default' || level === 'off' ? 0 : FILLED[level]))
 </script>
 
 <template>
   <span :class="ui.meter()" :data-level="level" aria-hidden="true" data-slot="thinking-meter">
-    <span
-      v-for="(height, index) in BAR_HEIGHTS"
-      :key="height"
-      :class="ui.bar()"
-      :data-filled="index < filled"
-      :style="{ height }"
-    />
+    <icon-lucide-sliders-horizontal v-if="level === 'default'" :class="ui.symbol()" />
+    <icon-lucide-minus v-else-if="level === 'off'" :class="ui.symbol()" />
+    <template v-else>
+      <span
+        v-for="(height, index) in BAR_HEIGHTS"
+        :key="height"
+        :class="ui.bar()"
+        :data-filled="index < filled"
+        :style="{ height }"
+      />
+    </template>
   </span>
 </template>

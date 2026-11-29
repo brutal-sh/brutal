@@ -26,11 +26,16 @@ export const filesMessageDefaults = {
     'Check advanced graphics after importing. Open preserves multiple pages; Import to canvas accepts a single-page file.',
   snapshotTitle: 'Export snapshot',
   snapshotDescription:
-    'A snapshot bundles this design and its image, shader and script dependencies into a ZIP for another machine.',
+    'A snapshot bundles this design and its image, font, shader and script dependencies into a ZIP for another machine.',
   snapshotDependencies: 'Dependencies',
+  snapshotFonts: count({ one: '{count} font', many: '{count} fonts' }),
   snapshotImages: count({ one: '{count} image', many: '{count} images' }),
   snapshotShaders: count({ one: '{count} shader', many: '{count} shaders' }),
   snapshotScripts: count({ one: '{count} script', many: '{count} scripts' }),
+  snapshotMissingTitle: 'Missing dependencies',
+  snapshotMissingDescription: 'Restore the listed files and retry, or export a copy without them.',
+  snapshotRetry: 'Retry dependencies',
+  snapshotExportIncomplete: 'Export incomplete snapshot',
   snapshotFailed: 'The snapshot could not be exported. Try again.',
   importLabel: 'Import',
   importHTMLCSS: 'Import HTML/CSS',
@@ -66,6 +71,8 @@ export const filesMessageDefaults = {
   clipboardImagesFetchFailed: params(
     'Failed to fetch {count} images from Figma. Check that the source file is accessible and try again.'
   ),
+  penClipboardImagesMissing:
+    'Pen layers pasted with missing images. Open the original .pen file with its asset folder to include them.',
   mermaidPasteFailed: params('Could not read the Mermaid diagram. {error}'),
   recentFiles: 'Recent files',
   recentFilesDescription: 'Continue working on a design or start a new one.',

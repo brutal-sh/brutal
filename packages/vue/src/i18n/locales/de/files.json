@@ -17,6 +17,7 @@
   "clipboardImagesUnavailableWeb": "Das eingefügte Design enthält {count} Bilder, die in der Web-App nicht geladen werden können. Verwende die Desktop-App, um sie einzuschließen.",
   "clipboardImageFetchFailed": "1 Bild konnte nicht aus Figma abgerufen werden. Prüfe, ob die Quelldatei zugänglich ist, und versuche es erneut.",
   "clipboardImagesFetchFailed": "{count} Bilder konnten nicht aus Figma abgerufen werden. Prüfe, ob die Quelldatei zugänglich ist, und versuche es erneut.",
+  "penClipboardImagesMissing": "Pen-Ebenen wurden mit fehlenden Bildern eingefügt. Öffne die ursprüngliche .pen-Datei mit ihrem Ressourcenordner, um die Bilder zu laden.",
   "mermaidPasteFailed": "Das Mermaid-Diagramm konnte nicht gelesen werden. {error}",
   "recentFiles": "Zuletzt verwendete Dateien",
   "recentFilesDescription": "Arbeite an einem Entwurf weiter oder beginne einen neuen.",
@@ -30,8 +31,12 @@
   "browserFileAPINotSupported": "Dein Browser unterstützt die lokale Datei-API nicht. Dateien werden heruntergeladen, statt direkt gespeichert zu werden.",
   "newDesignIn": "Neues Design in {place}",
   "snapshotTitle": "Snapshot exportieren",
-  "snapshotDescription": "Ein Snapshot bündelt dieses Design und seine Bild-, Shader- und Skript-Abhängigkeiten als ZIP für einen anderen Computer.",
+  "snapshotDescription": "Ein Snapshot bündelt dieses Design und seine Bild-, Schrift-, Shader- und Skriptdateien als ZIP für einen anderen Computer.",
   "snapshotDependencies": "Abhängigkeiten",
+  "snapshotFonts": {
+    "one": "{count} Schrift",
+    "many": "{count} Schriften"
+  },
   "snapshotImages": {
     "one": "{count} Bild",
     "many": "{count} Bilder"
@@ -40,6 +45,10 @@
     "one": "{count} Shader-Datei",
     "many": "{count} Shader-Dateien"
   },
+  "snapshotMissingTitle": "Fehlende Abhängigkeiten",
+  "snapshotMissingDescription": "Stelle die aufgeführten Dateien wieder her und versuche es erneut. Du kannst auch eine Kopie ohne diese Dateien exportieren.",
+  "snapshotRetry": "Abhängigkeiten erneut prüfen",
+  "snapshotExportIncomplete": "Unvollständigen Snapshot exportieren",
   "snapshotFailed": "Der Snapshot konnte nicht exportiert werden. Bitte erneut versuchen.",
   "codeGuideTitle": "Design als Code exportieren",
   "codeGuideDescription": "Verbinde einen Programmieragenten mit dem lokalen MCP-Server von Brutal, um deine Designs in deinem Projekt in Code umzusetzen.",

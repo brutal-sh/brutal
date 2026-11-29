@@ -61,7 +61,7 @@ onScopeDispose(presentation.dispose)
   <AppDialog
     :open="open"
     heading="Presentation"
-    description="Slides follow the top-to-bottom frame order in Layers. Use arrow keys, Home or End to navigate."
+    description="Use arrow keys, Home or End to navigate. Drag frames in the Slides panel to change their order."
     close-label="Exit presentation"
     size="screen"
     height="screen"
@@ -77,7 +77,7 @@ onScopeDispose(presentation.dispose)
     <AppPlaceholder
       v-if="!slides.length"
       label="No slides on this page"
-      description="Add a frame to this page to present it. Hidden and nested frames are excluded. Reorder top-level frames in Layers to change the slide order."
+      description="Add a visible top-level frame to this page to present it."
     >
       <template #icon><icon-lucide-presentation /></template>
     </AppPlaceholder>

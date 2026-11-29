@@ -32,6 +32,8 @@ export interface EditorPreparationController {
   begin(options: BeginEditorPreparation): EditorPreparationHandle
   acknowledgePresentation(sceneVersion: number): void
   waitForPresentation(id: number, sceneVersion: number): Promise<void>
+  /** Hidden or occluded windows can have a mounted canvas but receive no animation frames. */
+  setPresentationVisible(visible: boolean): void
   /**
    * A canvas started showing the document; returns its detach. A tab in the background has no
    * canvas, so its scene waits to be presented until the tab is shown, without timing out.
@@ -57,6 +59,7 @@ export function createEditorPreparationController(
   let presentedSceneVersion = -1
   let canvases = 0
   let canvasFailure: Error | null = null
+  let presentationVisible = true
   const presentationWaiters = new Map<number, PresentationWaiter>()
 
   function settle(id: number, outcome: Error | null) {
@@ -69,7 +72,7 @@ export function createEditorPreparationController(
   }
 
   function startTimer(id: number, waiter: PresentationWaiter) {
-    if (waiter.timer !== null) return
+    if (waiter.timer !== null || !presentationVisible) return
     waiter.startedAt = Date.now()
     waiter.timer = setTimeout(() => settle(id, new TimeoutError()), waiter.remainingMs)
   }
@@ -179,6 +182,15 @@ export function createEditorPreparationController(
         if (canvases > 0) startTimer(id, waiter)
         else if (canvasFailure) settle(id, canvasFailure)
       })
+    },
+    setPresentationVisible(visible) {
+      if (presentationVisible === visible) return
+      presentationVisible = visible
+      if (canvases === 0) return
+      for (const [id, waiter] of presentationWaiters) {
+        if (visible) startTimer(id, waiter)
+        else pauseTimer(waiter)
+      }
     },
     attachCanvas() {
       canvases += 1

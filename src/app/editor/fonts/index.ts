@@ -20,6 +20,13 @@ import {
   createTauriDownloadedFontCache,
   downloadedFontCacheSummary as tauriDownloadedFontCacheSummary
 } from '@/app/editor/fonts/cache'
+import {
+  downloadFallbackPacks,
+  loadDownloadedFallbackFont,
+  readFallbackPackStatus,
+  resetDownloadedFallbackFonts,
+  type FallbackPackStatus
+} from '@/app/editor/fonts/fallback-pack'
 import { isTauri } from '@/app/tauri/env'
 import { createTauriFetch } from '@/app/tauri/http'
 import { IS_TAURI } from '@/constants'
@@ -62,6 +69,7 @@ function configureTauriFontCache() {
   if (tauriFontCacheConfigured || !isTauri()) return
   tauriFontCacheConfigured = true
   fontManager.setDownloadedFontCache(createTauriDownloadedFontCache())
+  fontManager.setOfflineFallbackLoader(loadDownloadedFallbackFont)
   fontManager.setWebFontFetch(createTauriFetch({ timeoutMs: DESKTOP_FONT_REQUEST_TIMEOUT_MS }))
   fontManager.setHostFontLoader(loadSystemFont)
 }
@@ -122,10 +130,16 @@ export async function clearDownloadedFontCache(): Promise<void> {
   configureTauriFontCache()
   if (!isTauri()) return
   await clearTauriDownloadedFontCache()
+  resetDownloadedFallbackFonts()
 }
 
-export async function predownloadFallbackFonts() {
-  return fontManager.ensureFallbackPack()
+export async function fallbackPackStatus(): Promise<FallbackPackStatus> {
+  if (!isTauri()) return { count: 0, byteLength: 0, missing: ['cjk', 'arabic'] }
+  return readFallbackPackStatus()
+}
+
+export async function predownloadFallbackFonts(): Promise<void> {
+  if (isTauri()) await downloadFallbackPacks()
 }
 
 function registerFontFaces(fonts: TauriFontFamily[]): void {

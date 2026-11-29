@@ -25,6 +25,7 @@ export interface ParseFigFileOptions {
   populate?: 'all' | 'first-page' | 'none'
   onPages?: (pages: readonly FigPageManifestEntry[]) => void
   signal?: AbortSignal
+  recoveryLayerIds?: ReadonlyArray<readonly [string, string]>
 }
 
 class ReaderSemanticError extends Error {
@@ -33,7 +34,7 @@ class ReaderSemanticError extends Error {
 
 function parseFigFileSync(buffer: ArrayBuffer, options: ParseFigFileOptions = {}): SceneGraph {
   options.signal?.throwIfAborted()
-  const reader = openReaderSession(buffer, options.populate)
+  const reader = openReaderSession(buffer, options.populate, options.recoveryLayerIds)
   options.onPages?.(reader.pages)
   options.signal?.throwIfAborted()
   const bytes = buffer.slice(0)
@@ -118,7 +119,7 @@ export async function parseFigFileViaWorker(
     const request: FigSessionOpenRequest = {
       type: 'open',
       buffer: workerBuffer,
-      options: { populate: options.populate },
+      options: { populate: options.populate, recoveryLayerIds: options.recoveryLayerIds },
       port: channel.port2
     }
     worker.postMessage(request, [workerBuffer, channel.port2])

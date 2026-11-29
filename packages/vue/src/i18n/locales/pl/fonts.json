@@ -38,6 +38,9 @@
   "settingsBrowserDescription": "Zezwól przeglądarce na dostęp do lokalnych czcionek i zarządzaj dostawcami czcionek online.",
   "providerEnabled": "Włączono {provider}.",
   "providerDisabled": "Wyłączono {provider}.",
+  "fallbackPackInstalled": "Pobrane",
+  "fallbackPackArabic": "Arabski",
+  "fallbackPacksMissing": "Nadal brakuje: {packs}",
   "fallbackDownloaded": "Pobrano czcionki zapasowe.",
   "fallbackDownloadFailed": "Nie udało się pobrać czcionek zapasowych.",
   "clearCache": "Wyczyść pamięć podręczną"

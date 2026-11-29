@@ -7,14 +7,15 @@ pub mod history;
 mod page_url;
 mod picker;
 pub mod policy;
+mod raster;
 mod screenshot;
 mod viewport;
 
-use policy::{preview_url, require_editor, DockBounds, PREVIEW_LABEL};
+use policy::{DockBounds, PREVIEW_LABEL, preview_url, require_editor};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
-    webview::{PageLoadEvent, WebviewBuilder},
     LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl,
+    webview::{PageLoadEvent, WebviewBuilder},
 };
 
 static NAVIGATION_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -315,6 +316,7 @@ pub async fn browser_preview_extract(
     let target = exports::target(&url, app.config().build.dev_url.as_ref())?;
     let view = existing(&app)?;
     let generation = NAVIGATION_GENERATION.load(Ordering::SeqCst);
+    let cancellation = CAPTURE_GENERATION.load(Ordering::SeqCst);
     let location = page_url::read(&view).await?;
     if location.loading || location.url.as_ref() != Some(&target) {
         return Err("Wait for the page to finish loading, then import again.".into());
@@ -322,13 +324,14 @@ pub async fn browser_preview_extract(
     let result = extract::page(&view, &request_id, selected.unwrap_or(false), &target).await?;
     let location = page_url::read(&view).await?;
     if NAVIGATION_GENERATION.load(Ordering::SeqCst) != generation
+        || CAPTURE_GENERATION.load(Ordering::SeqCst) != cancellation
         || location.loading
         || location.url.as_ref() != Some(&target)
         || result.get("url").and_then(|url| url.as_str()) != Some(target.as_str())
     {
         return Err("The preview changed during extraction. Import again.".into());
     }
-    Ok(result)
+    raster::hydrate(&view, &request_id, &target, result).await
 }
 
 #[tauri::command]
@@ -393,6 +396,7 @@ pub async fn browser_preview_capture(
     require_editor(webview.label())?;
     let target = exports::target(&url, app.config().build.dev_url.as_ref())?;
     let view = existing(&app)?;
+    let _lease = screenshot::acquire()?;
     if page_url::read(&view).await?.url.as_ref() != Some(&target) {
         return Err("The preview navigated. Wait for it to load and capture again.".into());
     }

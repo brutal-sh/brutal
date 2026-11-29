@@ -94,7 +94,7 @@ function chunkContext(graph: SceneGraph, node: SceneNode): RenderChunkContext {
   }
 }
 
-function countDescendants(graph: SceneGraph, nodeIds: string[]) {
+export function countDescendants(graph: SceneGraph, nodeIds: readonly string[]) {
   const counts = new Map<string, number>()
   let visited = 0
   const stack: Array<{ nodeId: string; expanded: boolean }> = nodeIds.map((nodeId) => ({

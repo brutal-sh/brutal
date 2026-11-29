@@ -17,6 +17,7 @@
   "clipboardImagesUnavailableWeb": "Il design incollato contiene {count} immagini che non possono essere caricate nell’app web. Usa l’app desktop per includerle.",
   "clipboardImageFetchFailed": "Impossibile recuperare 1 immagine da Figma. Controlla che il file sorgente sia accessibile e riprova.",
   "clipboardImagesFetchFailed": "Impossibile recuperare {count} immagini da Figma. Controlla che il file sorgente sia accessibile e riprova.",
+  "penClipboardImagesMissing": "I livelli di Pen sono stati incollati con immagini mancanti. Apri il file .pen originale con la sua cartella delle risorse per includerle.",
   "mermaidPasteFailed": "Impossibile leggere il diagramma Mermaid. {error}",
   "recentFiles": "File recenti",
   "recentFilesDescription": "Continua a lavorare su un progetto o iniziane uno nuovo.",
@@ -30,8 +31,12 @@
   "browserFileAPINotSupported": "Il browser non supporta l’API dei file locali. I file verranno scaricati anziché salvati nella posizione corrente.",
   "newDesignIn": "Nuovo design in {place}",
   "snapshotTitle": "Esporta istantanea",
-  "snapshotDescription": "Un’istantanea raccoglie questo progetto, le immagini, gli shader e gli script in uno ZIP per un altro computer.",
+  "snapshotDescription": "Un’istantanea raccoglie il progetto, le immagini, i caratteri, gli shader e gli script in uno ZIP per un altro computer.",
   "snapshotDependencies": "Dipendenze",
+  "snapshotFonts": {
+    "one": "{count} carattere",
+    "many": "{count} caratteri"
+  },
   "snapshotImages": {
     "one": "{count} immagine",
     "many": "{count} immagini"
@@ -40,6 +45,10 @@
     "one": "{count} file shader",
     "many": "{count} file shader"
   },
+  "snapshotMissingTitle": "Dipendenze mancanti",
+  "snapshotMissingDescription": "Ripristina i file elencati e riprova, oppure esporta una copia senza questi file.",
+  "snapshotRetry": "Ricontrolla le dipendenze",
+  "snapshotExportIncomplete": "Esporta istantanea incompleta",
   "snapshotFailed": "Impossibile esportare l’istantanea. Riprova.",
   "codeGuideTitle": "Esporta il design in codice",
   "codeGuideDescription": "Collega un agente di programmazione al server MCP locale di Brutal per trasformare i tuoi design in codice nel tuo progetto.",

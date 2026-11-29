@@ -23,7 +23,11 @@ export const designCheckTheme = {
       'ml-auto shrink-0 pr-1 text-muted tabular-nums group-focus-within/header:invisible group-hover/header:invisible group-data-[menu-open]/issue:invisible',
     groupActions:
       'invisible absolute inset-y-0 right-1.5 flex items-center gap-0.5 group-focus-within/header:visible group-hover/header:visible group-data-[menu-open]/issue:visible',
+    batchToolbar: 'flex flex-wrap items-center gap-x-1 gap-y-1 px-2 py-1 text-[11px]',
+    batchStatus: 'flex w-full flex-wrap gap-x-2 text-muted',
     rows: 'pb-1',
+    rowCheckbox: 'absolute top-1.5 left-2 z-10',
+    rowReview: 'flex flex-wrap items-center gap-1.5 pb-1.5 pl-7 pr-2 text-[11px] text-muted',
     rowItem: 'group/row relative',
     row: 'flex h-7 w-full cursor-default items-center gap-2 pr-2 pl-7 text-left text-[11px] text-surface outline-none hover:bg-hover focus-visible:bg-hover data-[selected]:bg-panel-selected-muted data-[missing]:text-muted',
     rowIcon: 'size-3 shrink-0 text-muted',
@@ -31,10 +35,14 @@ export const designCheckTheme = {
     rowTag: 'shrink-0 text-[10px] text-muted',
     rowDetail: 'flex max-w-[50%] min-w-0 shrink items-center gap-1.5 text-muted tabular-nums',
     rowDetailText: 'truncate',
-    rowAction:
-      'absolute top-1/2 right-1.5 hidden h-5 -translate-y-1/2 cursor-pointer items-center rounded bg-panel px-1.5 text-primary shadow-[0_0_0_1px_var(--color-border)] outline-none group-focus-within/row:flex group-hover/row:flex hover:bg-hover focus-visible:ring-1 focus-visible:ring-panel-focus',
+    rowActionLabel:
+      'h-auto min-h-6 max-w-full py-0.5 text-left whitespace-normal [overflow-wrap:anywhere]',
     contrastSwatch:
       'flex h-3.5 shrink-0 items-center rounded-[3px] px-[3px] text-[9px] leading-none font-semibold shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]',
+    contrastReview:
+      'flex flex-wrap items-center gap-x-1.5 gap-y-1 pb-1.5 pl-7 pr-2 text-[11px] text-muted',
+    contrastApply:
+      'rounded border border-border px-1.5 py-0.5 text-surface hover:bg-hover outline-none focus-visible:ring-1 focus-visible:ring-panel-focus',
     swatch: 'size-2.5 shrink-0 rounded-[3px] shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]',
     more: 'mb-1 ml-6'
   }

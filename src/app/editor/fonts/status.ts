@@ -1,9 +1,15 @@
 import { computed, ref } from 'vue'
 
 import { computeAllLayouts } from '@open-pencil/core/layout'
-import { documentFontStatus, fontManager, fontResolver } from '@open-pencil/core/text'
+import {
+  documentFontStatus,
+  fontManager,
+  fontResolver,
+  loadDocumentFonts
+} from '@open-pencil/core/text'
 import { useEditorEvent } from '@open-pencil/vue/editor/events'
 
+import { documentAssetReader } from '@/app/document/io/assets'
 import { useEditorStore } from '@/app/editor/active-store'
 import { loadFont, requestLocalFontAccess } from '@/app/editor/fonts'
 
@@ -31,13 +37,21 @@ export function useDocumentFontStatus() {
   async function retry() {
     if (retrying.value) return
     retrying.value = true
+    const graph = editor.graph
+    const readAsset = documentAssetReader(editor.getDocumentFilePath() ?? undefined)
     const preparation = editor.preparationController.begin({ kind: 'font-retry' })
+    const isStale = () => editor.graph !== graph || preparation.signal.aborted
     let succeeded = false
     try {
-      if (fontManager.localAccessState() === 'prompt') {
+      if (readAsset) await loadDocumentFonts(graph, { readAsset })
+      if (isStale()) {
+        preparation.cancel()
+        return
+      }
+      const issues = documentFontStatus(graph, editor.state.currentPageId).issues
+      if (issues.length && fontManager.localAccessState() === 'prompt') {
         await requestLocalFontAccess().catch(() => [])
       }
-      const issues = status.value.issues
       await Promise.all(
         issues.map(async ({ family, style }) => {
           fontManager.resetWebFontFailures(family, style)
@@ -47,6 +61,10 @@ export function useDocumentFontStatus() {
           await loadFont(family, style, '', preparation.signal)
         })
       )
+      if (isStale()) {
+        preparation.cancel()
+        return
+      }
       editor.renderer?.invalidateAllPictures()
       editor.graph.applyDerivedLayoutDuring(() =>
         computeAllLayouts(editor.graph, editor.state.currentPageId)

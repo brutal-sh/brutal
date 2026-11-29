@@ -1,8 +1,9 @@
 import * as v from 'valibot'
 
-import { recoveryFileSourceSchema } from '@/app/document/recovery/schema'
+import { recoveryFileSourceSchema, recoveryLayerIdsSchema } from '@/app/document/recovery/schema'
 import type {
   RecoveryFileSource,
+  RecoveryLayerIds,
   RecoverySnapshotInput,
   RecoverySnapshotMeta
 } from '@/app/document/recovery/types'
@@ -21,12 +22,20 @@ export function parseRecoveryFileSource(input: unknown): RecoveryFileSource {
 }
 
 export function createRecoveryMetadata(input: RecoverySnapshotInput): RecoverySnapshotMeta {
-  return {
+  const layerIds = parseRecoveryLayerIds(input.layerIds)
+  const metadata: RecoverySnapshotMeta = {
     id: input.id,
     documentName: input.documentName || 'Untitled',
     updatedAt: new Date().toISOString(),
     byteLength: input.figBytes.byteLength,
-    formatVersion: 1,
-    ...(input.source === undefined ? {} : { source: parseRecoveryFileSource(input.source) })
+    formatVersion: 1
   }
+  if (layerIds?.length) metadata.layerIds = layerIds
+  if (input.source !== undefined) metadata.source = parseRecoveryFileSource(input.source)
+  return metadata
+}
+
+export function parseRecoveryLayerIds(input: unknown): RecoveryLayerIds | undefined {
+  const result = v.safeParse(recoveryLayerIdsSchema, input)
+  return result.success ? result.output : undefined
 }

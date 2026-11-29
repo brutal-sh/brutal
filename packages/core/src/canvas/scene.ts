@@ -1,6 +1,7 @@
 import type { Canvas } from 'canvaskit-wasm'
 
 import { type SceneNode, type SceneGraph } from '@open-pencil/scene-graph'
+import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { drawLayoutGrids } from '#core/canvas/layout-grids'
 import type { SkiaRenderer, RenderOverlays } from '#core/canvas/renderer'
@@ -104,6 +105,65 @@ export function renderNode(
   finishNodeLayers(context, layers)
   canvas.restore()
 }
+const RESUMABLE_SUBTREE_NODES = 64
+
+export function canResumeRecording(
+  graph: SceneGraph,
+  node: SceneNode,
+  counts: ReadonlyMap<string, number>
+): boolean {
+  if ((counts.get(node.id) ?? 0) < RESUMABLE_SUBTREE_NODES) return false
+  if (node.type !== 'FRAME' && node.type !== 'GROUP' && node.type !== 'SECTION') return false
+  if (
+    node.opacity !== 1 ||
+    hasNodeTransform(node) ||
+    node.effects.some((effect) => effect.visible)
+  ) {
+    return false
+  }
+  return (
+    (node.blendMode === 'NORMAL' || node.blendMode === 'PASS_THROUGH') &&
+    !node.childIds.some((childId) => graph.getNode(childId)?.isMask)
+  )
+}
+
+/** The recording canvas keeps ancestor clips open between batches. Draw-layer boundaries stay atomic. */
+export function* renderNodeInParts(
+  r: SkiaRenderer,
+  canvas: Canvas,
+  graph: SceneGraph,
+  nodeId: string,
+  counts: ReadonlyMap<string, number>,
+  origin: Vector = { x: 0, y: 0 }
+): Generator<void> {
+  const node = graph.getNode(nodeId)
+  if (!node || !drawsNode(node, {})) return
+  if (!canResumeRecording(graph, node, counts)) {
+    r.renderNode(canvas, graph, nodeId, {}, origin.x, origin.y)
+    yield
+    return
+  }
+
+  const position = { x: origin.x + node.x, y: origin.y + node.y }
+  r._nodeCount++
+  if (isCulled(r, graph, node, { ...position, hasTransformedAncestor: false })) {
+    r._culledCount++
+    return
+  }
+  renderNodeSelf(r, canvas, graph, nodeId)
+  yield
+  canvas.save()
+  try {
+    canvas.translate(node.x, node.y)
+    if (node.type === 'FRAME' && node.clipsContent) r.clipNodeShape(canvas, node)
+    for (const childId of node.childIds) {
+      yield* renderNodeInParts(r, canvas, graph, childId, counts, position)
+    }
+  } finally {
+    canvas.restore()
+  }
+}
+
 export { renderSection, renderComponentSet } from '#core/canvas/scene/containers'
 
 export { renderShape, renderShapeUncached, paintShapeContent } from '#core/canvas/scene/shapes'

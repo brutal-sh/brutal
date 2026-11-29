@@ -7,11 +7,11 @@ import type { SceneGraph } from '@open-pencil/scene-graph'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 
-export function interactiveOutput(path: string): { path: string; format: 'pen' | 'fig' } {
-  const extension = extname(path).toLowerCase()
-  if (extension !== '.brut' && extension !== '.pen' && extension !== '.fig')
+export function interactiveOutput(path: string): { path: string; format: 'brut' | 'pen' | 'fig' } {
+  const format = extname(path).slice(1).toLowerCase()
+  if (format !== 'brut' && format !== 'pen' && format !== 'fig')
     throw new Error('Interactive output must end in .brut, .pen, or .fig.')
-  return { path: resolve(path), format: extension === '.fig' ? 'fig' : 'pen' }
+  return { path: resolve(path), format }
 }
 
 export async function saveInteractiveDocument(graph: SceneGraph, path: string): Promise<void> {

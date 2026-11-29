@@ -13,3 +13,11 @@
 - The editor remembers sidebar width in pixels and keeps comment search visible while the comment tool is active.
 - Keep Settings navigation usable at narrow widths and provide more space for desktop settings.
 - Fit both text alignment groups on one row in the compact inspector and offer SVG in its export menu.
+- Keep in-progress file opens pending while the app is hidden and resume rendering when it returns to the foreground.
+- Opening a document from Finder brings a minimized Brutal window back into view on macOS.
+- Show the current reasoning effort with a full-width icon in both chat composers and every menu option.
+- Resolve SF Mono at its saved weight when opening designs on macOS.
+- Resolve web fonts concurrently and keep all downloaded faces available when several downloads finish together.
+- Reuse web-font stylesheet lookups across variable weights and try alternate formats only when needed.
+- Keep imported layer IDs and connector targets when recovering unsaved edits to local designs.
+- Fit imported designs to the canvas before displaying their first frame.

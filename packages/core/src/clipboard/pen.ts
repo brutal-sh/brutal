@@ -2,7 +2,6 @@ import { isValid, toUint8Array } from 'js-base64'
 import * as v from 'valibot'
 
 import { isDataURL, parsePenDocument, penAssets } from '@open-pencil/pen'
-import type { SceneGraph } from '@open-pencil/scene-graph'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 
 import { readPenDocumentGraph } from '#core/io/formats/pen/adapter'
@@ -37,7 +36,7 @@ export class PenClipboardError extends Error {
 }
 
 /** Decode only the copied layers. Source paths in a clipboard payload provide no file access. */
-export async function readPenClipboard(html: string, context: IOContext): Promise<SceneGraph> {
+export async function readPenClipboard(html: string, context: IOContext) {
   if (html.length > MAX_CLIPBOARD_HTML)
     throw new PenClipboardError(
       'This Pen selection is too large to paste. Copy fewer layers or open the .pen file.'
@@ -64,7 +63,7 @@ export async function readPenClipboard(html: string, context: IOContext): Promis
     // The editor can load script sources when layers are inserted into an open document.
     for (const node of graph.getAllNodes())
       if (scriptOfNode(node)?.uri) throw new PenClipboardError(externalFilesMessage)
-    return graph
+    return { graph, unavailableImages: assets.unavailableImages }
   } catch (error) {
     if (error instanceof PenClipboardError) throw error
     throw new PenClipboardError(

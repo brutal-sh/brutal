@@ -130,3 +130,49 @@ test('explicit page import ignores a live selection and expired selection import
   )
   expect(() => validateExtractedPage(expired, requestId, page.url())).toThrow()
 })
+
+test('prepares only the selected video and refuses a changed poster', async ({ page }) => {
+  await page.route('**/picker-video-*.svg', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>'
+    })
+  )
+  await page.locator('section').evaluate((section) => {
+    const selected = document.createElement('video')
+    selected.id = 'selected-media'
+    selected.width = 80
+    selected.height = 40
+    selected.poster = '/picker-video-selected.svg'
+    const excluded = document.createElement('video')
+    excluded.width = 100
+    excluded.height = 60
+    excluded.controls = true
+    section.append(selected, excluded)
+  })
+  await control(page, 'start')
+  await page.locator('#selected-media').click()
+  expect((await control(page, 'read')).pick?.id).toBe('selected-media')
+
+  const requestId = randomUUID()
+  const run = (phase: string, id = requestId) =>
+    page.evaluate<unknown>(
+      `(${extractScript})(${JSON.stringify(id)},true,${JSON.stringify(phase)})`
+    )
+  expect(await run('prepare')).toMatchObject({ pendingImages: true })
+  await expect.poll(() => run('status')).toMatchObject({ pendingImages: false })
+  const extracted = validateExtractedPage(await run('finish'), requestId, page.url())
+  expect(extracted.nodes).toMatchObject([
+    { tag: 'video', box: { x: 0, y: 0, width: 80, height: 40 }, image: expect.any(String) }
+  ])
+
+  const newId = randomUUID()
+  expect(await run('prepare', newId)).toMatchObject({ pendingImages: true })
+  await page.locator('#selected-media').evaluate((video) => {
+    video.setAttribute('poster', '/picker-video-changing.svg')
+  })
+  const changed = await run('finish', newId)
+  expect(() => validateExtractedPage(changed, newId, page.url())).toThrow(
+    /visible video pixels are unavailable/
+  )
+})

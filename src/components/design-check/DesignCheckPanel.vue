@@ -29,6 +29,7 @@ const list = useTemplateRef<HTMLElement>('list')
 const {
   check,
   scope,
+  scopeKey,
   visibleSeverities,
   counts,
   groups,
@@ -96,12 +97,14 @@ const scopeModel = computed({
         v-for="group in groups"
         :key="group.ruleId"
         :group="group"
+        :scope-key="scopeKey"
         :open="isGroupOpen(group)"
         @update:open="(open) => setGroupOpen(group.ruleId, open)"
         @open-row="(row) => void check.openIssue(row.issue)"
         @hover-row="hoverRow"
         @fix="(row) => row.action && check.applyFixes([row.action.request])"
         @fix-all="check.applyFixes(group.fixes)"
+        @fix-selected="check.applyFixes"
         @turn-off="turnOffDesignCheckRule(group.ruleId)"
         @show-more="showMoreRows(group.ruleId)"
       />

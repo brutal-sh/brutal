@@ -1,6 +1,6 @@
 import type { Canvas, CanvasKit, TypefaceFontProvider } from 'canvaskit-wasm'
 
-import { type SceneNode, type Fill } from '@open-pencil/scene-graph'
+import { type SceneNode, type SceneGraph, type Fill } from '@open-pencil/scene-graph'
 
 import type { SkiaRenderer } from '#core/canvas/renderer'
 import { textVerticalOffset, withTextParagraph } from '#core/canvas/text'
@@ -10,12 +10,14 @@ import { drawLaidOutEmoji, drawSavedEmoji } from '#core/canvas/text/emoji'
 import type { TextPreparationCache } from '#core/canvas/text/preparation/cache'
 import { shownText } from '#core/text/case'
 import { mayHoldEmoji } from '#core/text/emoji'
+import { resolveDocumentText } from '#core/text/font/document'
 import type { FontResolutionSettled } from '#core/text/resolver'
 export interface FontReadinessRenderer {
   textPreparationCache?: TextPreparationCache
   ck?: CanvasKit
   fontProvider?: TypefaceFontProvider | null
   fontsLoaded?: boolean
+  fontGraph?: SceneGraph | null
   onFontResolutionSettled?: FontResolutionSettled
   trackFontDemand?: (node: SceneNode, key: string) => void
 }
@@ -75,7 +77,8 @@ function drawsLaidOutText(r: SkiaRenderer, node: SceneNode): boolean {
  * The emoji of a text, once whatever fills it has: over its saved glyphs' placeholder squares, or
  * over the blank squares the editor's layout gives them.
  */
-export function drawTextEmoji(r: SkiaRenderer, canvas: Canvas, node: SceneNode): void {
+export function drawTextEmoji(r: SkiaRenderer, canvas: Canvas, source: SceneNode): void {
+  const node = resolveDocumentText(r.fontGraph, source)
   const saved = drawsSavedText(node)
   if (!saved && !drawsLaidOutText(r, node)) return
   canvas.save()
@@ -123,7 +126,8 @@ function drawParagraphOrFont(r: SkiaRenderer, canvas: Canvas, node: SceneNode): 
   }
 }
 
-export function renderText(r: SkiaRenderer, canvas: Canvas, node: SceneNode, fill?: Fill): void {
+export function renderText(r: SkiaRenderer, canvas: Canvas, source: SceneNode, fill?: Fill): void {
+  const node = resolveDocumentText(r.fontGraph, source)
   const text = node.text
   if (!text) return
 

@@ -4,6 +4,8 @@
 mod artwork;
 pub mod fig;
 #[cfg(target_os = "macos")]
+pub mod pen_assets;
+#[cfg(target_os = "macos")]
 pub mod pdf;
 #[cfg(target_os = "macos")]
 pub mod photoshop;

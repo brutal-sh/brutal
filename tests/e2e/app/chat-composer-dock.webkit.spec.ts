@@ -209,6 +209,61 @@ test('canvas composer stacks controls only below its 360 px content width', asyn
   }
 })
 
+test('reasoning effort stays legible when the composer moves out of the sidebar', async ({
+  page,
+  configuredChat
+}, testInfo) => {
+  await expect(configuredChat.input).toBeVisible()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const composer = page.getByTestId('chat-composer-dock')
+  const effort = composer.getByRole('combobox', { name: /^Thinking level:/ })
+  const meterSelector = '[data-slot="thinking-meter"]'
+  const meter = effort.locator(meterSelector)
+  const toggle = page.getByRole('button', { name: 'Toggle sidebar', exact: true })
+
+  await effort.click()
+  const menu = page.getByRole('listbox')
+  const extraHigh = menu.getByRole('option', { name: 'Extra high', exact: true })
+  const menuBars = extraHigh.locator(`${meterSelector} [data-filled="true"]`)
+  await expect(menuBars).toHaveCount(5)
+  const menuWidths = await barWidths(menuBars)
+  await extraHigh.click()
+  await expect(effort).toHaveAccessibleName('Thinking level: Extra high')
+  const selectedBars = meter.locator('[data-filled="true"]')
+  await expect(selectedBars).toHaveCount(5)
+  const triggerWidths = await barWidths(selectedBars)
+  expect(triggerWidths.every((width) => width > 0)).toBe(true)
+  expect(menuWidths).toEqual(triggerWidths)
+
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(selectedBars).toHaveCount(5)
+  expect(await barWidths(selectedBars)).toEqual(triggerWidths)
+  await composer.screenshot({ path: testInfo.outputPath('effort-compact-extra-high.png') })
+
+  await effort.click()
+  await menu.screenshot({ path: testInfo.outputPath('effort-menu-all-levels.png') })
+  const off = menu.getByRole('option', { name: 'Off', exact: true })
+  const providerDefault = menu.getByRole('option', { name: 'Default', exact: true })
+  const icon = `${meterSelector} svg`
+  const offGlyph = await off.locator(icon).innerHTML()
+  const defaultGlyph = await providerDefault.locator(icon).innerHTML()
+  expect(offGlyph).not.toEqual(defaultGlyph)
+  await off.click()
+  await expect(effort).toHaveAccessibleName('Thinking level: Off')
+  expect(await meter.locator('svg').innerHTML()).toEqual(offGlyph)
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(effort).toHaveAccessibleName('Thinking level: Off')
+  expect(await meter.locator('svg').innerHTML()).toEqual(offGlyph)
+})
+
+function barWidths(bars: Locator) {
+  return bars.evaluateAll((elements) =>
+    elements.map((element) => element.getBoundingClientRect().width)
+  )
+}
+
 async function expectComposerSlide(toggle: Locator) {
   // Sample the whole move, including frames before the locator becomes stable.
   const { from, to, positions } = await toggle.evaluate(async (button) => {

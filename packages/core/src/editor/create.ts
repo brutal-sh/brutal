@@ -255,6 +255,7 @@ export function createEditor(options?: EditorOptions) {
     },
     set graph(g) {
       _graph = g
+      for (const renderer of _renderers) renderer.fontGraph = g
     },
     undo,
     state,
@@ -358,6 +359,7 @@ export function createEditor(options?: EditorOptions) {
   function setCanvasKit(ck: CanvasKit, renderer: SkiaRenderer) {
     _ck = ck
     _renderer = renderer
+    renderer.fontGraph = _graph
     _renderers.add(renderer)
     _textEditor ??= new TextEditor(ck)
     uninstallTextMeasurer?.()
@@ -386,6 +388,7 @@ export function createEditor(options?: EditorOptions) {
     nodes.cancelNodePreviews()
     undo.discardBatches()
     _graph = newGraph
+    for (const renderer of _renderers) renderer.fontGraph = newGraph
     pendingTextLayout.clear()
     subscribeToGraph()
     const previousPageId = state.currentPageId

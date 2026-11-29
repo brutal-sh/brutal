@@ -81,18 +81,25 @@ test('Save writes an imported .pen in place with the real Core writer and readab
   }
 })
 
-test('a new document defaults to .brut and writes editable geometry on its first Save', async () => {
+test('a new document saves and reopens editable text and pages in its default .brut format', async () => {
   const store = createEditorStore()
   const written: Uint8Array[] = []
   const handle = fileHandle('Untitled.brut', written)
   const picker = spyOn(targets, 'chooseBrowserDocumentSaveHandle').mockResolvedValue(handle)
   restores.push(() => picker.mockRestore())
   try {
-    store.graph.createNode('RECTANGLE', store.state.currentPageId, {
+    const text = store.graph.createNode('TEXT', store.state.currentPageId, {
       name: 'First save',
+      text: 'Keep the source',
+      x: 18,
+      y: 31,
       width: 160,
-      height: 80
+      height: 80,
+      textAutoResize: 'NONE',
+      textDecoration: 'UNDERLINE',
+      fontVariations: [{ axis: 'wght', value: 430 }]
     })
+    store.graph.addPage('Second page')
     expect(await store.saveFigFile()).toBe(true)
     expect(picker).toHaveBeenCalledWith('Untitled.brut')
     expect(written).toHaveLength(1)
@@ -100,14 +107,27 @@ test('a new document defaults to .brut and writes editable geometry on its first
       name: handle.name,
       data: written[0]
     })
-    expect(reopened.sourceFormat).toBe('pen')
-    expect(reopened.graph.getChildren(reopened.graph.getPages()[0].id)[0]).toMatchObject({
-      type: 'RECTANGLE',
+    expect(reopened.sourceFormat).toBe('brut')
+    expect(reopened.graph.getPages()).toHaveLength(2)
+    expect(reopened.graph.getNode(text.id)).toMatchObject({
+      type: 'TEXT',
       name: 'First save',
+      text: 'Keep the source',
+      x: 18,
+      y: 31,
       width: 160,
-      height: 80
+      height: 80,
+      textDecoration: 'UNDERLINE',
+      fontVariations: [{ axis: 'wght', value: 430 }]
     })
     expect(store.hasUnsavedChanges()).toBe(false)
+    store.setDocumentSource(handle.name, reopened.sourceFormat, handle)
+    expect(store.hasWritableSource()).toBe(true)
+    store.graph.updateNode(text.id, { text: 'Edit and save again' })
+    expect(await store.saveFigFile()).toBe(true)
+    expect(picker).toHaveBeenCalledTimes(1)
+    const overwritten = await io.readDocument({ name: handle.name, data: written[1] })
+    expect(overwritten.graph.getNode(text.id)?.text).toBe('Edit and save again')
   } finally {
     store.dispose()
   }
@@ -139,12 +159,10 @@ test('Save As chooses .pen encoding, but a refused export preserves the previous
     ...source,
     state,
     version: () => 3,
-    buildFigFile: () => {
+    buildDocument: (format) => {
+      if (format === 'pen') throw new Error('Unsupported feature')
       figBuilds++
       return new Uint8Array([1])
-    },
-    buildPenFile: () => {
-      throw new Error('Unsupported feature')
     },
     startWatchingFile: () => undefined
   })
@@ -168,7 +186,7 @@ test('cancelling the picker does not encode, download or retarget the document',
     ...source,
     state,
     version: () => 3,
-    buildFigFile: () => {
+    buildDocument: () => {
       built = true
       return new Uint8Array([1])
     },
@@ -214,7 +232,7 @@ test('reload reads the actual .pen format from a browser file handle', async () 
 })
 
 test('local format selection rejects unrelated extensions and accepts case-insensitive PEN', () => {
-  expect(documentSaveFormat('drawing.BRUT')).toBe('pen')
+  expect(documentSaveFormat('drawing.BRUT')).toBe('brut')
   expect(documentSaveFormat('drawing.PEN')).toBe('pen')
   expect(documentSaveFormat('drawing.fig')).toBe('fig')
   expect(documentSaveFormat('Untitled')).toBe('fig')

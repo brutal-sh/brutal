@@ -1,6 +1,7 @@
-import type { Image as CKImage, Surface } from 'canvaskit-wasm'
+import type { Image as CKImage, PictureRecorder, Surface } from 'canvaskit-wasm'
 
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import type { VisualBounds } from '@open-pencil/scene-graph/geometry'
 
 export interface RenderContentVersion {
   pageId: string | null
@@ -31,10 +32,18 @@ export interface SceneBacking extends RenderContentVersion, SceneBackingGeometry
   image: CKImage
 }
 
+export interface BackingRecording {
+  recorder: PictureRecorder
+  parts: Generator<void>
+  bounds: VisualBounds
+}
+
 export interface SceneBackingBuild extends RenderContentVersion, SceneBackingGeometry {
   surface: Surface
   graph: SceneGraph
   childIds: string[]
   index: number
+  counts: ReadonlyMap<string, number> | null
+  recording: BackingRecording | null
   startedAt: number
 }

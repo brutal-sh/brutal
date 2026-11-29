@@ -17,6 +17,7 @@
   "clipboardImagesUnavailableWeb": "貼り付けたデザインには、ウェブアプリで読み込めない画像が{count}件含まれています。それらの画像を含めるにはデスクトップアプリを使用してください。",
   "clipboardImageFetchFailed": "Figmaから画像1件を取得できませんでした。元のファイルにアクセスできることを確認して、もう一度お試しください。",
   "clipboardImagesFetchFailed": "Figmaから画像{count}件を取得できませんでした。元のファイルにアクセスできることを確認して、もう一度お試しください。",
+  "penClipboardImagesMissing": "一部の画像なしでレイヤーを貼り付けました。画像も読み込むには、元のデザインファイルを素材フォルダーと一緒に開いてください。",
   "mermaidPasteFailed": "Mermaid の図を読み込めませんでした。{error}",
   "recentFiles": "最近使用したファイル",
   "recentFilesDescription": "デザインの作業を続けるか、新しく始めます。",
@@ -30,14 +31,21 @@
   "browserFileAPINotSupported": "このブラウザはローカルファイルAPIに対応していません。ファイルは同じ場所に保存されず、ダウンロードされます。",
   "newDesignIn": "{place} に新規デザイン",
   "snapshotTitle": "スナップショットをエクスポート",
-  "snapshotDescription": "デザインと画像・シェーダー・スクリプトの依存ファイルを、別のコンピューター用の ZIP にまとめます。",
+  "snapshotDescription": "デザインと画像・フォント・シェーダー・スクリプトの依存ファイルを、別のコンピューター用の ZIP にまとめます。",
   "snapshotDependencies": "依存ファイル",
+  "snapshotFonts": {
+    "many": "フォント {count} 件"
+  },
   "snapshotImages": {
     "many": "画像 {count} 個"
   },
   "snapshotShaders": {
     "many": "シェーダー {count} 個"
   },
+  "snapshotMissingTitle": "不足している依存ファイル",
+  "snapshotMissingDescription": "一覧のファイルを元に戻して再試行するか、それらを含めずにコピーをエクスポートしてください。",
+  "snapshotRetry": "依存ファイルを再確認",
+  "snapshotExportIncomplete": "不完全なスナップショットをエクスポート",
   "snapshotFailed": "スナップショットをエクスポートできませんでした。もう一度お試しください。",
   "codeGuideTitle": "デザインをコードに書き出す",
   "codeGuideDescription": "コーディングエージェントを Brutal のローカル MCP サーバーに接続し、自分のプロジェクト内でデザインをコードに変換します。",

@@ -384,7 +384,11 @@ describe('penFormat.readDocument — assets', () => {
     )
     expect([...asked].sort()).toEqual(['./gone.png', './photo.png'])
     expect(graph.getNode('photo')?.fills[0]?.type).toBe('IMAGE')
-    expect(graph.getNode('gone')?.fills).toEqual([])
+    expect(graph.getNode('gone')?.fills[0]).toMatchObject({
+      type: 'IMAGE',
+      imageSource: { url: './gone.png', hash: '' }
+    })
+    expect(graph.getNode('gone')?.fills[0]?.imageHash).toBeUndefined()
   })
 
   test('decodes data URLs as URLs, without the host', async () => {

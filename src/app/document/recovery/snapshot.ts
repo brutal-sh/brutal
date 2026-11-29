@@ -1,5 +1,6 @@
 import { markRecoveryProtected } from '@/app/document/recovery/lifecycle'
 import { hasManagedRecoverySource, type RecoveryRuntime } from '@/app/document/recovery/runtime'
+import type { RecoverySnapshotInput } from '@/app/document/recovery/types'
 
 function isActiveGeneration(runtime: RecoveryRuntime, generation: number): boolean {
   return !runtime.disposed && generation === runtime.lifecycleGeneration
@@ -11,14 +12,16 @@ async function runWrites(runtime: RecoveryRuntime, generation: number): Promise<
     return
   const version = runtime.requestedVersion
   const source = runtime.getSource()
-  const bytes = await runtime.buildFigFile()
+  const snapshot = await runtime.buildFigFile()
   if (!canStoreSnapshot(runtime, generation)) return
-  await runtime.store.write({
+  const input: RecoverySnapshotInput = {
     id: runtime.id,
     documentName: runtime.state.documentName,
-    figBytes: bytes,
-    ...(source === null ? {} : { source })
-  })
+    figBytes: snapshot instanceof Uint8Array ? snapshot : snapshot.figBytes
+  }
+  if (!(snapshot instanceof Uint8Array) && snapshot.layerIds) input.layerIds = snapshot.layerIds
+  if (source !== null) input.source = source
+  await runtime.store.write(input)
   runtime.persistedVersion = version
   if (generation !== runtime.lifecycleGeneration) return
   runtime.protectedVersion = version

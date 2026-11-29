@@ -16,9 +16,14 @@ interface Family {
  * A resolver whose Google Fonts serves `families`, and Material Symbols from its icon catalogue,
  * every face as the variable WOFF2 fixture. It records each CSS request.
  */
-async function googleResolver(families: Family[], icons: string[] = []) {
+async function googleResolver(
+  families: Family[],
+  icons: string[] = [],
+  toStylesheet?: (family: string) => Promise<void>
+) {
   const woff2 = await Bun.file(join(FIXTURES, 'fonts', 'InterVariable-Faces.woff2')).arrayBuffer()
   const requests: URL[] = []
+  let fontDownloads = 0
   const resolver = new WebFontResolver()
   resolver.setEnabled({ google: true })
   resolver.setRemoteFetch(async (input) => {
@@ -35,14 +40,18 @@ async function googleResolver(families: Family[], icons: string[] = []) {
     if (url.href.startsWith('https://fonts.googleapis.com/css2')) {
       requests.push(url)
       const family = url.searchParams.get('family')?.split(':')[0] ?? ''
+      await toStylesheet?.(family)
       return new Response(
         `@font-face { font-family: '${family}'; font-style: normal; font-weight: 400; src: url(${FONT_URL}) format('woff2'); }`
       )
     }
-    if (url.href === FONT_URL) return new Response(woff2)
+    if (url.href === FONT_URL) {
+      fontDownloads++
+      return new Response(woff2)
+    }
     return new Response(null, { status: 404 })
   })
-  return { resolver, requests }
+  return { resolver, requests, fontDownloads: () => fontDownloads }
 }
 
 /**
@@ -72,7 +81,9 @@ async function fontsourceResolver(family: string) {
         }
       ])
     if (url === `https://api.fontsource.org/v1/variable/${id}`)
-      return Response.json({ axes: { wght: { default: '400', min: '100', max: '900', step: '1' } } })
+      return Response.json({
+        axes: { wght: { default: '400', min: '100', max: '900', step: '1' } }
+      })
     if (url === `https://api.fontsource.org/v1/fonts/${id}`)
       return Response.json({
         unicodeRange: { '[0]': 'U+4e00-4fff', '[1]': 'U+3000-30ff', latin: 'U+0000-00ff' },
@@ -139,6 +150,95 @@ describe('web fonts', () => {
     expect(requests.map((url) => url.searchParams.get('family'))).toContain(
       `${family}:ital,wght@0,700`
     )
+  })
+
+  test('loads an independent face while another stylesheet request is stalled', async () => {
+    const slow = 'Web Font Test Slow'
+    const fast = 'Web Font Test Fast'
+    const started = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const { resolver } = await googleResolver(
+      [
+        { family: slow, axes: [] },
+        { family: fast, axes: [] }
+      ],
+      [],
+      async (family) => {
+        if (family === slow) {
+          started.resolve(undefined)
+          await release.promise
+        }
+      }
+    )
+    const unrelatedFetch = globalThis.fetch
+    const pending = resolver.fetchFont([slow], 'Regular')
+    try {
+      await started.promise
+      const result = await resolver.fetchFont([fast], 'Regular', '', AbortSignal.timeout(1000))
+      expect(result?.buffers.length).toBeGreaterThan(0)
+      expect(globalThis.fetch).toBe(unrelatedFetch)
+    } finally {
+      release.resolve(undefined)
+      await pending
+    }
+  })
+
+  test('retry initializes a provider again after its catalogue was unavailable', async () => {
+    const resolver = new WebFontResolver()
+    resolver.setEnabled({ fontsource: true })
+    let catalogRequests = 0
+    resolver.setRemoteFetch(async () => {
+      catalogRequests++
+      return catalogRequests === 1 ? new Response(null, { status: 503 }) : Response.json([])
+    })
+    await expect(resolver.fetchFont(['Retry Test'], 'Regular')).resolves.toBeNull()
+    expect(catalogRequests).toBe(1)
+    resolver.resetFailures('Retry Test', 'Regular')
+    await expect(resolver.fetchFont(['Retry Test'], 'Regular')).resolves.toBeNull()
+    expect(catalogRequests).toBe(2)
+  })
+
+  test('shares the stylesheet and font download for concurrent weights of one variable face', async () => {
+    const family = 'Shared Variable Font'
+    const { resolver, requests, fontDownloads } = await googleResolver([
+      { family, axes: [{ tag: 'wght', min: 100, max: 900 }] }
+    ])
+    const [regular, bold] = await Promise.all([
+      resolver.fetchFont([family], 'Regular'),
+      resolver.fetchFont([family], 'Bold')
+    ])
+    expect(regular?.buffers[0]).toBeDefined()
+    expect(bold?.buffers[0]).toEqual(regular?.buffers[0])
+    expect(requests).toHaveLength(1)
+    expect(fontDownloads()).toBe(1)
+  })
+
+  test('tries compatibility formats if the WOFF2 stylesheet contains no face', async () => {
+    const family = 'Legacy Stylesheet Font'
+    const resolver = new WebFontResolver()
+    const bytes = await Bun.file(join(FIXTURES, 'fonts', 'InterVariable-Faces.woff2')).arrayBuffer()
+    resolver.setEnabled({ google: true })
+    let stylesheetRequests = 0
+    resolver.setRemoteFetch(async (input) => {
+      const url = new URL(input)
+      if (url.pathname === '/metadata/fonts') {
+        return Response.json({ familyMetadataList: [{ family, axes: [], fonts: { 400: {} } }] })
+      }
+      if (url.pathname === '/metadata/icons') {
+        return new Response(`)]}'\n${JSON.stringify({ families: [] })}`)
+      }
+      if (url.pathname === '/css2') {
+        stylesheetRequests++
+        return new Response(
+          stylesheetRequests === 1
+            ? ''
+            : `@font-face { font-family: '${family}'; font-style: normal; font-weight: 400; src: url(${FONT_URL}) format('woff'); }`
+        )
+      }
+      return new Response(bytes)
+    })
+    expect((await resolver.fetchFont([family], 'Regular'))?.buffers[0]).toBeDefined()
+    expect(stylesheetRequests).toBeGreaterThan(1)
   })
 
   test('loads Material Symbols from Google’s icon catalogue with every axis', async () => {
