@@ -17,6 +17,16 @@ import type { VectorEditState } from './types'
 // Edit-state geometry lives in page-absolute space, mapped through the node's
 // full world matrix so nested, rotated, and flipped nodes edit correctly.
 export function createVectorEditLifecycle(editor: Editor, state: VectorEditState) {
+  function setNodeEditCutMode(active: boolean) {
+    const es = state.nodeEditState
+    state.nodeEditCutMode = active && !!es && !state.readOnly
+    if (state.nodeEditCutMode && es) {
+      es.hoveredHandleInfo = null
+      es.hoveredRegion = null
+      editor.requestRepaint()
+    }
+  }
+
   function getNodeEditState() {
     return state.nodeEditState
   }
@@ -24,6 +34,7 @@ export function createVectorEditLifecycle(editor: Editor, state: VectorEditState
   // A path whose layer is gone, by undo, a script, or another document, has nothing to edit.
   const close = () => {
     state.nodeEditState = null
+    setNodeEditCutMode(false)
     state.snapGuides = []
     editor.requestRender()
   }
@@ -32,6 +43,12 @@ export function createVectorEditLifecycle(editor: Editor, state: VectorEditState
   })
   editor.onEditorEvent('graph:replaced', () => {
     if (state.nodeEditState) close()
+  })
+  editor.onEditorEvent('tool:changed', (tool, previous) => {
+    if (tool !== 'HAND' && previous !== 'HAND') setNodeEditCutMode(false)
+  })
+  editor.onEditorEvent('document:read-only-changed', (readOnly) => {
+    if (readOnly) setNodeEditCutMode(false)
   })
 
   function commitNodeEditChanges(es: NonNullable<typeof state.nodeEditState>) {
@@ -72,6 +89,7 @@ export function createVectorEditLifecycle(editor: Editor, state: VectorEditState
     const absNetwork = transformVectorNetwork(world, node.vectorNetwork)
 
     state.snapGuides = []
+    setNodeEditCutMode(false)
     state.nodeEditState = {
       nodeId,
       origNetwork: cloneVectorNetwork(node.vectorNetwork),
@@ -98,6 +116,7 @@ export function createVectorEditLifecycle(editor: Editor, state: VectorEditState
   function exitNodeEditMode(commit: boolean) {
     const es = getNodeEditState()
     if (!es) return
+    setNodeEditCutMode(false)
     state.snapGuides = []
     editor.requestRender()
 
@@ -124,5 +143,11 @@ export function createVectorEditLifecycle(editor: Editor, state: VectorEditState
     state.nodeEditState = null
   }
 
-  return { getNodeEditState, commitNodeEditChanges, enterNodeEditMode, exitNodeEditMode }
+  return {
+    getNodeEditState,
+    commitNodeEditChanges,
+    enterNodeEditMode,
+    exitNodeEditMode,
+    setNodeEditCutMode
+  }
 }

@@ -18,7 +18,12 @@ import {
   withPenLibraries,
   type PenLinkedLibraries
 } from './libraries'
-import { createSceneNode, redrawIconAtLaidOutSize, type Build, type PenIconSource } from './nodes'
+import {
+  createSceneNodeSteps,
+  redrawIconAtLaidOutSize,
+  type Build,
+  type PenIconSource
+} from './nodes'
 import { normalizeNoteReferences } from './notes/normalize'
 import { placeLayers } from './placement'
 import { penFileSchema, type PenDocument, type PenNode } from './schema'
@@ -63,7 +68,7 @@ function groupsInFlow(graph: SceneGraph, groupIds: Iterable<string>): boolean {
  * Draws each path in its box once boxes have their final size, which fill and fit sizing only give
  * once laid out, and redraws each icon laying out sized.
  */
-function drawAtFinalSize(build: Build, laidOut: boolean): void {
+function* drawAtFinalSize(build: Build, laidOut: boolean): Generator<void> {
   const pathNetwork = createPathNetworkBuilder(build.effective.values())
   for (const [id, pen] of build.effective) {
     const node = build.graph.getNode(id)
@@ -82,6 +87,7 @@ function drawAtFinalSize(build: Build, laidOut: boolean): void {
         }
       })
     }
+    yield
   }
 }
 
@@ -96,12 +102,50 @@ export function parsePenDocument(json: string): PenDocument {
 
 /** Builds the scene graph of a document `parsePenDocument` read. */
 export function buildPenGraph(source: PenDocument, options: PenReadOptions = {}): SceneGraph {
+  const graph = new SceneGraph()
+  for (const _ of buildPenGraphSteps(graph, source, options)) {
+    // Synchronous readers do not need to yield back to the host.
+  }
+  return graph
+}
+
+interface PenReadScheduling {
+  signal?: AbortSignal
+  yieldToHost: () => Promise<void>
+}
+
+const PEN_READ_SLICE_MS = 12
+
+/** Builds the same private graph, yielding between layers and path geometry on interactive reads. */
+export async function buildPenGraphInSlices(
+  source: PenDocument,
+  options: PenReadOptions,
+  { signal, yieldToHost }: PenReadScheduling
+): Promise<SceneGraph> {
+  signal?.throwIfAborted()
+  await yieldToHost()
+  signal?.throwIfAborted()
+  const graph = new SceneGraph()
+  let deadline = performance.now() + PEN_READ_SLICE_MS
+  for (const _ of buildPenGraphSteps(graph, source, options)) {
+    if (performance.now() < deadline) continue
+    await yieldToHost()
+    signal?.throwIfAborted()
+    deadline = performance.now() + PEN_READ_SLICE_MS
+  }
+  return graph
+}
+
+function* buildPenGraphSteps(
+  graph: SceneGraph,
+  source: PenDocument,
+  options: PenReadOptions
+): Generator<void> {
   const imports = options.libraries ? source.imports : undefined
   const authoredCount = source.children.length
   let doc = options.libraries ? withPenLibraries(source, options.libraries) : source
   assertPenCompatible(doc)
   doc = normalizeNoteReferences(doc)
-  const graph = new SceneGraph()
   const fonts = parseDocumentFontDeclarations(doc.fonts)
   let pluginData = withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penFileToken, doc.fileToken)
   if (imports)
@@ -142,26 +186,26 @@ export function buildPenGraph(source: PenDocument, options: PenReadOptions = {})
   collectComponents(doc.children, build.components)
 
   const page = graph.addPage(doc.children[0]?.name ?? 'Page 1')
-  for (const child of doc.children.slice(0, authoredCount)) createSceneNode(child, page.id, build)
+  for (const child of doc.children.slice(0, authoredCount)) {
+    yield* createSceneNodeSteps(child, page.id, build)
+  }
   installLibraryDefinitions(build, doc.children.slice(authoredCount))
   installPenSlots(build)
   populateInstances(build)
   if (imports) assertLinkedInstances(build, imports)
 
   options.layout?.(graph)
-  drawAtFinalSize(build, options.layout !== undefined)
+  yield* drawAtFinalSize(build, options.layout !== undefined)
   placeLayers(graph, build.placements, [...build.groupIds])
   if (options.layout && groupsInFlow(graph, build.groupIds)) {
     options.layout(graph)
-    drawAtFinalSize(build, true)
+    yield* drawAtFinalSize(build, true)
   }
   removeUnusedIconComponents(build)
 
   if (graph.getPages(true).length === 0) {
     graph.addPage('Page 1')
   }
-
-  return graph
 }
 
 export function parsePenFile(json: string, options: PenReadOptions = {}): SceneGraph {

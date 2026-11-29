@@ -62,7 +62,10 @@
   "figmaGuideTitle": "Figma からインポートする方法",
   "figmaGuideClipboard": "Figma でレイヤーまたはフレームをコピーし、Brutal のキャンバスに貼り付けます。",
   "figmaGuideFile": "埋め込み画像を含めるには、Figma からローカルの .fig コピーを保存し、Brutal で開くかドラッグしてください。",
-  "figmaGuideLimits": "インポート後に高度なグラフィックを確認してください。「開く」は複数ページを保持します。「キャンバスにインポート」は単一ページのファイルに対応します。",
+  "figmaGuideLimits": "インポート後に高度なグラフィックを確認してください。「開く」ではすべてのページを保持し、「キャンバスにインポート」ではページを1つ選べます。",
+  "figmaPageImportTitle": "インポートするページを選択",
+  "figmaPageImportDescription": "「{name}」からこのデザインに挿入するページを選択してください。",
+  "figmaPageImportUnnamed": "ページ {number}",
   "snapshotScripts": {
     "many": "スクリプト {count} 個"
   },

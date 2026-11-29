@@ -35,10 +35,13 @@ function isPluginData(value: unknown): value is PluginData {
  * paints sit in fills, strokes, backgrounds, text and vector style overrides, and instance
  * overrides, and plugin data on records and overrides alike.
  */
-function walk(
-  value: unknown,
-  visit: { image: (image: ImageReference) => void; pluginData: (entry: PluginData) => void }
-): void {
+interface ImageVisitors {
+  image: (image: ImageReference) => void
+  pluginData: (entry: PluginData) => void
+  namedImage?: (name: string) => void
+}
+
+function walk(value: unknown, visit: ImageVisitors): void {
   if (Array.isArray(value)) {
     for (const item of value) walk(item, visit)
     return
@@ -52,7 +55,15 @@ function walk(
     const image = value[field]
     if (isImageReference(image)) visit.image(image)
   }
-  for (const child of Object.values(value)) walk(child, visit)
+  for (const [key, child] of Object.entries(value)) {
+    if (
+      visit.namedImage &&
+      typeof child === 'string' &&
+      (key === 'imageHash' || key.endsWith('ImageHash'))
+    )
+      visit.namedImage(child)
+    walk(child, visit)
+  }
 }
 
 /** Every image reference the records' paints hold. */
@@ -66,6 +77,27 @@ export function forEachImageReference(
 function referenceName(image: ImageReference): string | null {
   if (image.hash === undefined) return null
   return typeof image.hash === 'string' ? image.hash : bytesToHex(image.hash)
+}
+
+/** Image entries used by saved native or plugin records, including opaque plugin payloads. */
+export function referencedFigImageNames(changes: readonly NodeChange[]): Set<string> {
+  const names = new Set<string>()
+  walk(changes, {
+    image(image) {
+      const name = referenceName(image)
+      if (name) names.add(name)
+    },
+    namedImage(name) {
+      names.add(name)
+    },
+    pluginData(entry) {
+      // Some images, including logical icon fills, only have a hash in plugin data.
+      if (typeof entry.value !== 'string') return
+      for (const match of entry.value.matchAll(/\b[0-9a-f]{40}\b/gi))
+        names.add(match[0].toLowerCase())
+    }
+  })
+  return names
 }
 
 /**

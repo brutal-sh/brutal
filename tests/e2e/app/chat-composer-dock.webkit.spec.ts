@@ -93,18 +93,73 @@ test('the chat composer slides out of the sidebar and keeps its draft and images
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'off')
+  await chat.input.focus()
+  await page.keyboard.press('End')
+  await page.keyboard.press('ArrowLeft')
+  expect(await chat.input.evaluate(() => window.getSelection()?.focusOffset)).toBe(14)
   await toggle.click()
   await expect(surface.getByTestId('chat-composer-dock')).toBeVisible()
+  await expect(chat.input).toBeFocused()
   expect(await composer.evaluate((element) => element.getAnimations().length)).toBe(0)
   await toggle.click()
   await expect(sidebar.getByTestId('chat-composer-dock')).toBeVisible()
+  await expect(chat.input).toBeFocused()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   expect(await input.evaluate((element) => element.isConnected)).toBe(true)
   expect(await composer.evaluate((element) => element.getAnimations().length)).toBe(0)
   await expect(chat.input).toHaveText('A draft to keep')
+  await page.keyboard.insertText('!')
+  await expect(chat.input).toHaveText('A draft to kee!p')
   await expect(composer.getByText('dock.png', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('brutal-composer-in-sidebar.png') })
   canvas.assertNoErrors()
+})
+
+test('live layer context follows selection into the floating composer and the submitted prompt', async ({
+  page,
+  configuredChat: chat
+}) => {
+  const nodes = await page.evaluate(() => {
+    const store = window.openPencil?.getStore?.()
+    if (!store) throw new Error('Store not available')
+    const first = store.graph.createNode('RECTANGLE', store.state.currentPageId, {
+      name: 'Hero card',
+      width: 120,
+      height: 80
+    })
+    const second = store.graph.createNode('RECTANGLE', store.state.currentPageId, {
+      name: 'Footer card',
+      x: 160,
+      width: 96,
+      height: 84
+    })
+    store.select([first.id])
+    return [first.id, second.id]
+  })
+  const context = page.getByTestId('chat-selection-context')
+  await expect(context).toHaveText('Hero card')
+  await chat.input.fill('Review this layer')
+  await page.getByRole('button', { name: 'Toggle sidebar', exact: true }).click()
+  await expect(
+    page.getByTestId('editor-canvas-surface').getByTestId('chat-selection-context')
+  ).toHaveText('Hero card')
+  await page.evaluate((id) => window.openPencil?.getStore?.()?.select([id]), nodes[1])
+  await expect(context).toHaveText('Footer card')
+  await expect(chat.input).toHaveText('Review this layer')
+  await page.evaluate(() => window.openPencil?.getStore?.()?.clearSelection())
+  await expect(context).toHaveCount(0)
+  await page.evaluate((id) => window.openPencil?.getStore?.()?.select([id]), nodes[1])
+  await expect(context).toHaveText('Footer card')
+  await chat.sendButton.click()
+  const sent = page.locator('html')
+  await expect(sent).toHaveAttribute(
+    'data-last-chat-request',
+    new RegExp(encodeURIComponent(nodes[1]))
+  )
+  await expect(sent).not.toHaveAttribute(
+    'data-last-chat-request',
+    new RegExp(encodeURIComponent(nodes[0]))
+  )
 })
 
 test('the centered composer switches recent chats and reopens their transcript', async ({

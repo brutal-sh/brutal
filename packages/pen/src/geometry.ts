@@ -82,7 +82,8 @@ export function createPathNetworkBuilder(nodes: Iterable<PenNode>) {
     const rule = pathWindingRule(pen)
     const paths = uses[rule]
     const usage = paths.get(geometry)
-    const network = usage?.template ?? parseSVGPath(geometry, rule)
+    const network =
+      usage?.template ?? parseSVGPath(geometry, rule, { preserveSubpathTopology: true })
     if (usage) {
       usage.remaining--
       if (usage.remaining > 0) {

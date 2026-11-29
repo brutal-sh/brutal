@@ -4,7 +4,11 @@ import { computed, onBeforeUnmount, type Ref } from 'vue'
 import type { Editor } from '@open-pencil/core'
 
 import { isAttachableImageFile } from '@/app/ai/attachment/image/prepare'
-import { resolveReferencedNodes } from '@/app/ai/chat/context'
+import {
+  MAX_REFERENCED_NODES,
+  resolveReferencedNodes,
+  type ReferencedNode
+} from '@/app/ai/chat/context'
 import { referenceLink } from '@/app/ai/chat/references/link'
 import { mentionedNodes } from '@/app/ai/chat/references/nodes'
 import type { ChatSubmission } from '@/app/ai/chat/submission/types'
@@ -35,16 +39,35 @@ function useDraftFilePicker(drafts: ReturnType<typeof createAttachmentDrafts>) {
   return { dialog, addFiles }
 }
 
+function selectionLinks(nodes: readonly ReferencedNode[]): string {
+  return nodes
+    .map((node) => referenceLink({ kind: 'node', id: node.id, label: node.name || node.type }))
+    .join(' ')
+}
+
 export function useAttachmentDrafts(options: AttachmentDraftOptions) {
   const drafts = createAttachmentDrafts(options.reportError)
   const { dialog, addFiles } = useDraftFilePicker(drafts)
+  const selectedNodes = computed(() => {
+    // The label can change while the selected IDs stay the same.
+    void options.editor.state.sceneVersion
+    return resolveReferencedNodes(options.editor.graph, [...options.selectedIds.value])
+  })
+
   function takeSubmission(text: string): ChatSubmission {
     dialog.reset()
+    const mentioned = mentionedNodes(options.editor.graph, text)
+    const mentionedIds = new Set(mentioned.map((node) => node.id))
+    const selected = selectedNodes.value
+      .filter((node) => !mentionedIds.has(node.id))
+      .slice(0, MAX_REFERENCED_NODES - mentioned.length)
+    const links = selectionLinks(selected)
+    const message = links ? `${text}\n\n${links}` : text
     return {
-      modelText: text,
-      displayText: text,
+      modelText: message,
+      displayText: message,
       ...drafts.take(),
-      nodes: mentionedNodes(options.editor.graph, text)
+      nodes: [...mentioned, ...selected]
     }
   }
   function handlePaste(event: ClipboardEvent): void {
@@ -57,11 +80,9 @@ export function useAttachmentDrafts(options: AttachmentDraftOptions) {
     images: drafts.images,
     textFiles: drafts.textFiles,
     preparing: drafts.preparing,
-    canMentionSelection: computed(() => options.selectedIds.value.size > 0),
-    selectionMentions: () =>
-      resolveReferencedNodes(options.editor.graph, [...options.selectedIds.value])
-        .map((node) => `${referenceLink({ kind: 'node', id: node.id, label: node.name })} `)
-        .join(''),
+    selectedNodes,
+    canMentionSelection: computed(() => selectedNodes.value.length > 0),
+    selectionMentions: () => selectionLinks(selectedNodes.value),
     openImageDialog: dialog.open,
     addFiles,
     removeImage: (index: number) => {

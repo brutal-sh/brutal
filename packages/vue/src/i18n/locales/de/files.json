@@ -65,7 +65,10 @@
   "figmaGuideTitle": "Aus Figma importieren",
   "figmaGuideClipboard": "Kopiere eine Ebene oder einen Frame in Figma und füge sie auf der Brutal-Zeichenfläche ein.",
   "figmaGuideFile": "Speichere für eingebettete Bilder eine lokale .fig-Kopie aus Figma und öffne sie oder ziehe sie in Brutal.",
-  "figmaGuideLimits": "Prüfe erweiterte Grafiken nach dem Import. Öffnen erhält mehrere Seiten; Import auf die Zeichenfläche akzeptiert eine einseitige Datei.",
+  "figmaGuideLimits": "Prüfe erweiterte Grafiken nach dem Import. Öffnen übernimmt alle Seiten. Beim Import auf die Zeichenfläche kannst du eine Seite auswählen.",
+  "figmaPageImportTitle": "Figma-Seite importieren",
+  "figmaPageImportDescription": "Wähle eine Seite aus „{name}“, um sie in dieses Design einzufügen.",
+  "figmaPageImportUnnamed": "Seite {number}",
   "snapshotScripts": {
     "one": "{count} Skript",
     "many": "{count} Skripte"

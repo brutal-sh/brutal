@@ -27,6 +27,8 @@ macro_rules! app_commands {
             crate::agents::lookup::agent_workspace,
             crate::files::fig::build_fig_file,
             #[cfg(target_os = "macos")]
+            crate::files::save::replace_document_file,
+            #[cfg(target_os = "macos")]
             crate::files::pen_assets::read_managed_pen_asset,
             #[cfg(target_os = "macos")]
             crate::files::pdf::render_pdf_pages,

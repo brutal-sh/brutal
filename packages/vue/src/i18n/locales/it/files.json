@@ -65,7 +65,10 @@
   "figmaGuideTitle": "Come importare da Figma",
   "figmaGuideClipboard": "Copia un livello o un riquadro in Figma e incollalo nell’area di disegno di Brutal.",
   "figmaGuideFile": "Per includere le immagini incorporate, salva una copia locale .fig da Figma, poi aprila o trascinala in Brutal.",
-  "figmaGuideLimits": "Controlla la grafica avanzata dopo l’importazione. Apri conserva più pagine; Importa nell’area di disegno accetta un file con una sola pagina.",
+  "figmaGuideLimits": "Controlla la grafica avanzata dopo l’importazione. Apri conserva tutte le pagine. Quando importi nell’area di disegno, puoi scegliere una pagina.",
+  "figmaPageImportTitle": "Importa una pagina di Figma",
+  "figmaPageImportDescription": "Scegli una pagina da «{name}» da inserire in questo progetto.",
+  "figmaPageImportUnnamed": "Pagina {number}",
   "snapshotScripts": {
     "one": "{count} script JavaScript",
     "many": "{count} script JavaScript"

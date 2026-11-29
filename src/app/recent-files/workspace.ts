@@ -84,6 +84,7 @@ export async function openRecentDocument(
       location
     )
   } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
     forgetRecentDocument(document.id)
     throw error
   }

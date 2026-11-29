@@ -16,9 +16,11 @@ import ChatProfileSelect from '@/components/chat/ChatProfileSelect.vue'
 import ChatThinkingSelect from '@/components/chat/ChatThinkingSelect.vue'
 import { useComposerCompletions } from '@/components/chat/composer/useComposerCompletions'
 import { useAttachmentDrafts } from '@/components/chat/input/useAttachments'
+import { nodeIcon } from '@/components/icons'
 import PointerIcon from '@/components/icons/PointerIcon.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import AppDropOverlay from '@/components/ui/feedback/AppDropOverlay.vue'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
 import ChatComposer from './ChatComposer.vue'
 
@@ -59,6 +61,7 @@ const {
   preparing,
   removeTextFile,
   canMentionSelection,
+  selectedNodes,
   selectionMentions,
   openImageDialog,
   addFiles,
@@ -74,6 +77,9 @@ const composer = useTemplateRef<{
 }>('composer')
 
 const completions = useComposerCompletions()
+const selectionLabels = computed(() =>
+  selectedNodes.value.map((node) => node.name || node.type).join(', ')
+)
 
 /** Up on the first line takes waiting messages back to edit, their images with them. */
 function takeBack(): string | null {
@@ -180,6 +186,31 @@ const isAgentProvider = computed(
         :label="dropRefusal ?? ai.dropImagesToAttach"
       />
     </template>
+    <template v-if="selectedNodes.length" #context>
+      <Tip as-child :label="selectionLabels">
+        <div
+          data-test-id="chat-selection-context"
+          class="flex min-w-0 items-center gap-1"
+          :class="compact ? 'max-w-[55%] shrink-0' : 'mx-2.5 mt-2'"
+        >
+          <span
+            v-for="node in selectedNodes.slice(0, compact ? 1 : 2)"
+            :key="node.id"
+            class="inline-flex min-w-0 items-center gap-1 rounded-md border border-border bg-canvas px-1.5 py-0.5 text-xs text-surface"
+          >
+            <component
+              :is="nodeIcon({ type: node.type, layoutMode: 'NONE' })"
+              class="size-3.5 shrink-0"
+              aria-hidden="true"
+            />
+            <span class="truncate">{{ node.name || node.type }}</span>
+          </span>
+          <span v-if="selectedNodes.length > (compact ? 1 : 2)" class="shrink-0 text-2xs text-muted"
+            >+{{ selectedNodes.length - (compact ? 1 : 2) }}</span
+          >
+        </div>
+      </Tip>
+    </template>
     <template #leading>
       <IconButton
         v-if="!compact || canMentionSelection"
@@ -187,7 +218,7 @@ const isAgentProvider = computed(
         size="sm"
         :disabled="disabled || !canMentionSelection"
         data-slot="chat-mention-selection"
-        @click="composer?.insert(selectionMentions())"
+        @click="composer?.insert(selectionMentions() + ' ')"
       >
         <PointerIcon class="size-4" />
       </IconButton>

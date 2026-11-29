@@ -1,6 +1,7 @@
 import { fromUint8Array, isValid, toUint8Array } from 'js-base64'
 import * as v from 'valibot'
 
+import { omitUnreferencedFigImages } from '@open-pencil/fig'
 import { parsePenDocument } from '@open-pencil/pen'
 
 import type { FigWriteOptions, IOContext, IOFormatAdapter } from '#core/io/types'
@@ -58,11 +59,16 @@ export const brutFormat: IOFormatAdapter<'brut'> = {
       renderHeadlessThumbnail: options?.renderThumbnail,
       documentName: options?.documentName
     })
+    const savedArchive = await omitUnreferencedFigImages(archive)
     return {
       format: 'brut',
       mimeType: MIME,
       extension: 'brut',
-      data: JSON.stringify({ format: FORMAT, version: VERSION, archive: fromUint8Array(archive) }),
+      data: JSON.stringify({
+        format: FORMAT,
+        version: VERSION,
+        archive: fromUint8Array(savedArchive)
+      }),
       encoding: 'utf8'
     }
   }

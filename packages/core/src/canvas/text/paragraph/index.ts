@@ -11,7 +11,6 @@ import type {
 
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { resolveRGBAForPreview } from '@open-pencil/scene-graph/color'
-import { weightToStyle } from '@open-pencil/scene-graph/font-style'
 import { lineHeightPixels, textLengthPixels } from '@open-pencil/scene-graph/text'
 import { resolveNodeTextDirection } from '@open-pencil/scene-graph/text/direction'
 
@@ -278,12 +277,7 @@ export function buildSkParagraph(
   const truncateOpts = block.truncation ?? buildTruncateOpts(node)
 
   const fontFamilies = (primary: string, weight: number, italic = false) =>
-    resolveParagraphFontFamilies(
-      primary,
-      weightToStyle(weight, italic),
-      arabicFallbacks,
-      cjkFallbacks
-    )
+    resolveParagraphFontFamilies(primary, weight, italic, arabicFallbacks, cjkFallbacks)
 
   const baseTextStyle = {
     color: baseColor,

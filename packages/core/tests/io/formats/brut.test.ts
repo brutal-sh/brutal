@@ -1,6 +1,13 @@
 import { expect, test } from 'bun:test'
 
+import { fromUint8Array } from 'js-base64'
+
+import { type Fill, SceneGraph } from '@open-pencil/scene-graph'
+import { withIcon } from '@open-pencil/scene-graph/icons'
+import { computeImageHash } from '@open-pencil/scene-graph/images'
+
 import { BUILTIN_IO_FORMATS } from '#core/io/formats'
+import { exportFigFile } from '#core/io/formats/fig'
 import { IORegistry } from '#core/io/registry'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
@@ -32,4 +39,94 @@ test('refuses an unknown native version and an invalid archive payload', async (
   await expect(readBrut('{"format":"brutal","version":1,"archive":"%"}')).rejects.toThrow(
     'Invalid Brutal document archive.'
   )
+})
+
+test('keeps exact font weights on text layers and character ranges through native saves', async () => {
+  const graph = new SceneGraph()
+  graph.createNode('TEXT', graph.getPages()[0].id, {
+    name: 'Headline',
+    text: 'Shape the work.',
+    fontFamily: 'Inter',
+    fontWeight: 430,
+    styleRuns: [
+      { start: 0, length: 5, style: { fontWeight: 445 } },
+      { start: 6, length: 3, style: { fontWeight: 575, italic: true } }
+    ]
+  })
+
+  const saved = await io.writeDocument('brut', graph)
+  if (typeof saved.data !== 'string') throw new Error('Expected a native JSON document')
+  const { graph: reopened } = await readBrut(saved.data)
+  const [text] = reopened.getChildren(reopened.getPages()[0].id)
+  expect(text.fontWeight).toBe(430)
+  expect(text.styleRuns).toMatchObject([
+    { start: 0, length: 5, style: { fontWeight: 445 } },
+    { start: 6, length: 3, style: { fontWeight: 575, italic: true } }
+  ])
+
+  reopened.updateNode(text.id, {
+    fontWeight: 400,
+    styleRuns: [{ start: 6, length: 3, style: { fontWeight: 700, italic: true } }]
+  })
+  const resaved = await io.writeDocument('brut', reopened)
+  if (typeof resaved.data !== 'string') throw new Error('Expected a native JSON document')
+  const { graph: reopenedAgain } = await readBrut(resaved.data)
+  expect(reopenedAgain.getChildren(reopenedAgain.getPages()[0].id)[0]).toMatchObject({
+    fontWeight: 400,
+    styleRuns: [{ start: 6, length: 3, style: { fontWeight: 700, italic: true } }]
+  })
+})
+
+function cachedImage(graph: SceneGraph, marker: number): Fill & { imageHash: string } {
+  const bytes = new Uint8Array([marker])
+  const imageHash = computeImageHash(bytes)
+  graph.images.set(imageHash, bytes)
+  return { type: 'IMAGE', imageHash, color: { r: 0, g: 0, b: 0, a: 1 }, opacity: 1, visible: true }
+}
+
+async function saveBrut(graph: SceneGraph): Promise<string> {
+  const saved = await io.writeDocument('brut', graph)
+  if (typeof saved.data !== 'string') throw new Error('Expected a native JSON document')
+  return saved.data
+}
+
+test('leaves a removed image in the live cache but omits it from a native save', async () => {
+  const graph = new SceneGraph()
+  const page = graph.getPages()[0]
+  const removed = cachedImage(graph, 1)
+  const capture = graph.createNode('RECTANGLE', page.id, { fills: [removed] })
+  graph.deleteNode(capture.id)
+  const kept = cachedImage(graph, 2)
+  graph.createNode('RECTANGLE', page.id, { fills: [kept] })
+
+  const saved = await saveBrut(graph)
+  expect(graph.images.has(removed.imageHash)).toBe(true)
+  const { graph: reopened } = await readBrut(saved)
+  expect([...reopened.images.keys()]).toEqual([kept.imageHash])
+})
+
+test('removes unused legacy archive media without touching other pages or logical icon fills', async () => {
+  const graph = new SceneGraph()
+  const page = graph.getPages()[0]
+  const secondPage = graph.addPage('Second page')
+  const unused = cachedImage(graph, 3)
+  const iconFill = cachedImage(graph, 4)
+  const laterPageFill = cachedImage(graph, 5)
+  const icon = graph.createNode('FRAME', page.id, { name: 'Icon', fills: [iconFill] })
+  graph.updateNode(icon.id, {
+    pluginData: withIcon(icon, { name: 'lucide:heart', paintSource: 'frame' })
+  })
+  graph.createNode('RECTANGLE', secondPage.id, { fills: [laterPageFill] })
+
+  const archive = await exportFigFile(graph)
+  const prior = JSON.stringify({ format: 'brutal', version: 1, archive: fromUint8Array(archive) })
+  const { graph: legacy } = await readBrut(prior)
+  expect(legacy.images.has(unused.imageHash)).toBe(true)
+
+  const { graph: reopened } = await readBrut(await saveBrut(legacy))
+  expect([...reopened.images.keys()].sort()).toEqual(
+    [iconFill.imageHash, laterPageFill.imageHash].sort()
+  )
+  expect(legacy.images.has(unused.imageHash)).toBe(true)
+  expect(reopened.getChildren(reopened.getPages()[0].id)[0].fills).toEqual([iconFill])
 })

@@ -138,6 +138,7 @@ function bindToolShortcuts(bindings: KeyBindingMap, options: KeyboardShortcutRun
     bindings[code] = (event: KeyboardEvent) => {
       event.preventDefault()
       options.spaceTool.resetToolBeforeSpace()
+      options.store.setNodeEditCutMode(false)
       options.store.setTool(tool)
     }
   }
@@ -245,7 +246,17 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
       keys: appMenuTinykeysShortcut('toggle-ui') ?? '$mod+Backslash',
       run: ({ actions }) => actions.toggleUI()
     },
-    { id: 'toggle-ai', keys: '$mod+KeyJ', run: ({ actions }) => actions.toggleAI() },
+    {
+      id: 'toggle-ai',
+      keys: '$mod+KeyJ',
+      run: ({ actions, keyEvent, store }) => {
+        if (store.state.nodeEditState && isCanvasFocus(keyEvent)) {
+          store.nodeEditJoinSelectedEndpoints()
+        } else {
+          actions.toggleAI()
+        }
+      }
+    },
     {
       id: 'toggle-comments',
       keys: appMenuTinykeysShortcut('view-comments') ?? 'Shift+KeyC',
@@ -355,6 +366,16 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
     { id: 'delete-backspace', keys: 'Backspace', run: ({ actions }) => actions.smartDelete(false) },
     { id: 'delete', keys: 'Delete', run: ({ actions }) => actions.smartDelete(false) },
     { id: 'delete-alt', keys: 'Alt+Delete', run: ({ actions }) => actions.smartDelete(true) },
+    {
+      id: 'cut-path',
+      keys: 'KeyX',
+      run: ({ keyEvent, store }) => {
+        if (!isCanvasFocus(keyEvent) || !store.state.nodeEditState || store.state.readOnly) return
+        store.setTool('SELECT')
+        store.setNodeEditCutMode(true)
+      },
+      shouldPreventDefault: isCanvasFocus
+    },
     { id: 'enter', keys: 'Enter', run: ({ actions }) => actions.confirmOrEditSelection() },
     {
       id: 'escape',

@@ -310,6 +310,17 @@ function instanceFields(ref: PenNode, component: PenNode | undefined): PenNode {
 
 /** Builds a layer and its children in the layer's theme, merged over its parent's. */
 export function createSceneNode(pen: PenNode, parentId: string, build: Build): string | null {
+  const steps = createSceneNodeSteps(pen, parentId, build)
+  let next = steps.next()
+  while (!next.done) next = steps.next()
+  return next.value
+}
+
+export function* createSceneNodeSteps(
+  pen: PenNode,
+  parentId: string,
+  build: Build
+): Generator<void, string | null> {
   if (pen.type === 'prompt') return null
   const component = pen.type === 'ref' && pen.ref ? build.components.get(pen.ref) : undefined
   const instanceOf = pen.type === 'ref' && isLinkedComponent(component) ? component : undefined
@@ -321,13 +332,14 @@ export function createSceneNode(pen: PenNode, parentId: string, build: Build): s
     const node = build.graph.createNode(type, parentId, { id: pen.id })
     applyPenProperties(node, fields, build)
     readPenSlideMetadata(node, pen.metadata)
+    yield
     if (instanceOf) {
       build.graph.updateNode(node.id, { componentId: instanceOf.id })
       build.instances.set(node.id, pen)
     } else {
       const children = pen.type === 'ref' ? (component?.children ?? []) : (pen.children ?? [])
       for (const child of children) {
-        createSceneNode(
+        yield* createSceneNodeSteps(
           pen.type === 'ref' ? { ...child, id: `${pen.id}/${child.id}` } : child,
           node.id,
           build

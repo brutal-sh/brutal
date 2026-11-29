@@ -5,14 +5,14 @@ import { roomsIssuerURL } from './issuer-url'
 const MAC_ORIGIN = 'tauri://localhost'
 const REQUEST_TIMEOUT_MS = 8_000
 
-const turnURL = v.pipe(v.string(), v.maxLength(512), v.regex(/^turns?:[^\s]+$/i))
-const credential = v.pipe(v.string(), v.nonEmpty(), v.maxLength(512))
-const turnServer = v.object({
-  urls: v.union([turnURL, v.pipe(v.array(turnURL), v.minLength(1), v.maxLength(8))]),
-  username: credential,
-  credential
+const turnURLSchema = v.pipe(v.string(), v.maxLength(512), v.regex(/^turns?:[^\s]+$/i))
+const credentialSchema = v.pipe(v.string(), v.nonEmpty(), v.maxLength(512))
+const turnServerSchema = v.object({
+  urls: v.union([turnURLSchema, v.pipe(v.array(turnURLSchema), v.minLength(1), v.maxLength(8))]),
+  username: credentialSchema,
+  credential: credentialSchema
 })
-const turnResponse = v.object({ iceServers: v.pipe(v.array(v.unknown()), v.maxLength(16)) })
+const turnResponseSchema = v.object({ iceServers: v.pipe(v.array(v.unknown()), v.maxLength(16)) })
 
 async function read(url: URL, description: string, origin?: string): Promise<Response> {
   let response: Response
@@ -56,9 +56,9 @@ async function verifyIssuerOrigin(endpoint: URL, origin: string) {
     throw new Error(`${description} must send Cache-Control: no-store.`)
   }
   const body: unknown = await reply.json().catch(() => null)
-  const parsed = v.safeParse(turnResponse, body)
+  const parsed = v.safeParse(turnResponseSchema, body)
   const count = parsed.success
-    ? parsed.output.iceServers.filter((entry) => v.is(turnServer, entry)).length
+    ? parsed.output.iceServers.filter((entry) => v.is(turnServerSchema, entry)).length
     : 0
   if (count === 0) throw new Error(`${description} returned no usable TURN servers.`)
   return { origin, usableTurnServers: count }

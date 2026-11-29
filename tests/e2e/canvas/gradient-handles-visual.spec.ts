@@ -24,3 +24,21 @@ for (const type of [
     editor.canvas.assertNoErrors()
   })
 }
+
+test('an angular radius drag rotates the rectangular gradient and its handles', async () => {
+  const nodeId = await gradient.show('GRADIENT_ANGULAR')
+  await gradient.edit(nodeId)
+  await editor.canvas.waitForRender()
+
+  const before = await gradient.fill(nodeId)
+  const radius = gradient.point(200, 70)
+  const target = gradient.point(155, 25)
+  await editor.canvas.drag(radius.x, radius.y, target.x, target.y)
+  await editor.canvas.waitForRender()
+
+  expect((await gradient.fill(nodeId))?.transform).not.toEqual(before?.transform)
+  expect(await editor.canvas.screenshotCanvasRegion(600, 480)).toMatchSnapshot(
+    'gradient-angular-rotated.png'
+  )
+  editor.canvas.assertNoErrors()
+})

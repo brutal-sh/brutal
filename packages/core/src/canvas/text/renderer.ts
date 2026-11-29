@@ -1,6 +1,7 @@
 import type { Canvas, CanvasKit, TypefaceFontProvider } from 'canvaskit-wasm'
 
 import { type SceneNode, type SceneGraph, type Fill } from '@open-pencil/scene-graph'
+import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 
 import type { SkiaRenderer } from '#core/canvas/renderer'
 import { textVerticalOffset, withTextParagraph } from '#core/canvas/text'
@@ -30,6 +31,17 @@ export interface TextRenderer extends FontReadinessRenderer {
 
 function hasComplexTextFill(fill?: Fill): boolean {
   return fill !== undefined && fill.type !== 'SOLID'
+}
+
+/** Keep browser text on its import-time layout when the requested faces are ready. */
+function drawsBrowserParagraph(r: SkiaRenderer, node: SceneNode): boolean {
+  return (
+    node.textPathData === null &&
+    r.fontsLoaded &&
+    r.fontProvider !== null &&
+    readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.browserTextRendering) === 'paragraph' &&
+    r.nodeFontReadiness(node) === 'ready'
+  )
 }
 
 function drawPaintedText(r: SkiaRenderer, canvas: Canvas, node: SceneNode): boolean {
@@ -79,7 +91,7 @@ function drawsLaidOutText(r: SkiaRenderer, node: SceneNode): boolean {
  */
 export function drawTextEmoji(r: SkiaRenderer, canvas: Canvas, source: SceneNode): void {
   const node = resolveDocumentText(r.fontGraph, source)
-  const saved = drawsSavedText(node)
+  const saved = drawsSavedText(node) && !drawsBrowserParagraph(r, node)
   if (!saved && !drawsLaidOutText(r, node)) return
   canvas.save()
   if (saved) drawSavedEmoji(r, canvas, node)
@@ -92,7 +104,12 @@ export function drawTextEmoji(r: SkiaRenderer, canvas: Canvas, source: SceneNode
 }
 
 function drawSavedText(r: SkiaRenderer, canvas: Canvas, node: SceneNode, fill?: Fill): boolean {
-  return canDrawSavedText(node, fill) && drawDerivedText(r, canvas, node, fill)
+  return (
+    !!node.derivedTextGlyphs?.length &&
+    canDrawSavedText(node, fill) &&
+    !drawsBrowserParagraph(r, node) &&
+    drawDerivedText(r, canvas, node, fill)
+  )
 }
 
 function drawExhaustedText(r: SkiaRenderer, canvas: Canvas, node: SceneNode, fill?: Fill): void {

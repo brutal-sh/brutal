@@ -3,6 +3,7 @@ import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { ref } from 'vue'
 
 import { createEditor, type Editor } from '@open-pencil/core'
+import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { handleNodeEditPointerUp } from '#vue/canvas/vector-input/input'
 import type { DragState } from '#vue/shared/input/types'
@@ -292,5 +293,35 @@ describe('editing a path: pressing a selected segment', () => {
     release(drag)
     expect(selectedSegments()).toEqual([0, 1])
     expect(getNodeEditState(editor)?.vertices.map((vertex) => vertex.y)).toEqual([-20, -20, 80])
+  })
+})
+
+describe('editing a path: welding endpoints', () => {
+  function setupSeparateEndpoints(second: Vector) {
+    setup()
+    const es = getNodeEditState(editor)
+    if (!es) throw new Error('expected edit state')
+    es.vertices.push(second)
+    es.segments[1].start = 3
+    const weld = mock()
+    Object.assign(editor, { nodeEditConnectEndpoints: weld })
+    return weld
+  }
+
+  test('clicking a coincident cut endpoint keeps both endpoints', () => {
+    const weld = setupSeparateEndpoints({ x: 100, y: 0 })
+    const drag = press(100, 0)
+    expect(drag?.type).toBe('edit-node')
+    handleNodeEditPointerUp(ref(drag), editor)
+    expect(weld).not.toHaveBeenCalled()
+  })
+
+  test('dragging an endpoint onto a different endpoint still welds them', () => {
+    const weld = setupSeparateEndpoints({ x: 70, y: 20 })
+    const drag = press(70, 20)
+    if (drag?.type !== 'edit-node') throw new Error('expected a point drag')
+    handleNodeEditMove(drag, 100, 0, editor, false, false, false, true)
+    handleNodeEditPointerUp(ref(drag), editor)
+    expect(weld).toHaveBeenCalledWith(3, 1)
   })
 })

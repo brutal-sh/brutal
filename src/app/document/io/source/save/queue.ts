@@ -49,6 +49,7 @@ export function createSourceSaveQueue(
 
   return {
     serialize,
+    getPendingSave: () => pendingSave,
     track,
     userSave,
     lastFailure,

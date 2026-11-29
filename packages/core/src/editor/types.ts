@@ -194,6 +194,7 @@ export interface EditorViewState {
   textSelectionVersion: number
   enteredContainerId: string | null
   nodeEditState?: RenderOverlays['nodeEditState'] | null
+  nodeEditCutMode?: boolean
   cursorCanvasX?: number | null
   cursorCanvasY?: number | null
   /** This canvas's preview, or null while it edits. */

@@ -12,6 +12,7 @@ export { figArchiveMetaSchema, type FigArchiveMetaJSON } from './schema'
 export {
   compressFigDataSync,
   figArchiveMetaJSON,
+  omitUnreferencedFigImages,
   parseFigBuffer,
   readFigArchiveMeta,
   renameFigArchive,

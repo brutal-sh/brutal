@@ -1,6 +1,7 @@
 import { sceneGraphFromStyledHTML } from '@open-pencil/core/io/formats/html/layers'
 import type { DesignDocument, DesignElement } from '@open-pencil/dom-css'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 
 import type { ExtractedPage, ExtractedNode } from './schema'
 
@@ -114,6 +115,11 @@ function retainMeasuredGeometry(graph: SceneGraph, sources: Map<string, Extracte
 function retainMeasuredText(children: SceneNode[], source: ExtractedNode) {
   for (const text of children) {
     if (text.type !== 'TEXT') continue
+    text.pluginData = withPluginData(
+      text.pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.browserTextRendering,
+      'paragraph'
+    )
     // Retain the numeric weight of the macOS generic's variable face.
     if (text.fontFamily.toLowerCase() === 'ui-monospace')
       text.fontVariations = [{ axis: 'wght', value: text.fontWeight }]

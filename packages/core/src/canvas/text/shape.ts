@@ -16,6 +16,7 @@ import { outlineInk, savedGlyphInk } from '#core/canvas/text/ink'
 import { COMBINING_KEYCAP, keycapFrame } from '#core/canvas/text/keycap'
 import type { TextLayout } from '#core/canvas/text/layout'
 import { characterFamily, laidOutGlyphs, type LaidOutGlyph } from '#core/canvas/text/placed'
+import { TextPreparationCache } from '#core/canvas/text/preparation/cache'
 import { getCanvasKit } from '#core/canvaskit'
 import type { TextMeasurer } from '#core/layout/text-measurement'
 import { shownText } from '#core/text/case'
@@ -222,17 +223,24 @@ export async function withTextShaper<T>(
   if (!attached) fontManager.attachProvider(canvasKit, provider)
   const shared = !attached || shaperProviderUsers.has(provider)
   if (shared) shaperProviderUsers.set(provider, (shaperProviderUsers.get(provider) ?? 0) + 1)
+  let measurements: TextPreparationCache | undefined
   try {
     return await use(
       (node) => shapeText(canvasKit, provider, resolveDocumentText(graph, node)),
       (node, maxWidth) =>
         measureTextNode(
-          { ck: canvasKit, fontProvider: provider, fontsLoaded: true },
+          {
+            ck: canvasKit,
+            fontProvider: provider,
+            fontsLoaded: true,
+            textPreparationCache: (measurements ??= new TextPreparationCache())
+          },
           resolveDocumentText(graph, node),
           maxWidth
         )
     )
   } finally {
+    measurements?.clear()
     if (shared) {
       const users = (shaperProviderUsers.get(provider) ?? 1) - 1
       if (users > 0) {

@@ -71,6 +71,7 @@ export function useEditorMenu() {
       const path = Number.isInteger(index) ? recentLocalFileAt(index) : null
       if (path) {
         void openFileFromPath(path, { reselectIfDenied: true }).catch((error) => {
+          if (error instanceof DOMException && error.name === 'AbortError') return
           forgetRecentFile(path)
           console.warn('[Recent files] Failed to open file', error)
         })

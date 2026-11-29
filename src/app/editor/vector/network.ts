@@ -5,6 +5,8 @@ import type { VectorNetwork } from '@open-pencil/scene-graph'
 import { pushNodeEditHistory } from './history'
 import type { NodeEditState, VectorEditState } from './types'
 
+export const NODE_HIT_THRESHOLD = 8
+
 export function setNodeEditNetwork(es: NodeEditState, network: VectorNetwork) {
   es.vertices = network.vertices.map((v) => ({ ...v }))
   es.segments = network.segments.map((s) => ({
@@ -38,8 +40,6 @@ export function createVectorEditNetworkActions(
   state: VectorEditState,
   getNodeEditState: () => NodeEditState | null
 ) {
-  const nodeEditHitThreshold = 8
-
   function nodeEditConnectEndpoints(a: number, b: number) {
     const es = getNodeEditState()
     if (!es || a === b) return
@@ -77,7 +77,7 @@ export function createVectorEditNetworkActions(
     const es = getNodeEditState()
     if (!es) return false
     const live = getLiveNetwork(es)
-    const nearest = nearestPointOnNetwork(cx, cy, live, nodeEditHitThreshold / state.zoom)
+    const nearest = nearestPointOnNetwork(cx, cy, live, NODE_HIT_THRESHOLD / state.zoom)
     if (!nearest) return false
     pushNodeEditHistory(es)
     const split = splitSegmentAt(live, nearest.segmentIndex, nearest.t)

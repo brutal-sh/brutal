@@ -65,7 +65,10 @@
   "figmaGuideTitle": "Comment importer depuis Figma",
   "figmaGuideClipboard": "Copiez un calque ou un cadre dans Figma, puis collez-le sur le canevas Brutal.",
   "figmaGuideFile": "Pour inclure les images intégrées, enregistrez une copie locale .fig depuis Figma, puis ouvrez-la ou déposez-la dans Brutal.",
-  "figmaGuideLimits": "Vérifiez les graphismes avancés après l’importation. Ouvrir conserve plusieurs pages ; Importer sur le canevas accepte un fichier d’une seule page.",
+  "figmaGuideLimits": "Vérifiez les graphismes avancés après l’importation. L’ouverture conserve toutes les pages. L’importation dans le canevas permet de choisir une page.",
+  "figmaPageImportTitle": "Importer une page Figma",
+  "figmaPageImportDescription": "Choisissez une page de « {name} » à insérer dans ce design.",
+  "figmaPageImportUnnamed": "Page nº {number}",
   "snapshotScripts": {
     "one": "{count} script JavaScript",
     "many": "{count} scripts JavaScript"

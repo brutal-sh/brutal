@@ -5,6 +5,7 @@ import type { Fill, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { colorToHex8 } from '@open-pencil/scene-graph/color'
 import {
   IDENTITY_GRADIENT_TRANSFORM,
+  hasUnskewedGradientAxes,
   invertGradientTransform
 } from '@open-pencil/scene-graph/gradient'
 import { imageHeader } from '@open-pencil/scene-graph/images'
@@ -41,9 +42,7 @@ function gradient(fill: Fill, path: string, problem: PaintProblem): PenGradientP
     rotation = (Math.atan2(-transform.m00, -transform.m01) * 180) / Math.PI
     gradientType = 'linear'
   } else {
-    const dot = matrix.m00 * matrix.m01 + matrix.m10 * matrix.m11
-    const determinant = matrix.m00 * matrix.m11 - matrix.m01 * matrix.m10
-    if (Math.abs(dot) > width * height * 1e-8 || determinant <= 0) {
+    if (!hasUnskewedGradientAxes(matrix)) {
       problem(path, 'Skewed or mirrored elliptical gradients are not supported by .pen.')
       return null
     }

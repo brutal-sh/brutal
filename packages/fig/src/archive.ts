@@ -5,6 +5,8 @@ import type { FigPageManifestEntry } from '@open-pencil/kiwi/fig'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import {
   buildFigKiwi,
+  figFileKind,
+  loadFigDataDecompressor,
   parseFigKiwiChunks,
   type FigDataCompressor,
   type FigFileKind
@@ -13,6 +15,7 @@ import { decodeFigKiwiCanvas, parseFigKiwiContainer } from '@open-pencil/kiwi/fi
 import type { HeaderFields } from '@open-pencil/kiwi/schema-runtime'
 import type { Color, Rect, Size } from '@open-pencil/scene-graph/primitives'
 
+import { referencedFigImageNames } from './node-change/images'
 import { figArchiveMetaSchema, type FigArchiveMetaJSON } from './schema'
 import { isPNG } from './thumbnail'
 
@@ -239,6 +242,31 @@ export function renameFigArchive(bytes: Uint8Array, fileName: string): Uint8Arra
         : [data, { level: 0 }]
   }
   return zipSync(renamed)
+}
+
+/** Keep every saved record and resource entry except image files with no record reference. */
+export async function omitUnreferencedFigImages(bytes: Uint8Array): Promise<Uint8Array> {
+  if (figFileKind(bytes)) return bytes
+  const imagePrefix = 'images/'
+  const imageEntries: string[] = []
+  const canvasEntries = unzipSync(bytes, {
+    filter({ name }) {
+      if (name.startsWith(imagePrefix) && name !== imagePrefix) imageEntries.push(name)
+      return isCanonicalCanvasEntry(name)
+    }
+  })
+  if (imageEntries.length === 0) return bytes
+  const canvas = findCanvasData(canvasEntries) ?? findCanvasData(unzipSync(bytes))
+  if (!canvas) throw new Error('No canvas data found in .fig file')
+
+  await loadFigDataDecompressor()
+  const { nodeChanges } = decodeFigKiwiCanvas(canvas)
+  const used = referencedFigImageNames(nodeChanges)
+  const unused = new Set(imageEntries.filter((entry) => !used.has(entry.slice(imagePrefix.length))))
+  if (unused.size === 0) return bytes
+
+  const kept = unzipSync(bytes, { filter: ({ name }) => !unused.has(name) })
+  return zipSync(kept, { level: 0 })
 }
 
 /** Assemble a complete zipped `.fig` archive from an encoded Kiwi message and resources. */

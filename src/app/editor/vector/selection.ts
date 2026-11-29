@@ -1,9 +1,17 @@
 import type { Editor } from '@open-pencil/core'
-import { breakAtVertex, deleteVectorParts, vectorHandleParts } from '@open-pencil/core/vector'
+import {
+  breakAtVertex,
+  deleteVectorParts,
+  joinVectorEndpoints,
+  nearestPointOnNetwork,
+  splitSegmentAt,
+  vectorHandleParts
+} from '@open-pencil/core/vector'
+import type { VectorNetwork } from '@open-pencil/scene-graph'
 
 import { pushNodeEditHistory } from './history'
-import { getLiveNetwork, setNodeEditNetwork } from './network'
-import type { VectorEditState } from './types'
+import { getLiveNetwork, NODE_HIT_THRESHOLD, setNodeEditNetwork } from './network'
+import type { NodeEditState, VectorEditState } from './types'
 
 export function createVectorEditSelectionActions(
   editor: Editor,
@@ -94,25 +102,61 @@ export function createVectorEditSelectionActions(
     editor.requestRender()
   }
 
-  function nodeEditBreakAtVertex() {
+  function nodeEditJoinSelectedEndpoints() {
     const es = getNodeEditState()
-    if (!es || es.selectedVertexIndices.size === 0) return
+    if (state.readOnly || es?.selectedVertexIndices.size !== 2) return
+
+    const [start, end] = es.selectedVertexIndices
+    const next = joinVectorEndpoints(getLiveNetwork(es), start, end)
+    if (!next) return
+
     pushNodeEditHistory(es)
-    const [vertexIndex] = es.selectedVertexIndices
-    const live = getLiveNetwork(es)
+    setNodeEditNetwork(es, next)
+    es.selectedHandles = new Set()
+    es.selectedSegmentIndices = new Set()
+    es.selectedRegions = new Set()
+    editor.requestRender()
+  }
+
+  function applyCut(es: NodeEditState, live: VectorNetwork, vertexIndex: number): boolean {
     const next = breakAtVertex(live, vertexIndex)
+    if (next === live) return false
+
+    pushNodeEditHistory(es)
     setNodeEditNetwork(es, next)
     es.selectedHandles = new Set()
     es.selectedSegmentIndices = new Set()
     es.selectedRegions = new Set()
     es.selectedVertexIndices = new Set([vertexIndex])
     editor.requestRender()
+    return true
+  }
+
+  function nodeEditBreakAtVertex() {
+    const es = getNodeEditState()
+    if (state.readOnly || !es || es.selectedVertexIndices.size === 0) return
+    const [vertexIndex] = es.selectedVertexIndices
+    applyCut(es, getLiveNetwork(es), vertexIndex)
+  }
+
+  function nodeEditCutAtPoint(cx: number, cy: number, vertexIndex: number | null): boolean {
+    const es = getNodeEditState()
+    if (state.readOnly || !es) return false
+    const live = getLiveNetwork(es)
+    if (vertexIndex !== null) return applyCut(es, live, vertexIndex)
+
+    const nearest = nearestPointOnNetwork(cx, cy, live, NODE_HIT_THRESHOLD / state.zoom)
+    if (!nearest || nearest.t <= 0 || nearest.t >= 1) return false
+    const split = splitSegmentAt(live, nearest.segmentIndex, nearest.t)
+    return applyCut(es, split.network, split.newVertexIndex)
   }
 
   return {
     nodeEditSelectVertex,
     nodeEditAlignVertices,
     nodeEditDeleteSelected,
-    nodeEditBreakAtVertex
+    nodeEditJoinSelectedEndpoints,
+    nodeEditBreakAtVertex,
+    nodeEditCutAtPoint
   }
 }

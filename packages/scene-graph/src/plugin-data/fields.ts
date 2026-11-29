@@ -261,6 +261,17 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   ),
   /** A text node's direction, on TEXT nodes. */
   textDirection: textPluginDataField('textDirection', 'format', DIRECTIONS),
+  /** Captured browser text uses live layout when its fonts are available. */
+  browserTextRendering: textPluginDataField('browserTextRendering', 'content', ['paragraph']),
+  exactFontWeight: jsonPluginDataField(
+    'exactFontWeight',
+    'format',
+    v.object({
+      family: v.string(),
+      style: v.string(),
+      weight: v.pipe(v.number(), v.finite(), v.minValue(1), v.maxValue(1000))
+    })
+  ),
   /** An auto-layout frame's direction. */
   layoutDirection: textPluginDataField('layoutDirection', 'format', DIRECTIONS),
   /** Marks a component set Figma would read as a plain frame. */

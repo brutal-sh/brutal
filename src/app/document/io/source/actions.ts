@@ -26,6 +26,7 @@ export function createDocumentSourceActions(options: DocumentSourceOptions) {
       ),
     saveFigFileAs: () =>
       context.queue.serialize(() => context.queue.userSave(fileSaves.saveFigFileAs)),
+    getPendingSave: context.queue.getPendingSave,
     lastSaveFailed: context.queue.lastFailure,
     savePermissionFailure: context.queue.permissionFailure,
     dismissSavePermissionFailure: context.queue.dismissPermissionFailure,

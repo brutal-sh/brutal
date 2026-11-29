@@ -78,6 +78,7 @@ async function decideFileOpening(input: FileOpeningInput, identity: DocumentSour
 
 async function readFileGraph(file: File, path: string | undefined, load: DocumentLoadSession) {
   await yieldToUI()
+  load.signal.throwIfAborted()
   load.update({ phase: 'reading', detail: file.name })
   const lowerName = file.name.toLowerCase()
   const isFig = lowerName.endsWith('.fig')
@@ -106,15 +107,20 @@ async function readFileGraph(file: File, path: string | undefined, load: Documen
   const maxBytes = io.findReader(file.name, file.type)?.maxReadBytes
   if (maxBytes !== undefined && file.size > maxBytes)
     throw new Error('File exceeds its size limit.')
+  const data = new Uint8Array(await file.arrayBuffer())
+  load.signal.throwIfAborted()
+  load.update({ phase: 'decoding', detail: file.name })
   const result = await io.readDocument(
     {
       name: file.name,
       mimeType: file.type || undefined,
-      data: new Uint8Array(await file.arrayBuffer()),
-      readAsset: documentAssetReader(path)
+      data,
+      readAsset: documentAssetReader(path),
+      signal: load.signal
     },
-    { icons: appIcons }
+    { icons: appIcons, yieldToHost: yieldToUI }
   )
+  load.signal.throwIfAborted()
   return {
     imported: result.graph,
     sourceFormat: result.sourceFormat,

@@ -1,4 +1,5 @@
-import { extname } from 'pathe'
+import { useLocalStorage } from '@vueuse/core'
+import { basename, dirname, extname, isAbsolute, join } from 'pathe'
 
 import { pickBrowserSaveFile } from '@/app/document/io/capability'
 import { DEFAULT_DOCUMENT_EXTENSION } from '@/app/document/io/names'
@@ -10,6 +11,14 @@ const saveTypes = [
   { extension: '.fig', name: 'Figma file', mime: 'application/octet-stream' }
 ]
 
+const lastNativeDocumentSaveDirectory = useLocalStorage('brutal:last-document-save-directory', '', {
+  writeDefaults: false
+})
+
+export function rememberNativeDocumentSavePath(path: string): void {
+  lastNativeDocumentSaveDirectory.value = dirname(path)
+}
+
 function orderedSaveTypes(suggestedName: string) {
   const extension = extname(suggestedName).toLowerCase()
   const preferred = saveTypes.find((type) => type.extension === extension) ?? saveTypes[0]
@@ -17,13 +26,20 @@ function orderedSaveTypes(suggestedName: string) {
 }
 
 export async function chooseTauriDocumentSavePath(
-  suggestedName = `Untitled${DEFAULT_DOCUMENT_EXTENSION}`
+  suggestedName = `Untitled${DEFAULT_DOCUMENT_EXTENSION}`,
+  sourcePath: string | null = null
 ) {
   const { save } = await import('@tauri-apps/plugin-dialog')
+  const { documentDir } = await import('@tauri-apps/api/path')
+  const preferredDirectory =
+    sourcePath && isAbsolute(sourcePath)
+      ? dirname(sourcePath)
+      : lastNativeDocumentSaveDirectory.value
+  const directory = isAbsolute(preferredDirectory) ? preferredDirectory : await documentDir()
   const types = orderedSaveTypes(suggestedName)
   return save({
     title: notificationMessages.get().nativeSaveTitle({ extension: types[0].extension }),
-    defaultPath: suggestedName,
+    defaultPath: join(directory, basename(suggestedName)),
     filters: types.map(({ name, extension }) => ({ name, extensions: [extension.slice(1)] }))
   })
 }

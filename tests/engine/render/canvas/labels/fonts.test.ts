@@ -56,7 +56,8 @@ test.each([
   const families = () =>
     resolveParagraphFontFamilies(
       'Inter',
-      'Regular',
+      400,
+      false,
       loaded && fixture.arabic ? [fixture.family] : [],
       loaded && !fixture.arabic ? [fixture.family] : []
     )

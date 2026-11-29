@@ -69,7 +69,10 @@
   "figmaGuideTitle": "Jak importować z Figmy",
   "figmaGuideClipboard": "Skopiuj warstwę lub ramkę w Figmie, a następnie wklej ją na płótno Brutal.",
   "figmaGuideFile": "Aby dołączyć osadzone obrazy, zapisz lokalną kopię .fig z Figmy, a następnie otwórz ją lub przeciągnij do Brutal.",
-  "figmaGuideLimits": "Po imporcie sprawdź zaawansowaną grafikę. Otwórz zachowuje wiele stron; Importuj na płótno obsługuje plik jednostronicowy.",
+  "figmaGuideLimits": "Po imporcie sprawdź zaawansowaną grafikę. Otwórz zachowuje wszystkie strony. Podczas importu na płótno możesz wybrać jedną stronę.",
+  "figmaPageImportTitle": "Importuj stronę z Figmy",
+  "figmaPageImportDescription": "Wybierz stronę z pliku „{name}”, aby wstawić ją do tego projektu.",
+  "figmaPageImportUnnamed": "Strona {number}",
   "snapshotScripts": {
     "one": "{count} skrypt",
     "many": "{count} skryptów",

@@ -1,4 +1,11 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
+import { createHash } from 'node:crypto'
+
+import { SkiaRenderer } from '@open-pencil/core/canvas'
+import { getCanvasKit } from '@open-pencil/core/canvaskit'
+import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
+import { renderNodesToImage } from '@open-pencil/core/io/formats/raster'
+import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import { extractedPageToGraph } from '@/app/browser-preview/dom/convert'
 import { validateExtractedPage } from '@/app/browser-preview/dom/schema'
@@ -84,4 +91,94 @@ test('keeps captured regions labeled alongside editable text and rejects missing
   expect([...graph.nodes.values()].find((node) => node.type === 'TEXT')).toMatchObject({
     text: 'Editable heading'
   })
+})
+
+test('browser-imported text exports the same pixels after a Brutal save and reopen', async () => {
+  const fixture = extractedFixture()
+  const heading = fixture.nodes.find((node) => node.type === 'text')
+  if (!heading) throw new Error('Expected a measured heading')
+  heading.text = 'Shape the work.'
+  heading.box.width = 760
+  heading.box.height = 127.0701
+  heading.style.color = 'rgb(20, 20, 20)'
+  heading.style['font-size'] = '105.02px'
+  heading.style['font-weight'] = '430'
+  heading.style['line-height'] = '98.7188px'
+  heading.singleLine = true
+  const { graph } = extractedPageToGraph(
+    validateExtractedPage(fixture, fixture.requestId, fixture.url)
+  )
+  const ck = await getCanvasKit()
+  const surface = ck.MakeSurface(1, 1)
+  if (!surface) throw new Error('Expected a test render surface')
+  const renderer = new SkiaRenderer(ck, surface)
+  const io = new IORegistry(BUILTIN_IO_FORMATS)
+
+  function exportHeadline(document: SceneGraph) {
+    const node = [...document.nodes.values()].find((item) => item.text === 'Shape the work.')
+    if (!node) throw new Error('Expected the editable headline')
+    const page = document.getPages()[0]
+    const png = renderNodesToImage(ck, renderer, document, page.id, [node.id], {
+      scale: 1,
+      format: 'PNG'
+    })
+    if (!png) throw new Error('Expected a headline PNG')
+    return png
+  }
+
+  function pngHash(bytes: Uint8Array) {
+    return createHash('sha256').update(bytes).digest('hex')
+  }
+
+  function hasInk(png: Uint8Array) {
+    const image = ck.MakeImageFromEncoded(png)
+    if (!image) throw new Error('Expected a decodable PNG')
+    try {
+      const pixels = image.readPixels(0, 0, {
+        width: image.width(),
+        height: image.height(),
+        colorType: ck.ColorType.RGBA_8888,
+        alphaType: ck.AlphaType.Unpremul,
+        colorSpace: ck.ColorSpace.SRGB
+      })
+      return (
+        pixels instanceof Uint8Array && pixels.some((value, index) => index % 4 === 3 && value > 0)
+      )
+    } finally {
+      image.delete()
+    }
+  }
+
+  try {
+    await renderer.loadFonts()
+    const before = exportHeadline(graph)
+    expect(hasInk(before)).toBe(true)
+    const snapshot = await Bun.file(
+      new URL('./fixtures/browser-heading.png', import.meta.url)
+    ).bytes()
+    expect(pngHash(before)).toBe(pngHash(snapshot))
+    const saved = await io.writeDocument('brut', graph, undefined, { canvasKit: ck, renderer })
+    if (typeof saved.data !== 'string') throw new Error('Expected the native document envelope')
+    const { graph: reopened } = await io.readDocument({
+      name: 'Browser import.brut',
+      data: new TextEncoder().encode(saved.data)
+    })
+    const reopenedText = [...reopened.nodes.values()].find(
+      (node) => node.text === 'Shape the work.'
+    )
+    expect(reopenedText).toMatchObject({ fontWeight: 430 })
+    expect(reopenedText?.derivedTextGlyphs?.length).toBeGreaterThan(0)
+    expect(pngHash(exportHeadline(reopened))).toBe(pngHash(before))
+
+    const readiness = spyOn(renderer, 'nodeFontReadiness').mockReturnValue('exhausted')
+    try {
+      const fallback = exportHeadline(reopened)
+      expect(hasInk(fallback)).toBe(true)
+      expect(pngHash(fallback)).not.toBe(pngHash(before))
+    } finally {
+      readiness.mockRestore()
+    }
+  } finally {
+    renderer.destroy()
+  }
 })

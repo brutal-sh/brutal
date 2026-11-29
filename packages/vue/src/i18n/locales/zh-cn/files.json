@@ -62,7 +62,10 @@
   "figmaGuideTitle": "如何从 Figma 导入",
   "figmaGuideClipboard": "在 Figma 中复制图层或画框，然后粘贴到 Brutal 画布上。",
   "figmaGuideFile": "如需包含嵌入的图片，请从 Figma 保存本地 .fig 副本，然后在 Brutal 中打开或拖入。",
-  "figmaGuideLimits": "导入后请检查高级图形。「打开」会保留多个页面；「导入到画布」接受单页文件。",
+  "figmaGuideLimits": "导入后请检查高级图形。「打开」会保留所有页面；「导入到画布」可选择一个页面。",
+  "figmaPageImportTitle": "选择要导入的页面",
+  "figmaPageImportDescription": "从“{name}”中选择一个要插入当前设计的页面。",
+  "figmaPageImportUnnamed": "第 {number} 页",
   "snapshotScripts": {
     "many": "{count} 个脚本"
   },

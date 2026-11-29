@@ -126,9 +126,45 @@ watch(
   },
   { immediate: true }
 )
-function toggleSidebar() {
+function focusedComposerInput() {
+  const input = document.activeElement
+  if (!(input instanceof HTMLElement) || input.dataset.slot !== 'chat-composer-input') return
+  const sidebarElement: unknown = sidebar.value?.$el
+  if (
+    floatingComposer.value?.contains(input) ||
+    (sidebarElement instanceof HTMLElement && sidebarElement.contains(input))
+  ) {
+    return input
+  }
+}
+
+function preserveComposerFocus(event: MouseEvent) {
+  if (event.button === 0 && focusedComposerInput()) event.preventDefault()
+}
+
+async function toggleSidebar() {
+  const input = focusedComposerInput()
+  const selection = input ? document.getSelection() : null
+  const anchor = selection?.anchorNode
+  const focus = selection?.focusNode
+  const anchorOffset = selection?.anchorOffset ?? 0
+  const focusOffset = selection?.focusOffset ?? 0
   if (sidebar.value?.isCollapsed) sidebar.value.expand()
   else sidebar.value?.collapse()
+  if (!input) return
+  // Moving the field can reset focus and the browser's text selection.
+  await nextTick()
+  if (!input.isConnected) return
+  if (document.activeElement === document.body) input.focus({ preventScroll: true })
+  if (
+    document.activeElement === input &&
+    anchor &&
+    focus &&
+    input.contains(anchor) &&
+    input.contains(focus)
+  ) {
+    selection?.setBaseAndExtent(anchor, anchorOffset, focus, focusOffset)
+  }
 }
 const { activeTab, advancedProperties } = useAIChat()
 const inspectorVisible = computed(
@@ -217,6 +253,7 @@ const { pending: roomPending } = useRoomActions()
               label="Toggle sidebar"
               size="sm"
               :aria-expanded="layout[0] !== 0"
+              @mousedown="preserveComposerFocus"
               @click="toggleSidebar"
             >
               <icon-lucide-panel-left class="size-4" />

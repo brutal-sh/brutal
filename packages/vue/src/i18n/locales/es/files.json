@@ -65,7 +65,10 @@
   "figmaGuideTitle": "Cómo importar desde Figma",
   "figmaGuideClipboard": "Copia una capa o un marco en Figma y pégalo en el lienzo de Brutal.",
   "figmaGuideFile": "Para incluir imágenes integradas, guarda una copia local .fig desde Figma y ábrela o arrástrala a Brutal.",
-  "figmaGuideLimits": "Revisa los gráficos avanzados después de importar. Abrir conserva varias páginas; Importar al lienzo acepta un archivo de una sola página.",
+  "figmaGuideLimits": "Revisa los gráficos avanzados después de importar. Abrir conserva todas las páginas. Al importar al lienzo puedes elegir una página.",
+  "figmaPageImportTitle": "Importar una página de Figma",
+  "figmaPageImportDescription": "Elige una página de «{name}» para insertarla en este diseño.",
+  "figmaPageImportUnnamed": "Página {number}",
   "snapshotScripts": {
     "one": "{count} script de JavaScript",
     "many": "{count} scripts de JavaScript"

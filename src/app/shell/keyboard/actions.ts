@@ -84,6 +84,10 @@ export function createKeyboardActions({
       store.setRotationPreview(null)
       return
     }
+    if (store.state.nodeEditCutMode) {
+      store.setNodeEditCutMode(false)
+      return
+    }
     if (store.state.nodeEditState) {
       store.exitNodeEditMode(true)
       return

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
+import { gradientHandles, moveGradientHandle } from '@open-pencil/core/geometry'
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { exportFigFile } from '@open-pencil/core/io/formats/fig'
 import { PenExportError, parsePenDocument } from '@open-pencil/pen'
@@ -76,6 +77,72 @@ describe('.pen shared I/O export', () => {
     expect(reopened.graph.getNode('text')?.text).toBe('Edited')
     expect(reopened.graph.getNode('text')?.x).toBe(graph.getNode('text')?.x)
   })
+
+  test.each([
+    ['angular', 'GRADIENT_ANGULAR', 'radius-x'],
+    ['angular', 'GRADIENT_ANGULAR', 'radius-y'],
+    ['radial', 'GRADIENT_RADIAL', 'radius-x'],
+    ['radial', 'GRADIENT_RADIAL', 'radius-y']
+  ] as const)(
+    'round-trips %s gradient (%s) after moving its %s handle',
+    async (gradientType, type, handle) => {
+      const source = {
+        version: '2.21',
+        children: [
+          {
+            id: 'gradient',
+            type: 'rectangle',
+            width: 205,
+            height: 148,
+            fill: {
+              type: 'gradient',
+              gradientType,
+              center: { x: 0.5, y: 0.5 },
+              size: { width: 0.8, height: 1 },
+              rotation: 17,
+              colors: [
+                { position: 0, color: '#FF0000' },
+                { position: 1, color: '#0000FF' }
+              ]
+            }
+          }
+        ]
+      }
+      const { graph } = await io.readDocument({
+        name: 'input.pen',
+        data: bytes(JSON.stringify(source))
+      })
+      const node = graph.getNode('gradient')
+      const fill = node?.fills[0]
+      if (!node || !fill?.gradientTransform) throw new Error('Expected a gradient fill')
+
+      const target = handle === 'radius-x' ? { x: 161, y: 29 } : { x: 159, y: 114 }
+      const moved = moveGradientHandle(
+        type,
+        fill.gradientTransform,
+        node.width,
+        node.height,
+        handle,
+        target
+      )
+      expect(moved).not.toEqual(fill.gradientTransform)
+      graph.updateNode(node.id, { fills: [{ ...fill, gradientTransform: moved }] })
+
+      const saved = await io.exportContent('pen', { graph, target: { scope: 'document' } })
+      const reopened = await io.readDocument({ name: 'result.pen', data: bytes(saved.data) })
+      const reopenedFill = reopened.graph.getNode(node.id)?.fills[0]
+      if (!reopenedFill?.gradientTransform) throw new Error('Expected the edited gradient fill')
+      expect(reopenedFill.type).toBe(type)
+      expect(reopenedFill.gradientStops).toEqual(fill.gradientStops)
+      const handles = gradientHandles(type, reopenedFill.gradientTransform, node.width, node.height)
+      const editedHandle = handle === 'radius-x' ? handles.end : handles.radiusY
+      expect(editedHandle?.x).toBeCloseTo(target.x, 5)
+      expect(editedHandle?.y).toBeCloseTo(target.y, 5)
+      for (const key of Object.keys(moved) as (keyof typeof moved)[]) {
+        expect(reopenedFill.gradientTransform[key]).toBeCloseTo(moved[key], 6)
+      }
+    }
+  )
 
   test('saves editable Pen text after restoring a FIG recovery snapshot', async () => {
     const original = new SceneGraph()

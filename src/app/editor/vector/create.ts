@@ -8,13 +8,20 @@ import { createVectorEditSelectionActions } from './selection'
 import type { VectorEditState } from './types'
 
 export function createVectorEditActions(editor: Editor, state: VectorEditState) {
-  const { getNodeEditState, commitNodeEditChanges, enterNodeEditMode, exitNodeEditMode } =
-    createVectorEditLifecycle(editor, state)
+  const {
+    getNodeEditState,
+    commitNodeEditChanges,
+    enterNodeEditMode,
+    exitNodeEditMode,
+    setNodeEditCutMode
+  } = createVectorEditLifecycle(editor, state)
   const {
     nodeEditSelectVertex,
     nodeEditAlignVertices,
     nodeEditDeleteSelected,
-    nodeEditBreakAtVertex
+    nodeEditJoinSelectedEndpoints,
+    nodeEditBreakAtVertex,
+    nodeEditCutAtPoint
   } = createVectorEditSelectionActions(editor, state, exitNodeEditMode)
 
   const { nodeEditSetHandle, nodeEditBendHandle, nodeEditZeroVertexHandles } =
@@ -50,6 +57,11 @@ export function createVectorEditActions(editor: Editor, state: VectorEditState) 
     },
     enterNodeEditMode,
     exitNodeEditMode,
+    setNodeEditCutMode,
+    nodeEditCutAtPoint(cx: number, cy: number, vertexIndex: number | null) {
+      const es = getNodeEditState()
+      if (es && nodeEditCutAtPoint(cx, cy, vertexIndex)) commitNodeEditChanges(es)
+    },
     nodeEditSelectVertex,
     nodeEditSetHandle,
     nodeEditBendHandle,
@@ -59,6 +71,7 @@ export function createVectorEditActions(editor: Editor, state: VectorEditState) 
     nodeEditRemoveVertex,
     nodeEditAlignVertices,
     nodeEditDeleteSelected,
+    nodeEditJoinSelectedEndpoints,
     nodeEditBreakAtVertex,
     nodeEditPushHistory,
     nodeEditUndo,

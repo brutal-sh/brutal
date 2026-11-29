@@ -1,7 +1,7 @@
 import { uniq } from 'es-toolkit/array'
 
 import type { FontVariation } from '@open-pencil/scene-graph'
-import { parseFontStyle, weightToStyle } from '@open-pencil/scene-graph/font-style'
+import { weightToStyle } from '@open-pencil/scene-graph/font-style'
 
 import { ResourceCache } from '#core/cache/resource'
 import { DEFAULT_FONT_FAMILY } from '#core/constants'
@@ -109,16 +109,17 @@ function renderFamilies(family: string, style: string): string[] {
  */
 export function resolveParagraphFontFamilies(
   primary: string,
-  style: string,
+  weight: number,
+  italic = false,
   arabicFallbacks: readonly string[] = fontManager.getArabicFallbackFamilies(),
   cjkFallbacks: readonly string[] = fontManager.getCJKFallbackFamilies()
 ): string[] {
-  // The face the family draws the style in, which may be the nearest one loaded.
-  const asked = parseFontStyle(style)
-  const drawn = loadedFace(primary, asked.weight, asked.italic)
+  // Match the requested number before converting the result to a face name for registration.
+  // Rounding the request first can pick a different file than the shaper uses for outlines.
+  const drawn = loadedFace(primary, weight, italic)
   const renderPrimary = renderFamilies(
     primary,
-    drawn ? weightToStyle(drawn.weight, drawn.italic) : style
+    weightToStyle(drawn?.weight ?? weight, drawn?.italic ?? italic)
   )
   const renderArabicFallbacks = arabicFallbacks.flatMap((family) =>
     renderFamilies(family, 'Regular')

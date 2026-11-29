@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { afterEach, expect, spyOn, test } from 'bun:test'
 
 import * as nativeFS from '@tauri-apps/plugin-fs'
+import * as nativeOS from '@tauri-apps/plugin-os'
 
 import { createDefaultEditorState } from '@open-pencil/core'
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
@@ -296,6 +297,7 @@ test('storage refuses .pen encoding before persistence or a saved-version update
 test('a successful native Save immediately remembers its local path', async () => {
   const previous = recentDocuments.value
   const native = spyOn(nativeEnvironment, 'isTauri').mockReturnValue(true)
+  const platform = spyOn(nativeOS, 'platform').mockReturnValue('linux')
   const write = spyOn(nativeFS, 'writeFile').mockResolvedValue(undefined)
   const store = createEditorStore()
   try {
@@ -310,6 +312,7 @@ test('a successful native Save immediately remembers its local path', async () =
   } finally {
     store.dispose()
     native.mockRestore()
+    platform.mockRestore()
     write.mockRestore()
     recentDocuments.value = previous
   }

@@ -1,3 +1,4 @@
+import { platform } from '@tauri-apps/plugin-os'
 import { basename } from 'pathe'
 
 import { isTauri } from '@/app/tauri/env'
@@ -15,13 +16,22 @@ export class NativeSavePermissionError extends Error {
 }
 
 async function writeNativeDocument(path: string, data: Uint8Array) {
-  const { writeFile } = await import('@tauri-apps/plugin-fs')
   try {
-    await writeFile(path, data)
+    if (platform() === 'macos') {
+      const { invoke } = await import('@tauri-apps/api/core')
+      await invoke('replace_document_file', data, { headers: { path: encodeURIComponent(path) } })
+    } else {
+      const { writeFile } = await import('@tauri-apps/plugin-fs')
+      await writeFile(path, data)
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     // shortcut: matches observed native EACCES text; extend when another error shape is verified.
-    if (/(?:^|: )Permission denied \(os error 13\)$/.test(message)) {
+    if (
+      /(?:^|: )(?:Permission denied \(os error 13\)|Read-only file system \(os error 30\))$/.test(
+        message
+      )
+    ) {
       throw new NativeSavePermissionError(path, error)
     }
     throw error

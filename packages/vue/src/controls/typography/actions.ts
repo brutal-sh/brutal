@@ -67,7 +67,7 @@ function typographyTargets(editor: Editor): SceneNode[] {
 export function createTypographyState(editor: Editor) {
   const nodes = useSceneComputed<SceneNode[]>(() => typographyTargets(editor))
   const node = computed<SceneNode | null>(() => nodes.value.at(0) ?? null)
-  const { missingFonts, hasMissingFonts } = useNodeFontStatus(() => node.value)
+  const { missingFonts, hasMissingFonts } = useNodeFontStatus(() => node.value, editor)
   const fontFamily = computed(() => node.value?.fontFamily ?? '')
   const fontWeight = computed(() => node.value?.fontWeight ?? 400)
   const fontSize = computed(() => node.value?.fontSize ?? 16)

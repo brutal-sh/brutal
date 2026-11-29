@@ -148,6 +148,7 @@ const {
   onViewportResize
 })
 const {
+  drag,
   cursorOverride,
   canvasLabelEdit,
   updateCanvasLabelEdit,
@@ -269,6 +270,12 @@ watch(
 )
 
 const cursor = computed(() => {
+  if (
+    store.state.nodeEditCutMode &&
+    store.state.activeTool === 'SELECT' &&
+    drag.value?.type !== 'pan'
+  )
+    return 'crosshair'
   const cursor = toolCursor(
     store.state.activeTool,
     issueMarkerCursor.value ?? statusLabelCursor.value ?? cursorOverride.value

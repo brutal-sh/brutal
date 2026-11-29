@@ -123,6 +123,7 @@ export async function openDesignFileBatch<T>(
     try {
       await openItem(item)
     } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') continue
       const name = displayName(item)
       const detail = error instanceof Error ? error.message : String(error)
       console.error(`Failed to open ${name}:`, error)

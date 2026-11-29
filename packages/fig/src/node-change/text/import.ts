@@ -7,12 +7,12 @@ import type {
   TextCase
 } from '@open-pencil/scene-graph'
 import { DEFAULT_FONT_FAMILY } from '@open-pencil/scene-graph/constants'
-import { styleToWeight } from '@open-pencil/scene-graph/font-style'
 import { OPEN_PENCIL_PLUGIN_DATA } from '@open-pencil/scene-graph/plugin-data'
 import { pixelLength } from '@open-pencil/scene-graph/text'
 
 import { convertFigmaDerivedTextGlyphs } from '../derived-text/glyphs'
 import { convertFontFeatures } from '../font/features'
+import { readFontWeight } from '../font/style'
 import { convertFontVariations } from '../font/variations'
 import { convertFills } from '../paint'
 import { readNodeChangePluginData } from '../plugin-data'
@@ -133,7 +133,7 @@ export function convertTextProps(nc: NodeChange, blobs: Uint8Array[]): TextProps
     text: nc.textData?.characters ?? '',
     fontSize: nc.fontSize ?? 14,
     fontFamily: nc.fontName?.family ?? DEFAULT_FONT_FAMILY,
-    fontWeight: styleToWeight(nc.fontName?.style ?? ''),
+    fontWeight: readFontWeight(nc),
     italic: nc.fontName?.style.toLowerCase().includes('italic') ?? false,
     textAlignHorizontal: (nc.textAlignHorizontal ?? 'LEFT') as
       | 'LEFT'

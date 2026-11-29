@@ -94,6 +94,45 @@ describe('parsePenFile — shapes', () => {
     expect(Math.max(...ys)).toBeCloseTo(40)
   })
 
+  test('keeps coincident endpoints of separate subpaths independently editable', () => {
+    const node = nodeIn(
+      [
+        {
+          id: 'cut',
+          type: 'path',
+          width: 205,
+          height: 80,
+          geometry: 'M0 60C0 60 55 0 95 0M95 0C135 0 205 80 205 80'
+        }
+      ],
+      'cut'
+    )
+    const network = expectDefined(node.vectorNetwork)
+    const first = expectDefined(network.segments[0])
+    const second = expectDefined(network.segments[1])
+    expect(first.end).not.toBe(second.start)
+    expect(network.vertices[first.end]).toEqual(network.vertices[second.start])
+    expect(first.tangentEnd).toEqual({ x: -40, y: 0 })
+    expect(second.tangentStart).toEqual({ x: 40, y: 0 })
+  })
+
+  test('keeps a path that returns to its start open until it has a close command', () => {
+    const geometry = 'M0 0L100 0L100 80L0 0'
+    const graph = parseDocument([
+      { id: 'open', type: 'path', width: 100, height: 80, geometry },
+      { id: 'closed', type: 'path', width: 100, height: 80, geometry: geometry + 'Z' }
+    ])
+    const open = expectDefined(getNodeOrThrow(graph, 'open').vectorNetwork)
+    const closed = expectDefined(getNodeOrThrow(graph, 'closed').vectorNetwork)
+    expect(open.vertices).toHaveLength(4)
+    expect(open.vertices[3]).toEqual(open.vertices[0])
+    expect(open.segments[2]?.end).toBe(3)
+    expect(open.regions).toEqual([])
+    expect(closed.vertices).toHaveLength(3)
+    expect(closed.segments[2]?.end).toBe(0)
+    expect(closed.regions[0]?.loops).toEqual([[0, 1, 2]])
+  })
+
   test('keeps an even-odd fill rule', () => {
     const node = nodeIn(
       [

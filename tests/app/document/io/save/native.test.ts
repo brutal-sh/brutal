@@ -1,4 +1,6 @@
-import { afterEach, expect, spyOn, test } from 'bun:test'
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
+
+import * as nativeOS from '@tauri-apps/plugin-os'
 
 import { createEditor } from '@open-pencil/core'
 import { SceneGraph } from '@open-pencil/scene-graph'
@@ -14,6 +16,11 @@ import { asDouble } from '#tests/helpers/doubles'
 import { clearTauriMocks, mockTauriIPC } from '#tests/helpers/tauri/mocks'
 
 const disposals: Array<() => void> = []
+
+beforeEach(() => {
+  const platform = spyOn(nativeOS, 'platform').mockReturnValue('macos')
+  disposals.push(() => platform.mockRestore())
+})
 
 afterEach(async () => {
   for (const dispose of disposals.splice(0)) dispose()
@@ -62,7 +69,7 @@ test('native permission refusal shows one file-specific alert and retains dirty 
   let refused = true
   const alerts: unknown[] = []
   await mockTauriIPC((cmd, args) => {
-    if (cmd === 'plugin:fs|write_file' && refused) {
+    if (cmd === 'replace_document_file' && refused) {
       throw 'failed to write /private/owned/attempted.pen: Permission denied (os error 13)'
     }
     if (cmd === 'plugin:dialog|message') alerts.push(args)
@@ -92,7 +99,7 @@ test('native permission refusal shows one file-specific alert and retains dirty 
 
 test('a failed native alert retains dismissible guidance on the document and keeps the save failed', async () => {
   await mockTauriIPC((cmd) => {
-    if (cmd === 'plugin:fs|write_file') throw 'Permission denied (os error 13)'
+    if (cmd === 'replace_document_file') throw 'Permission denied (os error 13)'
     if (cmd === 'plugin:dialog|message') throw new Error('Native alert unavailable')
     return null
   })
@@ -114,7 +121,7 @@ test('permission-like file names do not turn a different write failure into a pe
   const failure =
     'failed to write Permission denied (os error 13).pen: No space left on device (os error 28)'
   await mockTauriIPC((cmd, args) => {
-    if (cmd === 'plugin:fs|write_file') throw failure
+    if (cmd === 'replace_document_file') throw failure
     if (cmd === 'plugin:dialog|message') alerts.push(args)
     return null
   })
@@ -149,7 +156,7 @@ test('a browser file-handle refusal keeps its existing feedback and dirty edits'
 test('saving a recovered native document does not open the changed source for writing', async () => {
   const writes: unknown[] = []
   await mockTauriIPC((cmd, args) => {
-    if (cmd === 'plugin:fs|write_file') writes.push(args)
+    if (cmd === 'replace_document_file') writes.push(args)
     return null
   })
   const originalPath = '/private/owned/attempted.pen'

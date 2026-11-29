@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, spyOn, test } from 'bun:test'
 import { join } from 'node:path'
 
 import { expectDefined } from '#core-tests/helpers/assert'
@@ -13,8 +13,8 @@ import { pixelLength } from '@open-pencil/scene-graph/text'
 import { withFigExportRuntime, withTextShaper } from '#core/canvas/text/shape'
 import { getCanvasKit } from '#core/canvaskit'
 import { EMOJI_METRICS_FAMILY } from '#core/text/emoji'
-import { fontManager } from '#core/text/fonts'
 import { getGlyphOutlineMetricsSync } from '#core/text/font/glyphs'
+import { fontManager } from '#core/text/fonts'
 
 const testFont = (name: string) => join(FIXTURES, 'fonts', name)
 
@@ -372,6 +372,35 @@ describe('text shaping for saved glyphs', () => {
     }
     expect(width(bold)).toBeGreaterThan(width(regular) * 1.2)
   })
+})
+
+test('a shaping pass reuses measurements for identical text and measures changed widths', async () => {
+  const ck = await getCanvasKit()
+  const graph = new SceneGraph()
+  const pageId = graph.getPages()[0].id
+  const props = { text: SENTENCE, fontFamily: 'Inter', textAutoResize: 'HEIGHT' } as const
+  const first = graph.createNode('TEXT', pageId, props)
+  const second = graph.createNode('TEXT', pageId, props)
+  const build = spyOn(ck.ParagraphBuilder, 'MakeFromFontProvider')
+  try {
+    await withTextShaper(
+      ck,
+      async (_shape, measure) => {
+        const measured = expectDefined(measure(first, 230), 'text size')
+        const afterFirst = build.mock.calls.length
+        expect(afterFirst).toBeGreaterThan(0)
+        expect(measure(second, 230)).toEqual(measured)
+        expect(build).toHaveBeenCalledTimes(afterFirst)
+        expect(expectDefined(measure(second, 80), 'wrapped text size').height).toBeGreaterThan(
+          measured.height
+        )
+        expect(build.mock.calls.length).toBeGreaterThan(afterFirst)
+      },
+      graph
+    )
+  } finally {
+    build.mockRestore()
+  }
 })
 
 test('overlapping shaping calls share their provider until the last one finishes', async () => {

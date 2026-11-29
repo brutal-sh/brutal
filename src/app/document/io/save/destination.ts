@@ -11,7 +11,11 @@ import { IS_TAURI } from '@/constants'
 
 import { buildVersionedFile } from './encode'
 import { documentSaveFormat, documentSaveMime } from './format'
-import { chooseBrowserDocumentSaveHandle, chooseTauriDocumentSavePath } from './targets'
+import {
+  chooseBrowserDocumentSaveHandle,
+  chooseTauriDocumentSavePath,
+  rememberNativeDocumentSavePath
+} from './targets'
 import type { SaveContext, VersionedFile } from './types'
 
 export async function saveDocumentAs(context: SaveContext) {
@@ -64,7 +68,7 @@ async function saveAs(context: SaveContext) {
 }
 
 async function saveNativeAs(context: SaveContext, suggestedName: string) {
-  const path = await chooseTauriDocumentSavePath(suggestedName)
+  const path = await chooseTauriDocumentSavePath(suggestedName, context.getFilePath())
   if (!path) return false
   const format = documentSaveFormat(path)
   const { data, version } = await buildVersionedFile(context, format)
@@ -74,6 +78,7 @@ async function saveNativeAs(context: SaveContext, suggestedName: string) {
   context.state.documentName = documentNameFromFigPath(path)
   const wrote = await context.writeFile(data, version, format)
   if (wrote) {
+    rememberNativeDocumentSavePath(path)
     context.setDownloadName(downloadNameFromPath(path))
     context.setSourceIdentity({ handle: null, path })
     context.startWatchingFile()

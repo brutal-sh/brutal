@@ -3,10 +3,32 @@ import { expect, test } from 'bun:test'
 import { ref } from 'vue'
 
 import type { Fill } from '@open-pencil/scene-graph'
-import { colorToFill } from '@open-pencil/scene-graph/color'
+import { colorToFill, colorToHex } from '@open-pencil/scene-graph/color'
 
 import { fillSwatchBackground } from '#vue/primitives/Fill/useFill'
 import { useGradientStops } from '#vue/primitives/GradientEditor/useGradientStops'
+
+test('adding a stop samples the existing gradient without shifting a hard color edge', () => {
+  const red = { position: 0, color: colorToFill('#F02030').color }
+  const blue = { position: 1, color: { ...colorToFill('#2040F0').color, a: 0.5 } }
+  const hardEdge = { position: 1, color: colorToFill('#19BF65').color }
+  const fill = ref<Fill>({
+    ...colorToFill('#000000'),
+    type: 'GRADIENT_LINEAR',
+    gradientStops: [red, blue, hardEdge]
+  })
+  const controls = useGradientStops(fill, (next) => {
+    fill.value = next
+  })
+  controls.selectStop(2)
+  controls.addStop()
+  const [start, midpoint, beforeEdge, afterEdge] = controls.stops.value
+  expect([start, beforeEdge, afterEdge]).toEqual([red, blue, hardEdge])
+  expect(midpoint.position).toBe(0.5)
+  expect(colorToHex(midpoint.color).toLowerCase()).toBe('#883090')
+  expect(midpoint.color.a).toBe(0.75)
+  expect(controls.activeStopIndex.value).toBe(1)
+})
 
 test('one remaining gradient stop stays editable and has valid solid previews', () => {
   const fill = ref<Fill>({

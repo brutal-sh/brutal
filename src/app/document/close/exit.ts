@@ -35,7 +35,6 @@ export function confirmAppExit(): Promise<boolean> {
 
 /** Shared by the native Quit item and the platform exit request. */
 export async function requestAppExit(): Promise<void> {
-  if (!(await confirmAppExit())) return
   const { exit } = await import('@tauri-apps/plugin-process')
-  await exit(0)
+  if (await confirmAppExit()) await exit(0)
 }

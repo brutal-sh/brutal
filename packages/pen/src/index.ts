@@ -22,6 +22,7 @@ export {
 } from './compatibility'
 export {
   buildPenGraph,
+  buildPenGraphInSlices,
   parsePenDocument,
   parsePenFile,
   readPenFile,

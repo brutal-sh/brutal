@@ -85,11 +85,27 @@ export function useGradientStops(fill: Ref<Fill>, onUpdate: (fill: Fill) => void
   }
 
   function addStop() {
-    const s = [...stops.value]
-    const pos = s.length >= 2 ? (s[s.length - 2].position + s[s.length - 1].position) / 2 : 0.5
-    s.push({ color: { ...activeColor.value }, position: pos })
+    const s = [...stops.value].sort((a, b) => a.position - b.position)
+    const last = s.at(-1)
+    const leftIndex = last ? s.findLastIndex((stop) => stop.position < last.position) : -1
+    const left = leftIndex < 0 ? undefined : s.at(leftIndex)
+    const right = s.at(leftIndex + 1)
+    let position = last?.position === 0.5 ? 0.75 : 0.5
+    const boundary = last && position < last.position ? s[0] : last
+    let color = { ...(boundary?.color ?? activeColor.value) }
+    if (left && right) {
+      position = (left.position + right.position) / 2
+      color = {
+        r: (left.color.r + right.color.r) / 2,
+        g: (left.color.g + right.color.g) / 2,
+        b: (left.color.b + right.color.b) / 2,
+        a: (left.color.a + right.color.a) / 2
+      }
+    }
+    const added = { position, color }
+    s.push(added)
     s.sort((a, b) => a.position - b.position)
-    activeStopIndex.value = s.findIndex((stop) => stop.position === pos)
+    activeStopIndex.value = s.indexOf(added)
     emitStops(s)
   }
 

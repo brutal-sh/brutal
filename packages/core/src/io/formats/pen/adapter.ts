@@ -1,13 +1,15 @@
 import {
   assertPenCompatible,
   buildPenGraph,
+  buildPenGraphInSlices,
   isDataURL,
   parsePenDocument,
   penAssets,
   writePenDocument,
   withPenLibraries,
   type PenDocument,
-  type PenOverride
+  type PenOverride,
+  type PenReadOptions
 } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
@@ -84,10 +86,13 @@ async function loadPenShaders(
 /** Materialize an already validated Pen document using the same layout and asset pipeline. */
 export async function readPenDocumentGraph(
   doc: PenDocument,
-  input: Pick<ReadDocumentInput, 'readAsset'>,
+  input: Pick<ReadDocumentInput, 'readAsset' | 'signal'>,
   context?: IOContext
 ): Promise<SceneGraph> {
+  const { signal } = input
+  signal?.throwIfAborted()
   const libraries = await readPenLibraries(doc, input.readAsset)
+  signal?.throwIfAborted()
   const combined = libraries ? withPenLibraries(doc, libraries) : doc
   assertPenCompatible(combined)
   const assets = penAssets(combined)
@@ -97,23 +102,31 @@ export async function readPenDocumentGraph(
     loadPenShaders(assets.shaders, input)
   ])
   // A .pen file stores its layout intent, not the sizes and positions it implies.
+  signal?.throwIfAborted()
+  const options: PenReadOptions = {
+    images,
+    libraries,
+    icons: icons.source,
+    shaders,
+    layout: (target) =>
+      layoutAuthoredNodes(
+        target,
+        target.getPages(Boolean(libraries)).map((page) => page.id)
+      )
+  }
+  const yieldToHost = context?.yieldToHost
   const build = () =>
-    buildPenGraph(doc, {
-      images,
-      libraries,
-      icons: icons.source,
-      shaders,
-      layout: (target) =>
-        layoutAuthoredNodes(
-          target,
-          target.getPages(Boolean(libraries)).map((page) => page.id)
-        )
-    })
-  let graph = build()
-  if (await icons.loadMissing()) graph = build()
+    yieldToHost
+      ? buildPenGraphInSlices(doc, options, { signal, yieldToHost })
+      : buildPenGraph(doc, options)
+  let graph = await build()
+  if (await icons.loadMissing()) graph = await build()
+  signal?.throwIfAborted()
   await loadDocumentFonts(graph, input)
+  signal?.throwIfAborted()
   const pages = graph.getPages(Boolean(libraries)).map((page) => page.id)
   const fonts = await prepareGraphFonts(graph, pages)
+  signal?.throwIfAborted()
   if (fonts.faces.length) {
     const ck = context?.canvasKit ?? (await getCanvasKit())
     // Pen text uses the canvas paragraph metrics regardless of other open documents.
@@ -123,6 +136,7 @@ export async function readPenDocumentGraph(
       graph
     )
   }
+  signal?.throwIfAborted()
   return graph
 }
 
@@ -156,6 +170,7 @@ export const penFormat: IOFormatAdapter<'pen'> = {
     return penExtensions.includes(lowerExt(fileName)) || mimeType === 'application/json'
   },
   async readDocument(input, context) {
+    input.signal?.throwIfAborted()
     const doc = parsePenDocument(new TextDecoder().decode(input.data))
     const graph = await readPenDocumentGraph(doc, input, context)
     // Retain Pen's slide order when this deck is saved as a native document.

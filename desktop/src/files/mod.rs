@@ -10,3 +10,5 @@ pub mod pdf;
 #[cfg(target_os = "macos")]
 pub mod photoshop;
 pub mod recent;
+#[cfg(target_os = "macos")]
+pub mod save;

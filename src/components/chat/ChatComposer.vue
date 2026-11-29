@@ -45,7 +45,7 @@ const editor = useChatEditor(host, {
     return compact ? ai.value.canvasPrompt : ai.value.describeChange
   },
   editable: () => !disabled,
-  attributes: { 'data-test-id': 'chat-input' },
+  attributes: { 'data-slot': 'chat-composer-input', 'data-test-id': 'chat-input' },
   completions,
   onSubmit: submit,
   onCancel: () => {
@@ -104,17 +104,20 @@ defineExpose({ restoreDraft, insert: editor.insert, focus: editor.focus })
         >
           <template v-if="$slots.attachment" #attachment><slot name="attachment" /></template>
 
-          <div
-            ref="host"
-            class="min-w-0"
-            :class="
-              compact
-                ? 'font-normal [--chat-editor-font-size:13px] [--chat-editor-min-height:42px] [--chat-editor-padding:10px_6px]'
-                : 'group-data-[docked=true]/agent:min-h-[72px]'
-            "
-            @copy.stop
-            @cut.stop
-          />
+          <div :class="compact && $slots.context && 'flex min-w-0 items-center gap-1'">
+            <slot name="context" />
+            <div
+              ref="host"
+              class="min-w-0 flex-1"
+              :class="
+                compact
+                  ? 'font-normal [--chat-editor-font-size:13px] [--chat-editor-min-height:42px] [--chat-editor-padding:10px_6px]'
+                  : 'group-data-[docked=true]/agent:min-h-[72px]'
+              "
+              @copy.stop
+              @cut.stop
+            />
+          </div>
 
           <template #leading><slot name="leading" /></template>
 

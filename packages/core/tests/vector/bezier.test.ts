@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import type { VectorNetwork, VectorSegment } from '@open-pencil/scene-graph'
 
-import { deleteVectorParts } from '#core/vector/bezier'
+import { breakAtVertex, deleteVectorParts } from '#core/vector/bezier'
 
 const zero = { x: 0, y: 0 }
 
@@ -87,5 +87,36 @@ describe('deleting segments and points', () => {
     const result = deleteVectorParts(network, [0], [])
     expect(result.vertices).toEqual(SQUARE.vertices)
     expect(result.regions).toEqual(SQUARE.regions)
+  })
+})
+
+describe('breaking a path at a vertex', () => {
+  test('splits the shared vertex and preserves the control points on both sides', () => {
+    const intoVertex = { ...line(0, 1), tangentEnd: { x: -25, y: 10 } }
+    const outOfVertex = { ...line(1, 2), tangentStart: { x: 25, y: -10 } }
+    const network: VectorNetwork = { ...OPEN, segments: [intoVertex, outOfVertex, line(2, 3)] }
+
+    const result = breakAtVertex(network, 1)
+
+    expect(result.vertices).toEqual([...OPEN.vertices, OPEN.vertices[1]])
+    expect(result.segments).toEqual([intoVertex, { ...outOfVertex, start: 4 }, line(2, 3)])
+    expect(ends(network)).toEqual([
+      [0, 1],
+      [1, 2],
+      [2, 3]
+    ])
+  })
+
+  test('opens a closed curved loop without modifying its segments', () => {
+    const curve = { ...line(1, 2), tangentStart: { x: 12, y: 22 } }
+    const network: VectorNetwork = {
+      ...SQUARE,
+      segments: [line(0, 1), curve, line(2, 3), line(3, 0)]
+    }
+
+    const result = breakAtVertex(network, 1)
+
+    expect(result.segments).toEqual([line(0, 1), { ...curve, start: 4 }, line(2, 3), line(3, 0)])
+    expect(result.regions).toEqual([])
   })
 })

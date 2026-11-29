@@ -196,7 +196,7 @@ export async function closeTab(tabId: string, unsaved?: 'save' | 'discard'): Pro
     await store.persistRecoveryNow()
     if (store.hasUnsavedChanges()) return
   }
-  if (!tabsRef.value.includes(closingTab)) return
+  if (!tabsRef.value.includes(closingTab) || store.getPendingSave()) return
   removeTab(closingTab)
 }
 

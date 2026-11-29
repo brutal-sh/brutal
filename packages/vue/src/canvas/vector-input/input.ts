@@ -8,7 +8,7 @@ import {
   resolveBendTargetHandle,
   type CanvasNodeEditMethods
 } from '#vue/canvas/vector-input/bend'
-import type { DragState } from '#vue/shared/input/types'
+import type { DragEditNode, DragState } from '#vue/shared/input/types'
 import {
   finishNodeEditMarquee,
   getNodeEditState,
@@ -21,7 +21,7 @@ import {
 
 export function updateNodeEditHover(editor: Editor, cx: number, cy: number): boolean {
   const state = getCanvasNodeEditState(editor)
-  if (!state) return false
+  if (!state || editor.state.nodeEditCutMode) return false
   const hit = hitTestEditHandle(editor, cx, cy)
   const previous = state.hoveredHandleInfo
   if (hit) {
@@ -49,6 +49,26 @@ export function updateNodeEditHover(editor: Editor, cx: number, cy: number): boo
 
 export { handleBendHandleMove, resolveBendTargetHandle }
 
+function weldDraggedEndpoint(editor: Editor & CanvasNodeEditMethods, drag: DragEditNode) {
+  const state = getCanvasNodeEditState(editor)
+  if (!state || drag.origPositions.size !== 1) return
+
+  const [[draggedIndex, original]] = drag.origPositions
+  const vertex = state.vertices[draggedIndex]
+  if (vertex.x === original.x && vertex.y === original.y) return
+  if (!isEndpoint(draggedIndex, state.segments)) return
+
+  const threshold = NODE_HIT_THRESHOLD / editor.state.zoom
+  for (let index = 0; index < state.vertices.length; index++) {
+    if (index === draggedIndex || !isEndpoint(index, state.segments)) continue
+    const target = state.vertices[index]
+    if (Math.hypot(vertex.x - target.x, vertex.y - target.y) < threshold) {
+      editor.nodeEditConnectEndpoints?.(draggedIndex, index)
+      return
+    }
+  }
+}
+
 export function handleNodeEditPointerUp(drag: Ref<DragState | null>, editor: Editor): boolean {
   const methods = editor as Editor & CanvasNodeEditMethods
   const current = drag.value
@@ -63,22 +83,7 @@ export function handleNodeEditPointerUp(drag: Ref<DragState | null>, editor: Edi
   if (current.type === 'edit-node') {
     editor.setSnapGuides([])
     finishPartClick(current, editor)
-    const state = getCanvasNodeEditState(editor)
-    if (state && current.origPositions.size === 1) {
-      const [draggedIndex] = current.origPositions.keys()
-      if (isEndpoint(draggedIndex, state.segments)) {
-        const vertex = state.vertices[draggedIndex]
-        const threshold = NODE_HIT_THRESHOLD / editor.state.zoom
-        for (let index = 0; index < state.vertices.length; index++) {
-          if (index === draggedIndex || !isEndpoint(index, state.segments)) continue
-          const target = state.vertices[index]
-          if (Math.hypot(vertex.x - target.x, vertex.y - target.y) < threshold) {
-            methods.nodeEditConnectEndpoints?.(draggedIndex, index)
-            break
-          }
-        }
-      }
-    }
+    weldDraggedEndpoint(methods, current)
     methods.commitNodeEditChanges?.()
     drag.value = null
     return true
