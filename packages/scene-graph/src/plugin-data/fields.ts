@@ -186,6 +186,7 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
     'content',
     v.pipe(v.number(), v.safeInteger(), v.minValue(0))
   ),
+  slideOrderBasis: textPluginDataField('brutal:slide-order-basis', 'format', ['document']),
   script: jsonPluginDataField('script', 'content', scriptDefinitionSchema),
   note: jsonPluginDataField('note', 'content', noteDefinitionSchema),
   shaderSlots: jsonPluginDataField(

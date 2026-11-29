@@ -15,14 +15,16 @@ export interface PresentationSlide {
 
 const MAX_SLIDE_EDGE = 1920
 
-const { slideOrder } = OPEN_PENCIL_PLUGIN_DATA
+const { slideOrder, slideOrderBasis } = OPEN_PENCIL_PLUGIN_DATA
 
-/** Frames with no explicit order follow the Layers order after the authored slides. */
+/** Apply authored order first, using the document's default order for the remaining frames. */
 function orderedFrames(graph: SceneGraph, pageId: string) {
-  return graph
+  const frames = graph
     .getChildren(pageId)
-    .toReversed()
     .filter((node) => node.type === 'FRAME' && !node.internalOnly)
+  if (readPluginData(graph.getNode(graph.rootId)?.pluginData, slideOrderBasis) !== 'document')
+    frames.reverse()
+  return frames
     .map((node) => ({ node, order: readPluginData(node.pluginData, slideOrder) }))
     .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER))
 }

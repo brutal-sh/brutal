@@ -10,6 +10,7 @@ import {
   type PenOverride
 } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 import { MAX_FRAGMENT_SOURCE_LENGTH } from '@open-pencil/scene-graph/shaders'
 
 import { withTextShaper } from '#core/canvas/text/shape'
@@ -157,6 +158,15 @@ export const penFormat: IOFormatAdapter<'pen'> = {
   async readDocument(input, context) {
     const doc = parsePenDocument(new TextDecoder().decode(input.data))
     const graph = await readPenDocumentGraph(doc, input, context)
+    // Retain Pen's slide order when this deck is saved as a native document.
+    const root = graph.getNode(graph.rootId)
+    graph.updateNode(graph.rootId, {
+      pluginData: withPluginData(
+        root?.pluginData ?? [],
+        OPEN_PENCIL_PLUGIN_DATA.slideOrderBasis,
+        'document'
+      )
+    })
     return { graph, sourceFormat: 'pen' }
   }
 }
