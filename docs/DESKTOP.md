@@ -108,6 +108,20 @@ bun tools/release/release-packages/src/rooms/prepare-policy.ts \
 The command updates the generated boot script hash and issuer origin in the Rooms header.
 Review the staged configuration and test the credential request before deploying it.
 
+After enabling issuance, check the public relay before running the signed desktop-to-browser
+room test. Use a new disposable room URL and the same endpoint configured in both builds.
+
+```sh
+room_id="$(openssl rand -hex 16)"
+VITE_BRUTAL_TURN_CREDENTIALS_URL=https://rooms-turn.brutal.sh/ice \
+  bun tools/release/release-packages/src/rooms/verify-relay.ts "https://brutal.sh/rooms/$room_id/"
+```
+
+The check requires the deployed policy to allow the issuer and requests temporary credentials for
+both supported origins. It reports server counts and leaves all credential values out of its output.
+A passing check qualifies the HTTP setup. The separate-network room test verifies document delivery,
+two-way edits and reconnect.
+
 At room entry, the client sends a GET without cookies. The endpoint returns an
 `iceServers` array of TURN entries with `urls`, `username` and `credential` values. Allow the
 deployed Rooms origin and the desktop webview origin in the endpoint's CORS policy, give issued

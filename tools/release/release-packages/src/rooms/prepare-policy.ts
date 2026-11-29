@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto'
 
 import * as v from 'valibot'
 
+import { roomsIssuerURL } from './issuer-url'
+
 const ROOMS_ROUTE = '/rooms/(.*)'
 const CSP_HEADER = 'content-security-policy'
 
@@ -17,19 +19,6 @@ const siteConfigurationSchema = v.pipe(
     )
   })
 )
-
-function issuerOrigin(endpoint: string): string {
-  const url = new URL(endpoint)
-  if (
-    url.protocol !== 'https:' ||
-    url.username ||
-    url.password ||
-    !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(url.hostname)
-  ) {
-    throw new Error('The Rooms credential endpoint must use HTTPS on a named host.')
-  }
-  return url.origin
-}
 
 /** The generated Rooms index has one plain script from Vite's boot splash plugin. */
 function bootScriptHash(html: string): string {
@@ -88,7 +77,7 @@ export function prepareRoomsPolicy(
     bootScriptHash(newRoomsIndex),
     bootScriptHash(oldRoomsIndex)
   )
-  header.value = updateSourceList(scriptPolicy, 'connect-src', issuerOrigin(endpoint))
+  header.value = updateSourceList(scriptPolicy, 'connect-src', roomsIssuerURL(endpoint).origin)
   return JSON.stringify(config, null, 2) + '\n'
 }
 
