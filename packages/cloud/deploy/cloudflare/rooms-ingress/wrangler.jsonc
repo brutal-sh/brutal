@@ -1,0 +1,6 @@
+{
+  "name": "brutal-rooms-ingress",
+  "compatibility_date": "2026-10-01",
+  "pages_build_output_dir": "./static",
+  "services": [{ "binding": "TURN_ISSUER", "service": "brutal-rooms-turn" }]
+}
