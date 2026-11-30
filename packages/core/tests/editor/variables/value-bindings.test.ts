@@ -6,6 +6,8 @@ import { createEditor } from '@open-pencil/core'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides'
 
+import { withTextMeasurer } from '#core/layout/text-measurement'
+
 function boundText() {
   const graph = new SceneGraph()
   const copy = graph.createCollection('Copy')
@@ -30,6 +32,59 @@ test('text bound to a variable follows an edited value and its undo', () => {
 
   editor.undo.undo()
   expect(text.text).toBe('Save')
+})
+
+test('binding and undo keep rendered text and auto-width geometry together', () => {
+  const graph = new SceneGraph()
+  const page = graph.getPages()[0].id
+  const copy = graph.createCollection('Copy')
+  const label = graph.createVariable('Label', 'STRING', copy.id, 'Long label')
+  const text = graph.createNode('TEXT', page, {
+    text: 'Short',
+    width: 50,
+    height: 20,
+    textAutoResize: 'WIDTH_AND_HEIGHT'
+  })
+  const row = graph.createNode('FRAME', page, {
+    layoutMode: 'HORIZONTAL',
+    primaryAxisSizing: 'HUG'
+  })
+  const nested = graph.createNode('TEXT', row.id, {
+    text: 'Short',
+    width: 50,
+    height: 20,
+    textAutoResize: 'WIDTH_AND_HEIGHT',
+    boundVariables: { text: label.id }
+  })
+  const fixed = graph.createNode('TEXT', page, {
+    text: 'Short',
+    width: 60,
+    height: 25,
+    boundVariables: { text: label.id }
+  })
+  const editor = createEditor({ graph })
+
+  withTextMeasurer(
+    (node) => ({ width: node.text.length * 10, height: 20 }),
+    () => {
+      editor.bindVariable(text.id, 'text', label.id)
+      expect(text).toMatchObject({ text: 'Long label', width: 100 })
+      editor.undo.undo()
+      expect(text).toMatchObject({ text: 'Short', width: 50, boundVariables: {} })
+      expect(text.boundVariables.text).toBeUndefined()
+      editor.undo.redo()
+      expect(text).toMatchObject({ text: 'Long label', width: 100 })
+      expect(text.boundVariables.text).toBe(label.id)
+
+      editor.updateVariableValue(label.id, copy.defaultModeId, 'Updated label')
+      expect(text).toMatchObject({ text: 'Updated label', width: 130 })
+      expect(nested).toMatchObject({ text: 'Updated label', width: 130 })
+      expect(row.width).toBe(130)
+      expect(fixed).toMatchObject({ text: 'Updated label', width: 60, height: 25 })
+      editor.undo.undo()
+      expect(text).toMatchObject({ text: 'Long label', width: 100 })
+    }
+  )
 })
 
 test('bound text and visibility follow the mode the collection shows', () => {
