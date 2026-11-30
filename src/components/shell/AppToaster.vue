@@ -38,7 +38,7 @@ const { common, settings } = useI18n()
     </AppToast>
     <ToastViewport
       :label="`${settings.notifications} (F8)`"
-      class="fixed top-2 left-1/2 z-[9999] flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 flex-col items-center gap-1.5"
+      class="fixed top-[calc(var(--workspace-header-height,0px)+0.5rem)] left-1/2 z-[9999] flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 flex-col items-center gap-1.5"
     />
   </ToastProvider>
 </template>

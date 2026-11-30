@@ -325,7 +325,7 @@ onUnmounted(() => {
     >
       <div
         :data-floating="floatingHeader || undefined"
-        class="z-20 flex h-14 shrink-0 items-center px-2 data-[floating=true]:pointer-events-none data-[floating=true]:absolute data-[floating=true]:top-0 data-[floating=true]:left-0"
+        class="z-20 flex h-(--workspace-header-height) shrink-0 items-center px-2 data-[floating=true]:pointer-events-none data-[floating=true]:absolute data-[floating=true]:top-0 data-[floating=true]:left-0"
         :style="{ width: `${floatingHeader ? headerWidth : 100}%` }"
       >
         <TabBar class="pointer-events-auto max-w-[55%] shrink" />
@@ -335,7 +335,7 @@ onUnmounted(() => {
       <div
         data-workspace-notices
         class="shrink-0 empty:hidden"
-        :class="{ 'pt-14': floatingHeader }"
+        :class="{ 'pt-(--workspace-header-height)': floatingHeader }"
       >
         <FileApiBanner />
         <ColorSpaceBanner />
