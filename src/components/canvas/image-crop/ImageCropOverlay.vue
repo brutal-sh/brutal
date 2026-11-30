@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useEventListener } from '@vueuse/core'
-import { computed, onMounted, onUnmounted, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 
 import { createSceneGeometry, type ViewportTransform } from '@open-pencil/core/geometry'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
@@ -25,7 +25,6 @@ const crop = computed(() => {
   return store.imageCrop.getCrop()
 })
 const { url } = useImageFill(() => crop.value?.fill.imageHash)
-const maskId = useId()
 const projection = computed(() => {
   const active = crop.value
   return active && createSceneGeometry(store.graph).screenMatrix(active.node, viewport)
@@ -39,15 +38,36 @@ const corners = computed(() => {
       )
     : []
 })
-const outline = computed(() => corners.value.map(({ x, y }) => `${x},${y}`).join(' '))
+function cssMatrix([a, c, e, b, d, f]: Mat3) {
+  return `matrix(${a}, ${b}, ${c}, ${d}, ${e}, ${f})`
+}
+
+const outsideCrop = computed(() => {
+  const polygon = [...corners.value, corners.value[0]].map((point) =>
+    point ? `${point.x}px ${point.y}px` : '0 0'
+  )
+  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${polygon.join(', ')})`
+})
 const sourceTransform = computed(() => {
   const active = crop.value
   const screen = projection.value
   if (!active || !screen) return undefined
   const local = cropImageMatrix(active.transform, active.node)
   if (!local) return undefined
-  const [a, c, e, b, d, f] = Matrix.multiply(screen, local)
-  return `matrix(${a} ${b} ${c} ${d} ${e} ${f})`
+  return cssMatrix(
+    Matrix.multiply(screen, local, Matrix.scaled(1 / active.image.width, 1 / active.image.height))
+  )
+})
+const frameStyle = computed(() => {
+  const active = crop.value
+  const screen = projection.value
+  if (!active || !screen) return undefined
+  return {
+    width: `${active.node.width}px`,
+    height: `${active.node.height}px`,
+    borderWidth: `${2 / viewport.zoom}px`,
+    transform: cssMatrix(screen)
+  }
 })
 
 function close(apply: boolean, restoreFocus = true) {
@@ -93,6 +113,11 @@ function point(event: PointerEvent, transform: Mat3) {
     : null
 }
 
+function gestureFor(corner?: Vector): CropGesture {
+  if (corner) return { corner }
+  return moveImage.value ? 'image' : 'frame'
+}
+
 function startPointer(event: PointerEvent, corner?: Vector) {
   const active = crop.value
   const screen = projection.value
@@ -117,7 +142,7 @@ function startPointer(event: PointerEvent, corner?: Vector) {
     screenToLayer,
     origin,
     active: { ...active, node: { ...active.node } },
-    gesture: corner ? { corner } : moveImage.value ? 'image' : 'frame',
+    gesture: gestureFor(corner),
     changed: false
   }
 }
@@ -160,8 +185,7 @@ function onKeydown(event: KeyboardEvent, corner?: Vector) {
   event.preventDefault()
   event.stopPropagation()
   const step = event.shiftKey ? 10 : 1
-  const gesture = corner ? { corner } : moveImage.value ? 'image' : 'frame'
-  store.imageCrop.move(active, gesture, { x: delta.x * step, y: delta.y * step })
+  store.imageCrop.move(active, gestureFor(corner), { x: delta.x * step, y: delta.y * step })
 }
 </script>
 
@@ -182,31 +206,30 @@ function onKeydown(event: KeyboardEvent, corner?: Vector) {
     @pointercancel="endPointer($event, true)"
     @lostpointercapture="endPointer($event, true)"
   >
-    <svg v-if="crop" class="pointer-events-none absolute inset-0 size-full" aria-hidden="true">
-      <defs>
-        <mask :id="maskId" x="0" y="0" width="100%" height="100%" maskUnits="userSpaceOnUse">
-          <rect width="100%" height="100%" fill="white" />
-          <polygon :points="outline" fill="black" />
-        </mask>
-      </defs>
-      <g v-if="url && sourceTransform" :mask="`url(#${maskId})`">
-        <image
-          :href="url"
-          :transform="sourceTransform"
-          width="1"
-          height="1"
-          preserveAspectRatio="none"
-          opacity="0.35"
+    <template v-if="crop">
+      <div
+        v-if="url && sourceTransform"
+        class="pointer-events-none absolute inset-0"
+        :style="{ clipPath: outsideCrop }"
+        aria-hidden="true"
+      >
+        <img
+          :src="url"
+          alt=""
+          class="absolute top-0 left-0 origin-top-left max-w-none opacity-35"
+          :style="{
+            width: `${crop.image.width}px`,
+            height: `${crop.image.height}px`,
+            transform: sourceTransform
+          }"
         />
-      </g>
-      <polygon
-        :points="outline"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="2"
-        class="text-accent"
+      </div>
+      <div
+        class="pointer-events-none absolute top-0 left-0 origin-top-left border-solid border-accent"
+        :style="frameStyle"
+        aria-hidden="true"
       />
-    </svg>
+    </template>
     <template v-if="crop?.canReframe">
       <button
         v-for="(corner, index) in CROP_CORNERS"

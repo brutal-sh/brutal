@@ -19,7 +19,7 @@ test('apply a canvas crop, cancel a second edit and reopen the saved result', as
   const swatch = propertyItems(page, 'fills').first().getByTestId('fill-picker-swatch')
   await swatch.click()
   await page.getByTestId('fill-picker-tab-image').click()
-  const image = await page.evaluate(() => {
+  const image = await page.evaluate(async () => {
     const canvas = document.createElement('canvas')
     canvas.width = 240
     canvas.height = 120
@@ -29,7 +29,13 @@ test('apply a canvas crop, cancel a second edit and reopen the saved result', as
     context.fillRect(0, 0, 120, 120)
     context.fillStyle = '#21855e'
     context.fillRect(120, 0, 120, 120)
-    return canvas.toDataURL('image/png').split(',')[1]
+    const png = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob)
+        else reject(new Error('PNG encoding failed'))
+      }, 'image/png')
+    })
+    return [...new Uint8Array(await png.arrayBuffer())]
   })
   const choosing = page.waitForEvent('filechooser')
   await page.getByTestId('fill-picker-choose-image').click()
@@ -38,7 +44,7 @@ test('apply a canvas crop, cancel a second edit and reopen the saved result', as
   ).setFiles({
     name: 'crop-input.png',
     mimeType: 'image/png',
-    buffer: Buffer.from(image, 'base64')
+    buffer: Buffer.from(image)
   })
   await expect.poll(async () => (await getSelectedNode(page))?.fills[0]?.imageHash).toBeTruthy()
   const original = await getSelectedNode(page)
