@@ -248,7 +248,7 @@ function onKeydown(event: KeyboardEvent, corner?: Vector) {
     </template>
     <div
       :class="floatingSurface"
-      class="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-1 p-1"
+      class="absolute top-[calc(var(--workspace-header-inset,0px)+0.5rem)] left-12 flex max-w-[max(4rem,calc(100%-3.5rem-var(--workspace-inspector-width,0px)))] flex-wrap items-center gap-1 p-1"
       @pointerdown.stop
     >
       <AppButton

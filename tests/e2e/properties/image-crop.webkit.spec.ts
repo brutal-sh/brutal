@@ -71,7 +71,7 @@ test('apply a canvas crop, cancel a second edit and reopen the saved result', as
     body: await crop.screenshot({ animations: 'disabled' }),
     contentType: 'image/png'
   })
-  await page.keyboard.press('Enter')
+  await crop.getByRole('button', { name: 'Apply' }).click()
   await expect(crop).toHaveCount(0)
   await expect(swatch).toBeFocused()
   const applied = await getSelectedNode(page)

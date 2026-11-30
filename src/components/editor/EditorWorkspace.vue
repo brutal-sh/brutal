@@ -178,7 +178,9 @@ const autoShowInspector = computed(
     activeTab.value === 'code' ||
     activeTab.value === 'lint'
 )
-const inspectorVisible = computed(() => inspectorVisibilityOverride.value ?? autoShowInspector.value)
+const inspectorVisible = computed(
+  () => inspectorVisibilityOverride.value ?? autoShowInspector.value
+)
 function toggleInspector() {
   const visible = !inspectorVisible.value
   inspectorVisibilityOverride.value = visible === autoShowInspector.value ? undefined : visible
@@ -248,7 +250,11 @@ const { pending: roomPending } = useRoomActions()
       <div class="h-full w-2" />
     </SplitterResizeHandle>
     <SplitterPanel id="canvas" :style="{ flexGrow: layout[1] }" :min-size="30" class="isolate flex">
-      <div ref="canvasHost" class="relative flex min-w-0 flex-1">
+      <div
+        ref="canvasHost"
+        class="relative flex min-w-0 flex-1"
+        :style="{ '--workspace-inspector-width': inspectorVisible ? '221px' : '0px' }"
+      >
         <div
           data-test-id="editor-canvas-surface"
           :inert="expandedBrowser"
@@ -303,7 +309,7 @@ const { pending: roomPending } = useRoomActions()
             v-show="inspectorVisible"
             data-canvas-obstacle
             :class="compactInspectorCollapsed ? 'h-10' : 'bottom-0'"
-            class="absolute top-[calc(var(--workspace-header-inset)+2px)] right-0 z-10 flex w-[221px] flex-col overflow-hidden rounded-[14px] bg-panel shadow-lg after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-island-border after:ring-inset"
+            class="absolute top-[calc(var(--workspace-header-inset)+2px)] right-0 z-10 flex w-(--workspace-inspector-width) flex-col overflow-hidden rounded-[14px] bg-panel shadow-lg after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-island-border after:ring-inset"
           >
             <PropertiesPanel v-model:collapsed="inspectorCollapsed" :agent-on-left="true" />
           </div>
