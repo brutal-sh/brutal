@@ -102,6 +102,25 @@ describe('editor page backgrounds', () => {
       editor.dispose()
     }
   })
+
+  test('recovery writes keep authored colors and leave theme-dependent pages unset', async () => {
+    const graph = importedGraph()
+    graph.addPage('Theme-dependent')
+    const options = { preserveUnsetPageBackgrounds: true }
+    const reopened = await parseFigFile((await exportFigFile(graph, options)).slice().buffer)
+    const [customPage, themePage] = reopened.getPages()
+    expect(customPage.source.fig.rawNodeFields.backgroundColor).toEqual(navy)
+    expect(themePage.source.fig.rawNodeFields.backgroundColor).toBeUndefined()
+    expect(themePage.source.fig.rawNodeFields.backgroundPaints).toBeUndefined()
+
+    reopened.updateNode(themePage.id, { name: 'Renamed during recovery' })
+    const patched = await parseFigFile((await exportFigFile(reopened, options)).slice().buffer)
+    const [patchedCustomPage, patchedThemePage] = patched.getPages()
+    expect(patchedCustomPage.source.fig.rawNodeFields.backgroundColor).toEqual(navy)
+    expect(patchedThemePage.name).toBe('Renamed during recovery')
+    expect(patchedThemePage.source.fig.rawNodeFields.backgroundColor).toBeUndefined()
+    expect(patchedThemePage.source.fig.rawNodeFields.backgroundPaints).toBeUndefined()
+  })
 })
 
 // Recorded in Figma desktop 126: a page made in the dark theme is #1E1E1E, in the light one #F5F5F5.

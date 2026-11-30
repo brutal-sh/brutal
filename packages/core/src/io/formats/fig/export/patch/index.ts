@@ -333,7 +333,8 @@ async function buildPatch(
   runtime: FigNodeChangeExportRuntime,
   info: FigArchiveRecordInfo,
   changes: ArchiveChangeSummary,
-  archived: ArchiveRecords
+  archived: ArchiveRecords,
+  preserveUnsetPageBackgrounds: boolean | undefined
 ): Promise<{ patch: FigRecordPatch; setup: FigExportSetup } | null> {
   // Serializing reads the document and writes nothing to it, so the records come from it directly.
   const graph = source
@@ -343,7 +344,8 @@ async function buildPatch(
     blobs: Array.from({ length: info.blobCount }, () => new Uint8Array(0)),
     recordOwners: archived.byGuid,
     archiveRecordIds: info.recordIds,
-    archiveResourceIds: changes.resourceIds
+    archiveResourceIds: changes.resourceIds,
+    preserveUnsetPageBackgrounds
   })
   const records = writeRecords(setup, plan)
   if (!records) return null
@@ -420,7 +422,14 @@ export async function writePatchedFigFile(
   const info = await archive.info()
   let built: Awaited<ReturnType<typeof buildPatch>>
   try {
-    built = await buildPatch(source, runtime, info, changes, archived)
+    built = await buildPatch(
+      source,
+      runtime,
+      info,
+      changes,
+      archived,
+      options.preserveUnsetPageBackgrounds
+    )
   } catch (error) {
     if (error instanceof UnpatchableChangeError) return null
     throw error

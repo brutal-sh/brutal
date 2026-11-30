@@ -147,7 +147,9 @@ async function writeFigFile(
     graph = cloneSceneGraphForFigExport(sourceGraph)
     populateReaderExport(sourceGraph, graph)
   }
-  const setup = await prepareFigExport(graph, runtime)
+  const setup = await prepareFigExport(graph, runtime, {
+    preserveUnsetPageBackgrounds: options.preserveUnsetPageBackgrounds
+  })
   const { compiled, schemaDeflated } = exportSchema(graph)
   const { canvasEntries, internalCanvasGuid, localIdCounter, blobs } = setup
   const nodeChanges: KiwiNodeChange[] = [setup.documentNc]

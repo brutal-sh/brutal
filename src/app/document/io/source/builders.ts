@@ -21,6 +21,7 @@ export function createSourceBuilders({ io, editor, state, getRenderer }: Documen
     const figBytes = await exportFigFile(editor.graph, {
       pageId: state.currentPageId,
       documentName: state.documentName,
+      preserveUnsetPageBackgrounds: true,
       onRecoveryLayerIds(ids) {
         layerIds = ids
       }

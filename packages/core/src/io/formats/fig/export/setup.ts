@@ -28,7 +28,7 @@ import { ownsSlotContent } from '@open-pencil/scene-graph/slots'
 
 import type { SkiaRenderer } from '#core/canvas'
 import { CANVAS_BG_COLOR, IS_BROWSER, IS_TAURI } from '#core/constants'
-import { getPageColor } from '#core/figma-api/page-backgrounds'
+import { getPageColor, hasStoredBackground } from '#core/figma-api/page-backgrounds'
 import { applyDocumentPluginData } from '#core/io/formats/fig/document-metadata'
 import { figThumbnailPageId } from '#core/io/formats/fig/thumbnail-page'
 import { renderThumbnail, thumbnailFrame } from '#core/io/formats/raster'
@@ -266,7 +266,7 @@ function buildCanvasEntries(
   nodeIdToGuid: Map<string, GUID>,
   assignedGuidValues: Set<string>,
   sourceOwners: ReadonlyMap<string, string>,
-  ownGuids = true
+  preserveUnsetPageBackgrounds: boolean
 ): { canvasEntries: CanvasExportEntry[]; internalCanvasGuid: GUID | null } {
   const canvasEntries: CanvasExportEntry[] = []
   let internalCanvasGuid: GUID | null = null
@@ -275,7 +275,7 @@ function buildCanvasEntries(
     const canvasGuid = (() => {
       if (!page.source.id) {
         return (
-          (ownGuids ? ownGuid(page.id, sourceOwners, assignedGuidValues) : null) ?? {
+          ownGuid(page.id, sourceOwners, assignedGuidValues) ?? {
             sessionID: 0,
             localID: localIdCounter.value++
           }
@@ -303,11 +303,13 @@ function buildCanvasEntries(
       docGuid,
       page.source.orderKey ?? fractionalPosition(p),
       page.name,
-      {
-        backgroundOpacity: 1,
-        backgroundColor: { ...CANVAS_BG_COLOR },
-        backgroundEnabled: true
-      }
+      preserveUnsetPageBackgrounds && !hasStoredBackground(page)
+        ? undefined
+        : {
+            backgroundOpacity: 1,
+            backgroundColor: { ...CANVAS_BG_COLOR },
+            backgroundEnabled: true
+          }
     )
     applyImportedCanvasFields(page, canvasNc)
     if (page.internalOnly) canvasNc.internalOnly = true
@@ -383,6 +385,7 @@ export interface FigExportSetup {
 }
 
 export interface FigExportSetupOptions {
+  preserveUnsetPageBackgrounds?: boolean
   /** Saved identities on pages that may not be loaded; new variable IDs must not claim them. */
   archiveRecordIds?: readonly string[]
   /** The first local ID a new GUID may take, above every GUID the target archive holds. */
@@ -446,7 +449,7 @@ export async function prepareFigExport(
     nodeIdToGuid,
     assignedGuidValues,
     sourceOwners,
-    true
+    options.preserveUnsetPageBackgrounds ?? false
   )
   // Archive records keep their GUIDs: claim them before any copy that kept one can.
   for (const [guid, nodeId] of options.recordOwners ?? []) {
@@ -538,6 +541,8 @@ export interface FigFileExtrasOptions {
   renderHeadlessThumbnail?: boolean
   /** The name `meta.json` records for the file. */
   documentName?: string
+  /** Backups keep theme-dependent pages without a stored background paint. */
+  preserveUnsetPageBackgrounds?: boolean
   /** Records whose on-disk GUID differs from the editor layer ID, for local recovery only. */
   onRecoveryLayerIds?: (ids: Array<[string, string]>) => void
 }

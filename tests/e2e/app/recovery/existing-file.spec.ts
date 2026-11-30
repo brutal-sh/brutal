@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 
+import { readScenePixels } from '#tests/helpers/canvas/pixels'
 import {
   expectRectangles,
+  openOwnedFile,
   pickOwnedFile,
   prepareExistingFileRecovery,
   readOwnedFile,
@@ -13,6 +15,25 @@ import {
 import { recoveryBytes } from '#tests/helpers/document/recovery'
 import { useRecoverySetup } from '#tests/helpers/document/recovery/setup'
 import { openAppMenu } from '#tests/helpers/menu'
+
+test('restoring a Pen backup keeps the dark canvas background and the edit', async ({ page }) => {
+  const canvas = await openOwnedFile(page)
+  const original = await readOwnedFile(page)
+  const corner = [{ x: 24, y: 24 }]
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const background = await readScenePixels(page, corner)
+  expect(background).toEqual([[24, 24, 27, 255]])
+
+  await page.getByTestId('layers-item').first().click()
+  await canvas.duplicate()
+  await expect.poll(async () => (await recoveryBytes(page)).length).toBe(1)
+  await reloadAndRestore(page)
+  await expect(page.getByTestId('layers-item')).toHaveCount(2)
+  expect(await readScenePixels(page, corner)).toEqual(background)
+  expect(await readOwnedFile(page)).toEqual(original)
+  await saveOriginal(page)
+  await expectRectangles(await readOwnedFile(page), 2)
+})
 
 test('a backup written without layer identity metadata still restores', async ({ page }) => {
   const { original } = await prepareExistingFileRecovery(page)
