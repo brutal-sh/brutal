@@ -1,8 +1,11 @@
 //! Replace macOS documents after the new bytes and metadata have been prepared.
 use std::{
     fs::{self, File, OpenOptions, Permissions},
-    io::{self, Write},
-    os::{fd::AsRawFd, unix::fs::PermissionsExt},
+    io::{self, Read, Write},
+    os::{
+        fd::AsRawFd,
+        unix::fs::{OpenOptionsExt, PermissionsExt},
+    },
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -55,7 +58,11 @@ fn document_destination(path: &Path) -> io::Result<PathBuf> {
     ))
 }
 
-fn permitted_destination(webview: &Webview, requested: &Path) -> Result<PathBuf, String> {
+fn permitted_destination(
+    webview: &Webview,
+    requested: &Path,
+    authorized_companion: bool,
+) -> Result<PathBuf, String> {
     let forbidden = || format!("forbidden path: {}", requested.display());
     if webview.label() != "main" {
         return Err(forbidden());
@@ -91,7 +98,9 @@ fn permitted_destination(webview: &Webview, requested: &Path) -> Result<PathBuf,
     for path in [requested, destination.as_path()] {
         if static_scope.is_forbidden(path)
             || picker_scope.is_forbidden(path)
-            || (!static_scope.is_allowed(path) && !picker_scope.is_allowed(path))
+            || (!authorized_companion
+                && !static_scope.is_allowed(path)
+                && !picker_scope.is_allowed(path))
         {
             return Err(forbidden());
         }
@@ -145,6 +154,16 @@ fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) ->
 
 #[tauri::command]
 pub async fn replace_document_file(webview: Webview, request: Request<'_>) -> Result<(), String> {
+    let path = requested_document(&request)?;
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected document bytes".into());
+    };
+    let destination = permitted_destination(&webview, path.as_ref(), false)?;
+    // The request owns the bytes, so no serialized copy needs to cross a second task boundary.
+    replace_file(&destination, |file| file.write_all(bytes)).map_err(|error| error.to_string())
+}
+
+fn requested_document(request: &Request<'_>) -> Result<SafePathBuf, String> {
     let path = request
         .headers()
         .get("path")
@@ -152,13 +171,92 @@ pub async fn replace_document_file(webview: Webview, request: Request<'_>) -> Re
     let path = percent_encoding::percent_decode(path.as_bytes())
         .decode_utf8()
         .map_err(|error| error.to_string())?;
-    let path = SafePathBuf::new(PathBuf::from(path.as_ref())).map_err(|error| error.to_string())?;
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Expected document bytes".into());
+    SafePathBuf::new(PathBuf::from(path.as_ref())).map_err(|error| error.to_string())
+}
+
+fn pen_image_name(name: &str) -> bool {
+    let Some((hash, extension)) = name
+        .strip_prefix("brutal-image-")
+        .and_then(|suffix| suffix.split_once('.'))
+    else {
+        return false;
     };
-    let destination = permitted_destination(&webview, path.as_ref())?;
-    // The request owns the bytes, so no serialized copy needs to cross a second task boundary.
-    replace_file(&destination, |file| file.write_all(bytes)).map_err(|error| error.to_string())
+    hash.len() == 40
+        && hash
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        && matches!(extension, "png" | "jpeg" | "gif" | "webp")
+}
+
+fn match_existing_image(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if metadata.is_file() && metadata.len() == bytes.len() as u64 {
+        let mut existing = Vec::new();
+        file.take(bytes.len() as u64 + 1)
+            .read_to_end(&mut existing)?;
+        if existing == bytes {
+            return Ok(());
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "A different file occupies a Pen image path.",
+    ))
+}
+
+fn write_image_asset(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    match match_existing_image(path, bytes) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        result => return result,
+    }
+    let parent = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing document folder"))?;
+    let mut staged = tempfile::Builder::new()
+        .prefix(".brutal-image-")
+        .permissions(Permissions::from_mode(0o666))
+        .tempfile_in(parent)?;
+    staged.write_all(bytes)?;
+    staged.as_file().sync_all()?;
+    match staged.persist_noclobber(path) {
+        Ok(_) => Ok(()),
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
+            match_existing_image(path, bytes)
+        }
+        Err(error) => Err(error.error),
+    }
+}
+
+#[tauri::command]
+pub async fn write_pen_image(webview: Webview, request: Request<'_>) -> Result<(), String> {
+    let path = requested_document(&request)?;
+    let name = request
+        .headers()
+        .get("asset")
+        .and_then(|header| header.to_str().ok())
+        .filter(|name| pen_image_name(name))
+        .ok_or("Invalid Pen image name")?;
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected image bytes".into());
+    };
+    let document = permitted_destination(&webview, path.as_ref(), false)?;
+    if !document
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pen"))
+    {
+        return Err("Pen images require a .pen document".into());
+    }
+    let asset = document.with_file_name(name);
+    // The verified .pen grants only this generated sibling, including within a Pen-managed folder.
+    // Explicit deny rules still apply. Existing links and unrelated files may not be replaced.
+    if permitted_destination(&webview, &asset, true)? != asset {
+        return Err("A link occupies a Pen image path".into());
+    }
+    write_image_asset(&asset, bytes).map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -192,5 +290,30 @@ mod tests {
             document.metadata().unwrap().permissions().mode() & 0o777,
             0o640
         );
+    }
+
+    #[test]
+    fn image_asset_writes_reuse_identical_bytes_and_leave_conflicts_alone() {
+        let directory = tempfile::tempdir().unwrap();
+        let name = "brutal-image-0123456789012345678901234567890123456789.png";
+        assert!(pen_image_name(name));
+        assert!(!pen_image_name(&format!("../{name}")));
+        let asset = directory.path().join(name);
+        write_image_asset(&asset, b"image bytes").unwrap();
+        write_image_asset(&asset, b"image bytes").unwrap();
+        assert!(write_image_asset(&asset, b"other bytes").is_err());
+        assert_eq!(fs::read(asset).unwrap(), b"image bytes");
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn image_asset_writer_refuses_a_symbolic_link() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("unrelated");
+        let asset = directory.path().join("asset.png");
+        fs::write(&target, b"image bytes").unwrap();
+        std::os::unix::fs::symlink(&target, &asset).unwrap();
+        assert!(write_image_asset(&asset, b"image bytes").is_err());
+        assert!(asset.symlink_metadata().unwrap().is_symlink());
     }
 }

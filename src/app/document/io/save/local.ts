@@ -1,6 +1,8 @@
 import { platform } from '@tauri-apps/plugin-os'
 import { basename } from 'pathe'
 
+import type { ExportAsset } from '@open-pencil/core/io'
+
 import { isTauri } from '@/app/tauri/env'
 
 import { documentSaveFormat, type DocumentSaveFormat } from './format'
@@ -15,11 +17,18 @@ export class NativeSavePermissionError extends Error {
   }
 }
 
-async function writeNativeDocument(path: string, data: Uint8Array) {
+async function writeNativeDocument(path: string, data: Uint8Array, assets: readonly ExportAsset[]) {
   try {
     if (platform() === 'macos') {
       const { invoke } = await import('@tauri-apps/api/core')
-      await invoke('replace_document_file', data, { headers: { path: encodeURIComponent(path) } })
+      const headers = { path: encodeURIComponent(path) }
+      for (const asset of assets) {
+        if (typeof asset.content === 'string') throw new Error('Expected encoded Pen image bytes.')
+        await invoke('write_pen_image', asset.content, {
+          headers: { ...headers, asset: asset.path }
+        })
+      }
+      await invoke('replace_document_file', data, { headers })
     } else {
       const { writeFile } = await import('@tauri-apps/plugin-fs')
       await writeFile(path, data)
@@ -42,14 +51,15 @@ export async function writeLocalDocument(
   path: string | null,
   handle: FileSystemFileHandle | null,
   data: Uint8Array,
-  format: DocumentSaveFormat
+  format: DocumentSaveFormat,
+  assets: readonly ExportAsset[] = []
 ): Promise<boolean> {
   const destinationName = handle?.name ?? path
   if (destinationName && documentSaveFormat(destinationName) !== format) {
     throw new Error('The save destination changed format. Save again to use the new destination.')
   }
   if (path && isTauri()) {
-    await writeNativeDocument(path, data)
+    await writeNativeDocument(path, data, assets)
     return true
   }
   if (!handle) return false

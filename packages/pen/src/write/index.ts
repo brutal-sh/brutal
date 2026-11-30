@@ -34,7 +34,7 @@ import { writeEffects } from './effects'
 import { iconForExport } from './icons'
 import { writeInstance } from './instances'
 import { finishNote } from './notes'
-import { writePaints } from './paints'
+import { writePaints, type ImageURL } from './paints'
 import { createSlotWriter } from './slots'
 import { writeText } from './text'
 import { writeVariables } from './variables'
@@ -95,7 +95,7 @@ function canWriteHeldConditions(
  * A bounded editable .pen interchange document, not a native save replacement.
  * Throws structured diagnostics before returning any output if content is unsupported.
  */
-export function writePenDocument(graph: SceneGraph): PenDocument {
+export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDocument {
   const diagnostics = documentDiagnostics(graph)
   const rootData = graph.getNode(graph.rootId)?.pluginData
   const imports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports)
@@ -106,7 +106,7 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
     diagnostics.push({ nodeId: node.id, path, message })
 
   const paints = (node: SceneNode, fills: SceneNode['fills'], path: string) =>
-    writePaints(graph, fills, path, (at, message) => add(node, at, message), node)
+    writePaints(graph, fills, path, (at, message) => add(node, at, message), node, imageURL)
 
   function size(node: SceneNode, axis: 'HORIZONTAL' | 'VERTICAL'): number | string {
     const value = axis === 'HORIZONTAL' ? node.width : node.height

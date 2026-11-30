@@ -8,7 +8,7 @@ import {
   hasUnskewedGradientAxes,
   invertGradientTransform
 } from '@open-pencil/scene-graph/gradient'
-import { imageHeader } from '@open-pencil/scene-graph/images'
+import { imageHeader, type ImageMimeType } from '@open-pencil/scene-graph/images'
 import { meshGradientSchema } from '@open-pencil/scene-graph/paints'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { fragmentShaderOf, shaderOfPaint } from '@open-pencil/scene-graph/shaders'
@@ -18,6 +18,9 @@ import { projectMeshPoint } from '../paints/mesh-point'
 import type { PenGradientPaint, PenImagePaint, PenMeshPaint, PenPaint } from '../schema'
 
 export type PaintProblem = (path: string, message: string) => void
+export type ImageURL = (bytes: Uint8Array, mime: ImageMimeType) => string
+
+const inlineImageURL: ImageURL = (bytes, mime) => `data:${mime};base64,${fromUint8Array(bytes)}`
 
 function gradient(fill: Fill, path: string, problem: PaintProblem): PenGradientPaint | null {
   const transform = fill.gradientTransform ?? IDENTITY_GRADIENT_TRANSFORM
@@ -91,13 +94,13 @@ function image(
   graph: SceneGraph,
   fill: Fill,
   path: string,
-  problem: PaintProblem
+  problem: PaintProblem,
+  imageURL: ImageURL
 ): PenImagePaint | null {
   const bytes = fill.imageHash ? graph.images.get(fill.imageHash) : undefined
   const header = bytes ? imageHeader(bytes) : null
   const unresolved = !fill.imageHash && fill.imageSource?.hash === '' ? fill.imageSource : null
-  const url =
-    bytes && header ? `data:${header.type};base64,${fromUint8Array(bytes)}` : unresolved?.url
+  const url = bytes && header ? imageURL(bytes, header.type) : unresolved?.url
   if (!url) {
     problem(
       `${path}/imageHash`,
@@ -138,7 +141,8 @@ export function writePaints(
   fills: readonly Fill[],
   path: string,
   problem: PaintProblem,
-  node?: Pick<SceneNode, 'pluginData'>
+  node?: Pick<SceneNode, 'pluginData'>,
+  imageURL = inlineImageURL
 ): PenPaint[] {
   return fills.flatMap<PenPaint>((fill, index) => {
     const at = `${path}/${index}`
@@ -171,7 +175,7 @@ export function writePaints(
       return paint ? [{ ...paint, ...common }] : []
     }
     if (fill.type === 'IMAGE') {
-      const paint = image(graph, fill, at, problem)
+      const paint = image(graph, fill, at, problem, imageURL)
       return paint ? [{ ...paint, ...common }] : []
     }
     problem(at, `${fill.type} paints are not supported by this writer.`)

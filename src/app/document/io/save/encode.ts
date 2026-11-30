@@ -3,8 +3,9 @@ import type { SaveContext, VersionedFile } from './types'
 
 export async function buildVersionedFile(
   context: SaveContext,
-  format: DocumentSaveFormat
+  format: DocumentSaveFormat,
+  path?: string
 ): Promise<VersionedFile> {
   const version = context.version()
-  return { data: await context.buildDocument(format), version, format }
+  return { ...(await context.buildDocument(format, path)), version, format }
 }

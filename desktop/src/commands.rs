@@ -29,6 +29,8 @@ macro_rules! app_commands {
             #[cfg(target_os = "macos")]
             crate::files::save::replace_document_file,
             #[cfg(target_os = "macos")]
+            crate::files::save::write_pen_image,
+            #[cfg(target_os = "macos")]
             crate::files::pen_assets::read_managed_pen_asset,
             #[cfg(target_os = "macos")]
             crate::files::pdf::render_pdf_pages,

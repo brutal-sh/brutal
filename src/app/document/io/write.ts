@@ -1,3 +1,5 @@
+import type { ExportAsset } from '@open-pencil/core/io'
+
 import { describeDiagnosticError, recordDocumentFailure } from '@/app/diagnostics'
 import type { DocumentSaveFormat } from '@/app/document/io/save/format'
 import { NativeSavePermissionError, writeLocalDocument } from '@/app/document/io/save/local'
@@ -43,7 +45,8 @@ export function createDocumentWriter({
   return async function writeFile(
     data: Uint8Array,
     version: number,
-    format: DocumentSaveFormat = 'fig'
+    format: DocumentSaveFormat = 'fig',
+    assets?: ExportAsset[]
   ): Promise<boolean> {
     try {
       const storage = getStorageBinding()
@@ -66,7 +69,7 @@ export function createDocumentWriter({
       if (path !== getFilePath() || handle !== getFileHandle() || storage !== getStorageBinding())
         throw new Error('The save destination changed. Save again to use the new destination.')
       setLastWriteTime(Date.now())
-      const wrote = await writeLocalDocument(path, handle, data, format)
+      const wrote = await writeLocalDocument(path, handle, data, format, assets)
       if (wrote && path && hash && path === getFilePath()) nativeSource?.associate(path, hash)
       return wrote ? await finishWrite(version) : false
     } catch (error) {

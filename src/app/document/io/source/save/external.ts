@@ -60,7 +60,8 @@ async function saveFigFileCopy(
   fileName = 'Untitled.fig'
 ): Promise<boolean> {
   const version = context.changes.capture()
-  await write(await context.builders.buildDocument(documentSaveFormat(fileName)))
+  const { data } = await context.builders.buildDocument(documentSaveFormat(fileName))
+  await write(data)
   await context.recovery.markProtectedVersion(version)
   return true
 }

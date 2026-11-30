@@ -1,19 +1,30 @@
+import { platform } from '@tauri-apps/plugin-os'
+
 import { exportFigFile } from '@open-pencil/core/io/formats/fig'
 
 import type { DocumentSaveFormat } from '@/app/document/io/save/format'
+import type { BuiltDocument } from '@/app/document/io/save/types'
 import type { DocumentSourceOptions } from '@/app/document/io/source/types'
 import type { RecoverySnapshotData } from '@/app/document/recovery/types'
+import { isTauri } from '@/app/tauri/env'
 
 export function createSourceBuilders({ io, editor, state, getRenderer }: DocumentSourceOptions) {
-  async function buildDocument(format: DocumentSaveFormat) {
+  async function buildDocument(format: DocumentSaveFormat, path?: string): Promise<BuiltDocument> {
     const renderer = getRenderer()
+    const externalImages = format === 'pen' && path && isTauri() && platform() === 'macos'
     const result = await io.writeDocument(
       format,
       editor.graph,
-      { thumbnailPageId: state.currentPageId, documentName: state.documentName },
+      {
+        thumbnailPageId: state.currentPageId,
+        documentName: state.documentName,
+        imageAssets: externalImages ? 'external' : undefined
+      },
       { canvasKit: renderer?.ck, renderer: renderer ?? undefined }
     )
-    return typeof result.data === 'string' ? new TextEncoder().encode(result.data) : result.data
+    const data =
+      typeof result.data === 'string' ? new TextEncoder().encode(result.data) : result.data
+    return { data, assets: result.assets }
   }
 
   async function buildRecoveryFigFile(): Promise<RecoverySnapshotData> {

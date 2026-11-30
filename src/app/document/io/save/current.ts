@@ -25,9 +25,15 @@ async function saveWritableDocument(
   const filePath = context.getFilePath()
   const fileHandle = context.getFileHandle()
   const storageBinding = context.getStorageBinding()
-  const { data, version } = await buildVersionedFile(context, format)
+  const { data, assets, version } = await buildVersionedFile(context, format, filePath ?? undefined)
   beforeWrite?.()
-  const wrote = await context.writeFile(data, version, format)
+  if (
+    context.getFilePath() !== filePath ||
+    context.getFileHandle() !== fileHandle ||
+    context.getStorageBinding() !== storageBinding
+  )
+    throw new Error('The save destination changed. Save again to use the new destination.')
+  const wrote = await context.writeFile(data, version, format, assets)
   if (
     wrote &&
     !storageBinding &&

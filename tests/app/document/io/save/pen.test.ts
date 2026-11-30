@@ -3,10 +3,13 @@ import { afterEach, expect, spyOn, test } from 'bun:test'
 
 import * as nativeFS from '@tauri-apps/plugin-fs'
 import * as nativeOS from '@tauri-apps/plugin-os'
+import { toUint8Array } from 'js-base64'
 
 import { createDefaultEditorState } from '@open-pencil/core'
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { SceneGraph } from '@open-pencil/scene-graph'
+import { BLACK } from '@open-pencil/scene-graph/constants'
+import { computeImageHash } from '@open-pencil/scene-graph/images'
 
 import { readReloadSource } from '@/app/document/io/reload/source'
 import { createSaveActions } from '@/app/document/io/save/actions'
@@ -19,6 +22,7 @@ import { recentDocuments } from '@/app/recent-files'
 import * as nativeEnvironment from '@/app/tauri/env'
 
 import { asDouble } from '#tests/helpers/doubles'
+import { clearTauriMocks, mockTauriIPC } from '#tests/helpers/tauri/mocks'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 const restores: Array<() => void> = []
@@ -163,7 +167,7 @@ test('Save As chooses .pen encoding, but a refused export preserves the previous
     buildDocument: (format) => {
       if (format === 'pen') throw new Error('Unsupported feature')
       figBuilds++
-      return new Uint8Array([1])
+      return { data: new Uint8Array([1]) }
     },
     startWatchingFile: () => undefined
   })
@@ -189,7 +193,7 @@ test('cancelling the picker does not encode, download or retarget the document',
     version: () => 3,
     buildDocument: () => {
       built = true
-      return new Uint8Array([1])
+      return { data: new Uint8Array([1]) }
     },
     startWatchingFile: () => undefined
   })
@@ -315,5 +319,57 @@ test('a successful native Save immediately remembers its local path', async () =
     platform.mockRestore()
     write.mockRestore()
     recentDocuments.value = previous
+  }
+})
+
+test('native Pen Save writes an image before publishing the new document bytes', async () => {
+  const png = toUint8Array(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADElEQVR4nGP8zwACAAYIAQFazwZIAAAAAElFTkSuQmCC'
+  )
+  const imageHash = computeImageHash(png)
+  const native = spyOn(nativeEnvironment, 'isTauri').mockReturnValue(true)
+  const platform = spyOn(nativeOS, 'platform').mockReturnValue('macos')
+  const path = '/native/picture.pen'
+  const writes: string[] = []
+  let blocked = true
+  await mockTauriIPC((command, data, options) => {
+    if (command === 'write_pen_image') {
+      writes.push(command)
+      expect(data).toEqual(png)
+      expect(options).toEqual({
+        headers: { path: encodeURIComponent(path), asset: `brutal-image-${imageHash}.png` }
+      })
+      if (blocked) throw new Error('Image path already exists with different bytes')
+    }
+    if (command === 'replace_document_file') {
+      writes.push(command)
+      if (!(data instanceof Uint8Array)) throw new Error('Expected encoded file')
+      expect(new TextDecoder().decode(data)).toContain(`./brutal-image-${imageHash}.png`)
+    }
+    return null
+  })
+  const store = createEditorStore()
+  const previous = recentDocuments.value
+  try {
+    store.setDocumentSource('picture.pen', 'pen', undefined, path)
+    store.graph.images.set(imageHash, png)
+    store.graph.createNode('RECTANGLE', store.state.currentPageId, {
+      width: 100,
+      height: 50,
+      fills: [{ type: 'IMAGE', color: BLACK, opacity: 1, visible: true, imageHash }]
+    })
+    expect(await store.saveFigFile()).toBe(false)
+    expect(store.hasUnsavedChanges()).toBe(true)
+    expect(writes).toEqual(['write_pen_image'])
+    blocked = false
+    expect(await store.saveFigFile()).toBe(true)
+    expect(store.hasUnsavedChanges()).toBe(false)
+    expect(writes).toEqual(['write_pen_image', 'write_pen_image', 'replace_document_file'])
+  } finally {
+    store.dispose()
+    native.mockRestore()
+    platform.mockRestore()
+    recentDocuments.value = previous
+    await clearTauriMocks()
   }
 })

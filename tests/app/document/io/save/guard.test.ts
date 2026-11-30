@@ -29,7 +29,7 @@ test('a cancelled encoded save never opens a writable or marks the document save
     buildDocument: (format) => {
       expect(format).toBe('pen')
       entered.resolve(undefined)
-      return encoded.promise
+      return encoded.promise.then((data) => ({ data }))
     },
     startWatchingFile: () => undefined
   })

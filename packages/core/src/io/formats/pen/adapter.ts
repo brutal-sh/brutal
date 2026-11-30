@@ -12,6 +12,7 @@ import {
   type PenReadOptions
 } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { computeImageHash, type ImageMimeType } from '@open-pencil/scene-graph/images'
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 import { MAX_FRAGMENT_SOURCE_LENGTH } from '@open-pencil/scene-graph/shaders'
 
@@ -20,7 +21,13 @@ import { getCanvasKit } from '#core/canvaskit'
 import { defaultIcons } from '#core/icons'
 import { EXPORT_EVERY_TARGET, FIXED_SIZE_EXPORT, lowerExt } from '#core/io/formats/shared'
 import { extractExportGraph } from '#core/io/subgraph'
-import type { ExportResult, IOContext, IOFormatAdapter, ReadDocumentInput } from '#core/io/types'
+import type {
+  ExportAsset,
+  ExportResult,
+  IOContext,
+  IOFormatAdapter,
+  ReadDocumentInput
+} from '#core/io/types'
 import { layoutAuthoredNodes } from '#core/layout'
 import { withTextMeasurer } from '#core/layout/text-measurement'
 import { loadDocumentFonts } from '#core/text/font/document/load'
@@ -155,8 +162,8 @@ export const penFormat: IOFormatAdapter<'pen'> = {
     ...EXPORT_EVERY_TARGET
   },
   exportOptions: FIXED_SIZE_EXPORT,
-  async writeDocument(graph) {
-    return penExportResult(graph)
+  async writeDocument(graph, options) {
+    return penExportResult(graph, options)
   },
   async exportContent(request) {
     const graph =
@@ -195,8 +202,24 @@ function hasLegacyLine(node: PenOverride): boolean {
   )
 }
 
-function penExportResult(graph: SceneGraph): ExportResult {
-  const doc = writePenDocument(graph)
+function penExportResult(graph: SceneGraph, options?: unknown): ExportResult {
+  const externalImages =
+    !!options &&
+    typeof options === 'object' &&
+    'imageAssets' in options &&
+    options.imageAssets === 'external'
+  const assets = new Map<string, ExportAsset>()
+  const paths = new WeakMap<Uint8Array, string>()
+  function imageURL(bytes: Uint8Array, mime: ImageMimeType) {
+    const existing = paths.get(bytes)
+    if (existing) return existing
+    const path = `brutal-image-${computeImageHash(bytes)}.${mime.slice('image/'.length)}`
+    if (!assets.has(path)) assets.set(path, { path, content: bytes })
+    const url = `./${path}`
+    paths.set(bytes, url)
+    return url
+  }
+  const doc = writePenDocument(graph, externalImages ? imageURL : undefined)
   // shortcut: retain legacy line headers until current-schema line export is qualified.
   if (!doc.children.some(hasLegacyLine)) doc.version = '2.22'
   return {
@@ -204,6 +227,7 @@ function penExportResult(graph: SceneGraph): ExportResult {
     mimeType: 'application/json',
     extension: 'pen',
     data: `${JSON.stringify(doc, null, 2)}\n`,
-    encoding: 'utf8'
+    encoding: 'utf8',
+    ...(assets.size && { assets: [...assets.values()] })
   }
 }
