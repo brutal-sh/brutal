@@ -1,6 +1,7 @@
 import { filename } from 'pathe/utils'
 
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
+import type { ReadDocumentInput } from '@open-pencil/core/io'
 
 import { documentAssetReader } from '@/app/document/io/assets'
 import { yieldToDocumentTask, yieldToUI } from '@/app/document/io/browser'
@@ -12,6 +13,7 @@ import { appIcons } from '@/app/editor/icons/provider'
 import type { EditorPreparationHandle as DocumentLoadSession } from '@/app/editor/preparation/types'
 import type { EditorStore } from '@/app/editor/session'
 import { notificationMessages } from '@/app/i18n/notifications'
+import { abortPending } from '@/app/runtime/deferred'
 import { toast } from '@/app/shell/ui'
 import { getTabForStore, switchTab, tabsRef } from '@/app/tabs/lifecycle'
 import { fileOpenCoordinator } from '@/app/tabs/open/coordinator'
@@ -24,15 +26,22 @@ import { isTauri } from '@/app/tauri/env'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 
+type DesignFile = File | { name: string; data: Uint8Array<ArrayBuffer> }
+type DesignFileRead = (signal: AbortSignal) => Promise<{ file: DesignFile; nativeHash?: string }>
+
 type FileOpeningInput = {
-  file: File
+  name: string
   handle?: FileSystemFileHandle
   path?: string
-  nativeHash?: string
+  read: DesignFileRead
 }
 
-function isDOMImportFile(file: File): boolean {
-  return /\.(html?|xhtml)$/i.test(file.name)
+function isDOMImportFile(name: string): boolean {
+  return /\.(html?|xhtml)$/i.test(name)
+}
+
+function asFile(file: DesignFile): File {
+  return file instanceof File ? file : new File([file.data], file.name)
 }
 
 function cacheFigCover(path: string, store: EditorStore) {
@@ -41,12 +50,12 @@ function cacheFigCover(path: string, store: EditorStore) {
   })
 }
 
-function createFileOpening(file: File, identity: DocumentSourceIdentity) {
+function createFileOpening(name: string, identity: DocumentSourceIdentity) {
   const opening = reusableTabStore()
   const { store } = opening
   const load = store.preparationController.begin({
-    kind: isDOMImportFile(file) ? 'dom-import' : 'document-open',
-    subject: file.name
+    kind: isDOMImportFile(name) ? 'dom-import' : 'document-open',
+    subject: name
   })
   return {
     kind: 'owner' as const,
@@ -75,10 +84,10 @@ async function decideFileOpening(input: FileOpeningInput, identity: DocumentSour
     }
     return { kind: 'existing' as const, store: existing.store }
   }
-  return createFileOpening(input.file, identity)
+  return createFileOpening(input.name, identity)
 }
 
-async function readFileGraph(file: File, path: string | undefined, load: DocumentLoadSession) {
+async function readFileGraph(file: DesignFile, path: string | undefined, load: DocumentLoadSession) {
   await yieldToUI()
   load.signal.throwIfAborted()
   load.update({ phase: 'reading', detail: file.name })
@@ -87,7 +96,7 @@ async function readFileGraph(file: File, path: string | undefined, load: Documen
   if (isFig || lowerName.endsWith('.jam')) {
     load.update({ phase: 'decoding', detail: file.name })
     return {
-      imported: await readFigForTab(file, load.signal),
+      imported: await readFigForTab(asFile(file), load.signal),
       sourceFormat: isFig ? 'fig' : 'jam',
       importWarnings: undefined,
       photoshop: undefined,
@@ -97,7 +106,7 @@ async function readFileGraph(file: File, path: string | undefined, load: Documen
   const artwork = nativeArtworkFormat(file.name)
   if (artwork) {
     load.update({ phase: 'decoding', detail: file.name })
-    const { graph, photoshop } = await openNativeArtwork(file, artwork, load.signal)
+    const { graph, photoshop } = await openNativeArtwork(asFile(file), artwork, load.signal)
     return {
       imported: graph,
       sourceFormat: artwork,
@@ -106,23 +115,28 @@ async function readFileGraph(file: File, path: string | undefined, load: Documen
       isFig
     }
   }
-  const maxBytes = io.findReader(file.name, file.type)?.maxReadBytes
-  if (maxBytes !== undefined && file.size > maxBytes)
+  const mimeType = file instanceof File ? file.type || undefined : undefined
+  const maxBytes = io.findReader(file.name, mimeType)?.maxReadBytes
+  const size = file instanceof File ? file.size : file.data.byteLength
+  if (maxBytes !== undefined && size > maxBytes)
     throw new Error('File exceeds its size limit.')
-  const data = new Uint8Array(await file.arrayBuffer())
+  const input: ReadDocumentInput = {
+    name: file.name,
+    mimeType,
+    data: file instanceof File ? new Uint8Array(await file.arrayBuffer()) : file.data,
+    readAsset: documentAssetReader(path),
+    preserveMissingPenLibraries: Boolean(path && isTauri() && lowerName.endsWith('.pen')),
+    signal: load.signal,
+    releaseInputBytes() {
+      const empty = new Uint8Array(0)
+      input.data = empty
+      // The native read result also owns a reference to the original bytes.
+      if (!(file instanceof File)) file.data = empty
+    }
+  }
   load.signal.throwIfAborted()
   load.update({ phase: 'decoding', detail: file.name })
-  const result = await io.readDocument(
-    {
-      name: file.name,
-      mimeType: file.type || undefined,
-      data,
-      readAsset: documentAssetReader(path),
-      preserveMissingPenLibraries: Boolean(path && isTauri() && lowerName.endsWith('.pen')),
-      signal: load.signal
-    },
-    { icons: appIcons, yieldToHost: yieldToDocumentTask }
-  )
+  const result = await io.readDocument(input, { icons: appIcons, yieldToHost: yieldToDocumentTask })
   load.signal.throwIfAborted()
   return {
     imported: result.graph,
@@ -133,16 +147,18 @@ async function readFileGraph(file: File, path: string | undefined, load: Documen
   }
 }
 
-async function loadFileOpening(
-  { file, handle, path, nativeHash }: FileOpeningInput,
-  owner: FileOpening
-) {
+async function loadFileOpening({ name, handle, path, read }: FileOpeningInput, owner: FileOpening) {
   const { completion, pendingOpen, store, opening, load } = owner
   let succeeded = false
   let restoresBackup = false
+  let failureCode: 'read-failed' | 'decode-failed' = 'read-failed'
   try {
-    if (isDOMImportFile(file)) {
-      await store.openDOMFile(file, { handle, path, preparation: load })
+    load.signal.throwIfAborted()
+    const { file, nativeHash } = await abortPending(read(load.signal), load.signal)
+    load.signal.throwIfAborted()
+    failureCode = 'decode-failed'
+    if (isDOMImportFile(name)) {
+      await store.openDOMFile(asFile(file), { handle, path, preparation: load })
       completion.resolve(undefined)
       succeeded = true
       return store
@@ -166,8 +182,8 @@ async function loadFileOpening(
       store,
       imported,
       () => {
-        store.state.documentName = filename(file.name) ?? file.name
-        store.setDocumentSource(file.name, sourceFormat, handle, path)
+        store.state.documentName = filename(name) ?? name
+        store.setDocumentSource(name, sourceFormat, handle, path)
         if (nativeHash && path) store.setNativeSourceVersion(path, nativeHash)
         if (isFig && path) watchOpenedFigCover(path, store)
       },
@@ -194,7 +210,7 @@ async function loadFileOpening(
     succeeded = true
     return store
   } catch (error) {
-    failPreparation(load, 'decode-failed', error)
+    failPreparation(load, failureCode, error)
     completion.reject(error)
     await releaseOpeningTab(opening, { keepRecovery: restoresBackup })
     throw error
@@ -204,14 +220,33 @@ async function loadFileOpening(
   }
 }
 
-export async function openFileInNewTab(
+export function openFileInNewTab(
   file: File,
   handle?: FileSystemFileHandle,
   path?: string,
   nativeHash?: string
 ): Promise<EditorStore> {
-  const identity: DocumentSourceIdentity = { handle: handle ?? null, path: path ?? null }
-  const input = { file, handle, path, nativeHash }
+  return openFile({
+    name: file.name,
+    handle,
+    path,
+    read: () => Promise.resolve({ file, nativeHash })
+  })
+}
+
+export function openNativeFileInNewTab(
+  name: string,
+  path: string,
+  read: DesignFileRead
+): Promise<EditorStore> {
+  return openFile({ name, path, read })
+}
+
+async function openFile(input: FileOpeningInput): Promise<EditorStore> {
+  const identity: DocumentSourceIdentity = {
+    handle: input.handle ?? null,
+    path: input.path ?? null
+  }
   const decision = await fileOpenCoordinator.decide(() => decideFileOpening(input, identity))
   if (decision.kind === 'existing') return decision.store
   if (decision.kind === 'pending') {

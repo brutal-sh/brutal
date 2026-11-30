@@ -109,11 +109,21 @@ function registerSectionTitleFont(r: SkiaRenderer, data: ArrayBuffer) {
   }
 }
 
+export function releaseRendererFontState(r: SkiaRenderer): void {
+  if (r.onFontResolutionSettled) fontResolver.removeConsumer(r.onFontResolutionSettled)
+  r.onFontResolutionSettled = undefined
+  r.pendingFontNodes.clear()
+  r.textPictureGenerations.clear()
+  r.canvasTypeface?.delete()
+  r.canvasTypeface = null
+}
+
 export async function loadFonts(
   r: SkiaRenderer,
   onFallbackFontsLoaded?: () => void
 ): Promise<void> {
   if (r.isDestroyed()) return
+  if (r.onFontResolutionSettled) fontResolver.removeConsumer(r.onFontResolutionSettled)
   r.onFontResolutionSettled = (snapshot, nodeIds) => {
     if (r.isDestroyed()) return
     settleFontDemand(r, snapshot, nodeIds)
@@ -147,6 +157,8 @@ export async function loadFonts(
       r.sectionTitleFont = new r.ck.Font(typeface, SECTION_TITLE_FONT_SIZE)
       r.componentLabelFont = new r.ck.Font(typeface, COMPONENT_LABEL_FONT_SIZE)
       r.profiler.setTypeface(typeface)
+      r.canvasTypeface?.delete()
+      r.canvasTypeface = typeface
     }
     r.fontMgr = r.ck.FontMgr.FromData(fontData) ?? null
   }

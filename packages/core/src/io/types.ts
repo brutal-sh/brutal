@@ -22,6 +22,8 @@ export interface ReadDocumentInput {
   name?: string
   mimeType?: string
   data: Uint8Array
+  /** Allows a host to release its input buffer once validation and decoding have succeeded. */
+  releaseInputBytes?(): void
   signal?: AbortSignal
   /**
    * Reads a file a document names relative to itself, such as a `.pen` document's images; null

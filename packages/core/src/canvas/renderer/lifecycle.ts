@@ -1,4 +1,5 @@
 import type { SkiaRenderer } from '#core/canvas/renderer'
+import { releaseRendererFontState } from '#core/canvas/renderer/fonts'
 import { cancelSceneBackingBuild } from '#core/canvas/renderer/retained-backing/recording'
 import { clearSubtreePictureCache } from '#core/canvas/renderer/state'
 import { fontManager } from '#core/text/fonts'
@@ -31,6 +32,7 @@ export function destroyRenderer(r: SkiaRenderer): void {
   r.surface.flush()
   r.destroyed = true
   r.fontGraph = null
+  r.imageMemoryGraph = null
   r.transientPreviews.clear()
 
   r.onImagePreviewReady = null
@@ -94,5 +96,6 @@ export function destroyRenderer(r: SkiaRenderer): void {
   clearRetainedSceneState(r)
   r._flashPaint?.delete()
   r.profiler.destroy()
+  releaseRendererFontState(r)
   r.surface.delete()
 }

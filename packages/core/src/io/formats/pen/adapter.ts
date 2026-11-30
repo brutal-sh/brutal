@@ -172,6 +172,7 @@ export const penFormat: IOFormatAdapter<'pen'> = {
   async readDocument(input, context) {
     input.signal?.throwIfAborted()
     const doc = parsePenDocument(new TextDecoder().decode(input.data))
+    input.releaseInputBytes?.()
     const graph = await readPenDocumentGraph(doc, input, context)
     // Retain Pen's slide order when this deck is saved as a native document.
     const root = graph.getNode(graph.rootId)

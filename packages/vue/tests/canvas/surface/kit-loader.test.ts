@@ -9,7 +9,17 @@ import { useCanvasKitLoader } from '#vue/canvas/surface/kit-loader'
 
 import { asDouble } from '#tests/helpers/doubles'
 
-function fixture(loading: Promise<CanvasKit>, onFailed?: (error: unknown) => void) {
+function fixture(
+  loading: Promise<CanvasKit>,
+  onFailed?: (error: unknown) => void,
+  {
+    dimensions = { clientWidth: 640, clientHeight: 480 },
+    loadFonts = () => undefined
+  }: {
+    dimensions?: { clientWidth: number; clientHeight: number }
+    loadFonts?: () => Promise<unknown> | undefined
+  } = {}
+) {
   const loader = spyOn(kit, 'getCanvasKit').mockReturnValue(loading)
   const originalFrame = Object.getOwnPropertyDescriptor(globalThis, 'requestAnimationFrame')
   const frames: FrameRequestCallback[] = []
@@ -19,14 +29,15 @@ function fixture(loading: Promise<CanvasKit>, onFailed?: (error: unknown) => voi
   })
   const createSurface = mock(() => true)
   const ready = mock(() => undefined)
+  const canvas = asDouble<HTMLCanvasElement>(dimensions)
   const scope = effectScope()
-  scope.run(() =>
+  const startup = scope.run(() =>
     useCanvasKitLoader({
-      canvasRef: shallowRef(asDouble<HTMLCanvasElement>({})),
+      canvasRef: shallowRef(canvas),
       lifecycle: { destroyed: false },
       setCanvasKit: () => undefined,
       createSurface,
-      loadFonts: () => undefined,
+      loadFonts,
       renderNow: () => undefined,
       onReady: ready,
       onFailed
@@ -35,6 +46,7 @@ function fixture(loading: Promise<CanvasKit>, onFailed?: (error: unknown) => voi
   return {
     scope,
     frames,
+    notifySize: () => startup?.handleInitialSize(canvas),
     createSurface,
     ready,
     restore() {
@@ -46,20 +58,55 @@ function fixture(loading: Promise<CanvasKit>, onFailed?: (error: unknown) => voi
   }
 }
 
+test('initializes a measured canvas when the browser delivers no animation frame', async () => {
+  const setup = fixture(Promise.resolve(asDouble<CanvasKit>({})))
+  try {
+    await nextTick()
+    await nextTick()
+    expect(setup.frames).toHaveLength(0)
+    expect(setup.createSurface).toHaveBeenCalledTimes(1)
+    expect(setup.ready).toHaveBeenCalledTimes(1)
+  } finally {
+    setup.restore()
+  }
+})
+
+test('initializes once when an unmeasured canvas receives a usable size', async () => {
+  const dimensions = { clientWidth: 0, clientHeight: 0 }
+  const setup = fixture(Promise.resolve(asDouble<CanvasKit>({})), undefined, { dimensions })
+  try {
+    await nextTick()
+    expect(setup.createSurface).not.toHaveBeenCalled()
+    dimensions.clientWidth = 640
+    expect(setup.notifySize()).toBe(true)
+    expect(setup.createSurface).not.toHaveBeenCalled()
+    dimensions.clientHeight = 480
+    expect(setup.notifySize()).toBe(true)
+    expect(setup.notifySize()).toBe(false)
+    await nextTick()
+    expect(setup.createSurface).toHaveBeenCalledTimes(1)
+    expect(setup.ready).toHaveBeenCalledTimes(1)
+  } finally {
+    setup.restore()
+  }
+})
+
 for (const handlesFailure of [false, true]) {
-  test(`unmount during the pending frame cancels initialization (failure handler: ${handlesFailure})`, async () => {
+  test(`unmount during font loading suppresses readiness (failure handler: ${handlesFailure})`, async () => {
     const failed = mock(() => undefined)
+    const fonts = Promise.withResolvers<undefined>()
     const setup = fixture(
       Promise.resolve(asDouble<CanvasKit>({})),
-      handlesFailure ? failed : undefined
+      handlesFailure ? failed : undefined,
+      { loadFonts: () => fonts.promise }
     )
     try {
       await nextTick()
-      expect(setup.frames).toHaveLength(1)
+      expect(setup.createSurface).toHaveBeenCalledTimes(1)
+      expect(setup.ready).not.toHaveBeenCalled()
       setup.scope.stop()
-      setup.frames[0]?.(0)
+      fonts.resolve(undefined)
       await nextTick()
-      expect(setup.createSurface).not.toHaveBeenCalled()
       expect(setup.ready).not.toHaveBeenCalled()
       expect(failed).not.toHaveBeenCalled()
     } finally {

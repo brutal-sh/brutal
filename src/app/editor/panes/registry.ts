@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, triggerRef } from 'vue'
+import { computed, ref, shallowRef, triggerRef, type Ref } from 'vue'
 
 import {
   type Editor,
@@ -20,6 +20,11 @@ import type { CanvasSplitNode, SplitDirection } from './split-tree'
 import { cloneCanvasPaneState, createCanvasPaneState } from './state'
 import type { CanvasPaneState } from './state'
 
+// Shared menus can hold the count through a reactive dependency after a tab closes.
+function countVisiblePanes(splitTree: Ref<CanvasSplitNode>) {
+  return computed(() => paneCount(splitTree.value))
+}
+
 export function createCanvasPaneRegistry(
   state: EditorState,
   getPageColor?: Editor['getPageCanvasColor']
@@ -30,7 +35,7 @@ export function createCanvasPaneRegistry(
   const panes = shallowRef(new Map([[initialPane.id, initialPane]]))
   const activePaneId = ref(initialPane.id)
   const splitTree = ref<CanvasSplitNode>({ type: 'pane', paneId: initialPane.id })
-  const visiblePaneCount = computed(() => paneCount(splitTree.value))
+  const visiblePaneCount = countVisiblePanes(splitTree)
 
   function getPane(paneId: string): CanvasPaneState | undefined {
     return panes.value.get(paneId)

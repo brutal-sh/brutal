@@ -95,6 +95,9 @@ const shouldSuspendRender = () =>
   store.state.preparation.kind !== 'font-retry' &&
   store.state.preparation.phase !== 'preparing-render'
 
+const prepareFrame = (width: number, height: number) =>
+  !isActivePane.value || store.prepareCanvasFrame(width, height)
+
 /** The pan and zoom of the scene's last drawn frame, which preview islands follow. */
 const drawnView = shallowRef<ViewportTransform | null>(null)
 
@@ -120,6 +123,7 @@ const { renderNow: presentScene } = useCanvas(sceneCanvasRef, store, {
       new Error('The canvas could not start', { cause: error })
     ),
   shouldSuspendRender,
+  prepareFrame,
   showRulers: false,
   getRenderState,
   onViewportResize,
@@ -175,6 +179,7 @@ const {
   },
   getOverlayObstacles: () => canvasOverlayObstacles(canvasRef.value),
   shouldSuspendRender,
+  prepareFrame,
   getRenderState,
   onViewportResize
 })

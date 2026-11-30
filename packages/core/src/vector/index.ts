@@ -75,10 +75,10 @@ export function vectorNetworkToPath(
 
   if (regions.length > 0) {
     const paths: Path[] = []
-    const regionSegmentIndexes = new Set<number>()
+    const regionSegments = new Uint8Array(segments.length)
     for (const region of regions) {
       for (const loop of region.loops) {
-        for (const segmentIndex of loop) regionSegmentIndexes.add(segmentIndex)
+        for (const segmentIndex of loop) regionSegments[segmentIndex] = 1
         addLoopToPath(commands, loop, segments, vertices)
       }
       const path = commands.takePath()
@@ -86,7 +86,8 @@ export function vectorNetworkToPath(
       paths.push(path)
     }
 
-    const openSegments = segments.filter((_, index) => !regionSegmentIndexes.has(index))
+    if (!regionSegments.includes(0)) return paths
+    const openSegments = segments.filter((_, index) => regionSegments[index] === 0)
     if (openSegments.length > 0) {
       addOpenSegmentsToPath(commands, openSegments, vertices, cornerRadius)
       paths.push(commands.takePath())

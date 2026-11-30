@@ -1,6 +1,6 @@
 import * as v from 'valibot'
 
-import { SceneGraph } from '@open-pencil/scene-graph'
+import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import {
   OPEN_PENCIL_PLUGIN_DATA,
   parseDocumentFontDeclarations,
@@ -69,14 +69,29 @@ function groupsInFlow(graph: SceneGraph, groupIds: Iterable<string>): boolean {
  * Draws each path in its box once boxes have their final size, which fill and fit sizing only give
  * once laid out, and redraws each icon laying out sized.
  */
-function* drawAtFinalSize(build: Build, laidOut: boolean): Generator<void> {
-  const pathNetwork = createPathNetworkBuilder(build.effective.values())
+function* drawAtFinalSize(
+  build: Build,
+  laidOut: boolean,
+  pathSizes?: Map<string, Pick<SceneNode, 'width' | 'height'>>
+): Generator<void> {
+  let pathNetwork: ReturnType<typeof createPathNetworkBuilder> | undefined
   for (const [id, pen] of build.effective) {
     const node = build.graph.getNode(id)
     if (!node) continue
     if (pen.type === 'path') {
-      const network = pathNetwork(pen, node.width, node.height)
-      if (network) node.vectorNetwork = network
+      const previous = pathSizes?.get(id)
+      if (
+        !previous ||
+        !Object.is(previous.width, node.width) ||
+        !Object.is(previous.height, node.height)
+      ) {
+        pathNetwork ??= createPathNetworkBuilder(build.effective.values())
+        const network = pathNetwork(pen, node.width, node.height)
+        if (network) {
+          node.vectorNetwork = network
+          pathSizes?.set(id, { width: node.width, height: node.height })
+        }
+      }
     } else if (pen.type === 'icon' && laidOut) {
       // In the themes the icon was read in, which its colour and glyph may take variables from.
       inAncestorThemes(build, node, () => {
@@ -89,6 +104,22 @@ function* drawAtFinalSize(build: Build, laidOut: boolean): Generator<void> {
       })
     }
     yield
+  }
+}
+
+function* layOutLayers(build: Build, options: PenReadOptions): Generator<void> {
+  const { graph, groupIds, placements } = build
+  options.layout?.(graph)
+  // Fitting a group can reflow surrounding layers. Preserve the geometry of unchanged paths.
+  const pathSizes =
+    options.layout && groupsInFlow(graph, groupIds)
+      ? new Map<string, Pick<SceneNode, 'width' | 'height'>>()
+      : undefined
+  yield* drawAtFinalSize(build, options.layout !== undefined, pathSizes)
+  placeLayers(graph, placements, [...groupIds])
+  if (options.layout && groupsInFlow(graph, groupIds)) {
+    options.layout(graph)
+    yield* drawAtFinalSize(build, true, pathSizes)
   }
 }
 
@@ -225,13 +256,7 @@ function* buildPenGraphSteps(
   populateInstances(build)
   if (imports) assertLinkedInstances(build, imports)
 
-  options.layout?.(graph)
-  yield* drawAtFinalSize(build, options.layout !== undefined)
-  placeLayers(graph, build.placements, [...build.groupIds])
-  if (options.layout && groupsInFlow(graph, build.groupIds)) {
-    options.layout(graph)
-    yield* drawAtFinalSize(build, true)
-  }
+  yield* layOutLayers(build, options)
   removeUnusedIconComponents(build)
 
   if (graph.getPages(true).length === 0) {

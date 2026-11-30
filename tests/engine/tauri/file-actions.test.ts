@@ -38,7 +38,7 @@ describe('Tauri file actions', () => {
     )
   })
 
-  test('reads a Tauri design file into a File object', async () => {
+  test('returns the native file bytes with its name', async () => {
     await mockTauriIPC((cmd, args) => {
       expect(cmd).toBe('plugin:fs|read_file')
       expect(args).toEqual({ path: '/tmp/design.pen', options: undefined })
@@ -48,7 +48,7 @@ describe('Tauri file actions', () => {
     const file = await readTauriDesignFile('/tmp/design.pen')
 
     expect(file.name).toBe('design.pen')
-    await expect(file.text()).resolves.toBe('{"a":1}')
+    expect(new TextDecoder().decode(file.data)).toBe('{"a":1}')
   })
 
   test('names a file read from a Windows path by its last segment', async () => {

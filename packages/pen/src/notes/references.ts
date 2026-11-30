@@ -4,6 +4,14 @@ import type { PenImportDiagnostic } from '../compatibility'
 import type { PenDocument, PenNode, PenOverride } from '../schema'
 import { inspectNote } from './index'
 
+/** Only layers in the authored tree can be sources for Note references. */
+export function hasAuthoredNotes(nodes: readonly PenNode[]): boolean {
+  for (const node of nodes) {
+    if (node.type === 'note' || (node.children && hasAuthoredNotes(node.children))) return true
+  }
+  return false
+}
+
 export function noteReferenceSource(
   id: string | undefined,
   nodes: ReadonlyMap<string, PenNode>
@@ -39,6 +47,7 @@ function inspectReference(node: PenOverride, source: PenNode, doc: PenDocument, 
 
 /** Validate effective Note contracts before a ref or descendant override can discard fields. */
 export function inspectNoteReferences(doc: PenDocument): PenImportDiagnostic[] {
+  if (!hasAuthoredNotes(doc.children)) return []
   const pending = doc.children.map((node, index) => ({ node, path: `/children/${index}` }))
   for (const entry of pending)
     entry.node.children?.forEach((node, index) =>

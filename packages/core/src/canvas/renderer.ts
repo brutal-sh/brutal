@@ -73,6 +73,8 @@ export class SkiaRenderer {
   maskFilterCache = new Map<number, Skia.MaskFilter | null>()
   _tmpColor = new Float32Array(4)
   _tmpRect = new Float32Array(4)
+  /** The profiler borrows this handle until its HUD is created or the renderer is destroyed. */
+  canvasTypeface: Skia.Typeface | null = null
   textFont: Skia.Font | null = null
   labelFont: Skia.Font | null = null
   sizeFont: Skia.Font | null = null

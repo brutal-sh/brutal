@@ -1,4 +1,4 @@
-import { watchDebounced } from '@vueuse/core'
+import { debounceFilter, watchWithFilter } from '@vueuse/core'
 
 type AutosaveOptions = {
   state: { autosaveEnabled: boolean }
@@ -52,12 +52,13 @@ export function createAutosave({
     return saving
   }
 
-  const stop = watchDebounced(
+  const autosaveDebounce = debounceFilter(3000)
+  const stop = watchWithFilter(
     currentVersion,
     (version) => {
       void requestSave(version).catch(reportFailure)
     },
-    { debounce: 3000 }
+    { eventFilter: autosaveDebounce }
   )
 
   return {
@@ -66,6 +67,7 @@ export function createAutosave({
       disposed = true
       requestedVersion = null
       stop()
+      autosaveDebounce.cancel()
     }
   }
 }

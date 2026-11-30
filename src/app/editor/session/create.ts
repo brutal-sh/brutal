@@ -25,17 +25,15 @@ import {
   type EditorPreparationEventName,
   type EditorPreparationEvents
 } from '@/app/editor/preparation/events'
-import { pageProgressUnit, type EditorPreparationHandle } from '@/app/editor/preparation/types'
 import {
   createEditorComputedRefs,
   createEditorStoreModules,
   defineEditorStoreAccessors
 } from '@/app/editor/session/modules'
+import { createPagePresentation } from '@/app/editor/session/page-presentation'
 import { scopedStoreFactory } from '@/app/editor/session/scope'
 import { createInitialAppEditorState, type AppEditorState } from '@/app/editor/session/types'
-import { notificationMessages } from '@/app/i18n/notifications'
 import { createDeferred } from '@/app/runtime/deferred'
-import { toast } from '@/app/shell/ui'
 import { IS_BROWSER, IS_TAURI } from '@/constants'
 
 export { EDITOR_TOOLS as TOOLS, TOOL_SHORTCUTS } from '@open-pencil/core'
@@ -141,73 +139,12 @@ function buildEditorStore(initialGraph?: SceneGraph) {
   // Spread all core Editor methods, then override getters and add app-specific.
 
   const panes = createCanvasPaneRegistry(state, editor.getPageCanvasColor)
-
-  async function switchPage(
-    pageId: string,
-    options: {
-      preparation?: EditorPreparationHandle
-      fitToViewport?: boolean
-      onProgress?: NonNullable<Parameters<typeof editor.switchPage>[1]>['onProgress']
-    } = {}
-  ) {
-    const page = editor.graph.getNode(pageId)
-    const preparation =
-      options.preparation ??
-      preparationController.begin({
-        kind: 'page-switch',
-        phase: 'populating-page',
-        subject: page?.name ?? null
-      })
-    const ownsPreparation = options.preparation === undefined
-    let succeeded = false
-    try {
-      const prepared = await editor.preparePage(pageId, {
-        signal: preparation.signal,
-        onProgress: (progress) => {
-          options.onProgress?.(progress)
-          preparation.update({
-            ...progress,
-            unit: pageProgressUnit(progress.phase)
-          })
-        }
-      })
-      preparation.signal.throwIfAborted()
-      if (prepared) {
-        editor.commitPageSwitch(prepared)
-        if (options.fitToViewport) editor.zoomToFit()
-        preparation.update({ phase: 'preparing-render', detail: page?.name ?? null })
-        await preparationController.waitForPresentation(preparation.id, editor.state.sceneVersion)
-        preparation.signal.throwIfAborted()
-      }
-      succeeded = true
-    } catch (error) {
-      if (preparation.signal.aborted) {
-        // Another switch took over; its page is the one to show, so this one ends quietly.
-        // A caller's own preparation reports its cancellation itself.
-        if (ownsPreparation) return
-        throw error
-      }
-      if (ownsPreparation) {
-        const presentationTimedOut =
-          error instanceof Error && error.message === 'The operation was timed out'
-        preparation.fail({
-          code: presentationTimedOut ? 'render-failed' : 'layout-failed',
-          message: error instanceof Error ? error.message : String(error),
-          retryable: true
-        })
-        if (presentationTimedOut) {
-          toast.error(
-            notificationMessages.get().operationFailed({
-              error: error instanceof Error ? error.message : String(error)
-            })
-          )
-        }
-      }
-      throw error
-    } finally {
-      if (ownsPreparation && succeeded) preparation.complete()
-    }
-  }
+  const pagePresentation = createPagePresentation(
+    editor,
+    state,
+    preparationController,
+    modules.setViewportSize
+  )
 
   const store = {
     ...editor,
@@ -231,7 +168,7 @@ function buildEditorStore(initialGraph?: SceneGraph) {
     visiblePaneCount: panes.visiblePaneCount,
     getPaneRenderState: panes.getPaneRenderState,
     setActivePane: panes.setActivePane,
-    switchPage,
+    ...pagePresentation,
     recentPages: recentPages.ids,
     splitPane: panes.splitPane,
     closePane: panes.closePane,

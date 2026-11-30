@@ -180,7 +180,19 @@ export function createCanvasSurfaceManager({
   function renderNow() {
     // The loader draws after fonts are ready. A resize or queued frame can arrive
     // earlier, when drawing the scene would build caches that font loading invalidates.
-    if (!state.renderer?.fontsLoaded || isDestroyed()) return
+    const canvas = canvasRef.value
+    if (!state.renderer?.fontsLoaded || isDestroyed() || !canvas) return
+    // Initialization and resize can draw outside the animation-frame loop.
+    if (options?.shouldSuspendRender?.()) {
+      renderLoop.markDirty()
+      return
+    }
+    const width = canvas.clientWidth
+    const height = canvas.clientHeight
+    if (options?.prepareFrame?.(width, height) === false) {
+      renderLoop.markDirty()
+      return
+    }
     state.renderer.overlayObstacles = overlayObstacles()
     const view = options?.getRenderState?.() ?? editor.state
     const layer = options?.layer ?? 'full'
@@ -188,8 +200,8 @@ export function createCanvasSurfaceManager({
       view,
       editor.graph,
       editor.textEditor,
-      canvasRef.value?.clientWidth ?? 0,
-      canvasRef.value?.clientHeight ?? 0,
+      width,
+      height,
       shouldShowRulers(),
       layer,
       editor.isInteractiveEditing()
@@ -198,11 +210,13 @@ export function createCanvasSurfaceManager({
     options?.onFrame?.({ panX: view.panX, panY: view.panY, zoom: view.zoom })
     acknowledgePresentation()
     clearSceneBackingRenderTimer()
-    if (layer === 'scene' && state.renderer.tiledScenePending) {
-      renderLoop.markDirty()
-    }
-    if (layer === 'scene' && state.renderer.sceneBackingNeedsCrispRender) {
-      const delay = Math.max(0, state.renderer.sceneBackingPreviewUntil - performance.now())
+    if (layer === 'scene') scheduleSceneContinuation(state.renderer)
+  }
+
+  function scheduleSceneContinuation(renderer: SkiaRenderer) {
+    if (renderer.tiledScenePending) renderLoop.markDirty()
+    if (renderer.sceneBackingNeedsCrispRender) {
+      const delay = Math.max(0, renderer.sceneBackingPreviewUntil - performance.now())
       sceneBackingRenderTimer = setTimeout(() => renderLoop.markDirty(), delay)
     }
   }
@@ -293,7 +307,6 @@ export function useCanvasSurfaceLifecycle({
   canvasRef,
   surface,
   setCanvasKit,
-  getCanvasKitValue,
   lifecycle,
   onReady,
   onFailed
@@ -301,12 +314,11 @@ export function useCanvasSurfaceLifecycle({
   canvasRef: Ref<HTMLCanvasElement | null>
   surface: ReturnType<typeof createCanvasSurfaceManager>
   setCanvasKit: (ck: CanvasKit | null) => void
-  getCanvasKitValue: () => CanvasKit | null
   lifecycle: { destroyed: boolean }
   onReady?: () => void
   onFailed?: (error: unknown) => void
 }) {
-  useCanvasKitLoader({
+  const { handleInitialSize } = useCanvasKitLoader({
     canvasRef,
     lifecycle,
     setCanvasKit,
@@ -319,7 +331,7 @@ export function useCanvasSurfaceLifecycle({
 
   const { cancelResize } = useCanvasResizeObserver({
     canvasRef,
-    getCanvasKitValue,
+    handleInitialSize,
     resizeCanvas: surface.resizeCanvas
   })
 

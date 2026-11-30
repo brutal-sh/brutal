@@ -1,6 +1,6 @@
 import { Chat } from '@ai-sdk/vue'
 import type { UIMessage } from 'ai'
-import { effectScope, markRaw, shallowReactive, watch } from 'vue'
+import { effectScope, markRaw, shallowReactive, shallowRef, watch, type ShallowRef } from 'vue'
 
 import { computeContentBounds } from '@open-pencil/core/io/formats/raster'
 
@@ -41,14 +41,24 @@ export interface ParallelDesignRun {
   dispose(): void
 }
 
-const runs = shallowReactive(new Map<EditorStore, ParallelDesignRun>())
+// Track the run, not the editor key, in Vue's dependency graph.
+const runs = new WeakMap<EditorStore, ShallowRef<ParallelDesignRun | undefined>>()
+
+function runSlot(store: EditorStore): ShallowRef<ParallelDesignRun | undefined> {
+  let slot = runs.get(store)
+  if (!slot) {
+    slot = shallowRef<ParallelDesignRun>()
+    runs.set(store, slot)
+  }
+  return slot
+}
 
 export function parallelDesignFor(store: EditorStore): ParallelDesignRun | undefined {
-  return runs.get(store)
+  return runSlot(store).value
 }
 
 export function dismissParallelDesign(store: EditorStore): void {
-  const run = runs.get(store)
+  const run = parallelDesignFor(store)
   if (run?.versions.every((version) => !version.pending)) run.dispose()
 }
 
@@ -171,7 +181,9 @@ export function startParallelDesign(
   refreshHistory: () => Promise<void>
 ): boolean {
   const tab = getTabForStore(store)
-  if (tab?.kind !== 'document' || store.state.readOnly || runs.has(store)) return false
+  if (tab?.kind !== 'document' || store.state.readOnly) return false
+  const slot = runSlot(store)
+  if (slot.value) return false
   const targets = versionTargets(store, tab.id, titles)
   if (targets.length !== titles.length) return false
   const versions = titles.map(makeVersion)
@@ -181,13 +193,13 @@ export function startParallelDesign(
     dispose() {
       run.stop()
       stopWatching()
-      runs.delete(store)
+      slot.value = undefined
     }
   }
   const stopWatching = watch(allTabs, (tabs) => {
     if (!tabs.some((entry) => entry.id === tab.id)) run.dispose()
   })
-  runs.set(store, run)
+  slot.value = run
   store.zoomToBounds(
     targets[0].x,
     targets[0].y,

@@ -40,17 +40,20 @@ test('a cancelled Pen read does not return a prepared graph', async () => {
   )
 })
 
-test('a Pen read can yield to the editor and retains the authored path on completion', async () => {
+test('a Pen read releases input before yielding and retains the authored path on completion', async () => {
   let yields = 0
-  const controller = new AbortController()
-  const result = await io.readDocument(
-    { ...input, signal: controller.signal },
-    {
-      async yieldToHost() {
-        yields++
-      }
+  const source = {
+    ...input,
+    releaseInputBytes() {
+      this.data = new Uint8Array(0)
     }
-  )
+  }
+  const result = await io.readDocument(source, {
+    async yieldToHost() {
+      expect(source.data.byteLength).toBe(0)
+      yields++
+    }
+  })
   expect(yields).toBeGreaterThan(0)
   expect(result.graph.getNode('artwork')?.childIds).toEqual(['art'])
   expect(result.graph.getNode('art')?.vectorNetwork?.segments).toHaveLength(1)

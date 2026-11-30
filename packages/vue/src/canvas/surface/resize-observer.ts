@@ -1,16 +1,15 @@
 import { useResizeObserver } from '@vueuse/core'
-import type { CanvasKit } from 'canvaskit-wasm'
 import type { Ref } from 'vue'
 
 type ResizeObserverOptions = {
   canvasRef: Ref<HTMLCanvasElement | null>
-  getCanvasKitValue: () => CanvasKit | null
+  handleInitialSize: (canvas: HTMLCanvasElement) => boolean
   resizeCanvas: (canvas: HTMLCanvasElement) => void
 }
 
 export function useCanvasResizeObserver({
   canvasRef,
-  getCanvasKitValue,
+  handleInitialSize,
   resizeCanvas
 }: ResizeObserverOptions) {
   let resizeRaf = 0
@@ -21,7 +20,7 @@ export function useCanvasResizeObserver({
 
   useResizeObserver(canvasRef, () => {
     const canvas = canvasRef.value
-    if (!canvas || !getCanvasKitValue() || resizeRaf) return
+    if (!canvas || handleInitialSize(canvas) || resizeRaf) return
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = 0
       resizeCanvas(canvas)

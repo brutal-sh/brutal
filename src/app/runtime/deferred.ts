@@ -20,3 +20,42 @@ export function createDeferred<T>(): Deferred<T> {
   })
   return { promise, resolve, reject }
 }
+
+export function abortReason(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new DOMException('The operation was aborted', 'AbortError')
+}
+
+/** Detaches a caller from an in-flight operation and handles a late result or rejection. */
+export function abortPending<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void promise.catch(() => undefined)
+    return Promise.reject(abortReason(signal))
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort)
+    const onAbort = () => {
+      cleanup()
+      reject(abortReason(signal))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    void promise.then(
+      (value) => {
+        cleanup()
+        resolve(value)
+        return undefined
+      },
+      (error: unknown) => {
+        cleanup()
+        reject(
+          error instanceof Error
+            ? error
+            : new Error(typeof error === 'string' ? error : 'Operation failed', { cause: error })
+        )
+        return undefined
+      }
+    )
+  })
+}

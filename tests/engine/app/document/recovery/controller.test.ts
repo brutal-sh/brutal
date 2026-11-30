@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, jest, test } from 'bun:test'
 
-import { reactive, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 
 import { createEditor } from '@open-pencil/core'
 
@@ -69,6 +69,21 @@ function setup(
 }
 
 describe('document recovery controller', () => {
+  test('closing a recovery controller releases its pending snapshot timers', async () => {
+    jest.useFakeTimers()
+    const { version, recovery } = setup()
+    try {
+      version.value++
+      await nextTick()
+      expect(jest.getTimerCount()).toBe(2)
+      recovery.disposeRecovery()
+      expect(jest.getTimerCount()).toBe(0)
+    } finally {
+      recovery.disposeRecovery()
+      jest.useRealTimers()
+    }
+  })
+
   test('undo to the saved state removes only this document snapshot before clean close', async () => {
     const editor = createEditor()
     const changes = createDocumentChanges(editor)

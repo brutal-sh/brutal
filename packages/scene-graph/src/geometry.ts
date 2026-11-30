@@ -155,6 +155,7 @@ export function strokeOverflow(
   network?: VectorNetwork | null,
   shape?: StrokeShape
 ): number {
+  if (!strokes?.some((stroke) => stroke.visible)) return 0
   const line = shape?.type === 'LINE'
   // Open segments enclose nothing to take a side of, so their strokes draw centred; a network
   // with closed regions still strokes those on their side.
@@ -162,15 +163,13 @@ export function strokeOverflow(
   const open = network?.segments.some((_, index) => !enclosed.has(index)) ?? false
   const sided = !network || network.regions.length > 0
   let overflow = 0
-  for (const stroke of strokes ?? []) {
+  for (const stroke of strokes) {
     if (!stroke.visible) continue
     const align = sided ? stroke.align : 'CENTER'
     let extra = open ? stroke.weight / 2 : 0
     if (line || align === 'OUTSIDE') extra = stroke.weight
     else if (align === 'CENTER') extra = stroke.weight / 2
-    const miter = network
-      ? miterRatio(network, stroke.join ?? shape?.strokeJoin, shape?.strokeMiterLimit)
-      : 1
+    const miter = miterRatio(network, stroke.join ?? shape?.strokeJoin, shape?.strokeMiterLimit)
     overflow = Math.max(overflow, extra * miter)
   }
   // A line's heads sit on its stroke's middle, half a weight off the line.
@@ -194,7 +193,12 @@ function leaving(network: VectorNetwork, index: number, vertex: number): Vector 
  * angle θ mitres out to 1/sin(θ/2), unless that passes the miter limit and it bevels instead.
  * Corners are the vertices exactly two segments meet at, as the stroke joins them.
  */
-function miterRatio(network: VectorNetwork, join: StrokeJoin | undefined, limit = 4): number {
+function miterRatio(
+  network: VectorNetwork | null | undefined,
+  join: StrokeJoin | undefined,
+  limit = 4
+): number {
+  if (!network) return 1
   const meeting = new Map<number, number[]>()
   for (const [index, segment] of network.segments.entries()) {
     for (const vertex of new Set([segment.start, segment.end])) {
