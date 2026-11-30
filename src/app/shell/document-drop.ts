@@ -1,3 +1,4 @@
+import { platform } from '@tauri-apps/plugin-os'
 import { useEventListener } from '@vueuse/core'
 
 import { filterCanvasFiles } from '@open-pencil/vue/canvas/drop'
@@ -5,7 +6,8 @@ import { filterCanvasFiles } from '@open-pencil/vue/canvas/drop'
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import { isDesignTokenFileName } from '@/app/editor/tokens/design-tokens'
 import { importTokenFiles } from '@/app/editor/tokens/dialog'
-import { openDesignFile, openDesignFileBatch } from '@/app/shell/menu/files'
+import { openDesignFile, openDesignFileBatch, openFileFromPath } from '@/app/shell/menu/files'
+import { IS_TAURI } from '@/constants'
 
 interface DroppedFile {
   file: File
@@ -59,9 +61,8 @@ export function useDocumentDrop() {
     // Without this the browser would navigate away to show the file.
     event.preventDefault()
     // Classify each file itself: `getAsFile()` may return a new `File`, not one from `files`.
-    const dropped = droppedFiles(event.dataTransfer).filter(
-      ({ file }) => filterCanvasFiles([file]).length === 0
-    )
+    const files = droppedFiles(event.dataTransfer)
+    const dropped = files.filter(({ file }) => filterCanvasFiles([file]).length === 0)
     // Token files are imported into the open document's variables, as its Import button does.
     const tokens = dropped.filter(({ file }) => isDesignTokenFileName(file.name))
     const store = getActiveEditorStoreOrNull()
@@ -72,10 +73,35 @@ export function useDocumentDrop() {
       )
     const documents = dropped.filter((entry) => !store || !tokens.includes(entry))
     if (documents.length === 0) return
-    void openDesignFileBatch(
-      documents,
-      ({ file }) => file.name,
-      async ({ file, handle }) => openDesignFile(file, (await handle) ?? undefined)
-    )
+    void openDroppedDocuments(documents, files, event.isTrusted)
   })
+}
+
+async function openDroppedDocuments(
+  documents: DroppedFile[],
+  files: DroppedFile[],
+  trustedDrop: boolean
+) {
+  const nativePaths =
+    trustedDrop && IS_TAURI && platform() === 'macos' ? await claimNativeDocumentPaths(files) : []
+  await openDesignFileBatch(
+    documents,
+    ({ file }) => file.name,
+    async (document) => {
+      const path = nativePaths[files.indexOf(document)]
+      if (path) await openFileFromPath(path)
+      else await openDesignFile(document.file, (await document.handle) ?? undefined)
+    }
+  )
+}
+
+async function claimNativeDocumentPaths(files: DroppedFile[]): Promise<Array<string | null>> {
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return await invoke<Array<string | null>>('claim_native_document_drop', {
+      fileNames: files.map(({ file }) => file.name)
+    })
+  } catch {
+    return []
+  }
 }

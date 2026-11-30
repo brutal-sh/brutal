@@ -16,6 +16,7 @@ export function createDocumentSourceActions(options: DocumentSourceOptions) {
   const autosave = createSourceAutosave(saving)
   return {
     ...createSourceIdentityActions(context),
+    isNativeSourceUnchanged: context.nativeSource.isUnchanged,
     ...createSourceExternalSaves(saving),
     disposeDocumentIO: () => disposeSource(context, autosave),
     saveFigFile: (beforeWrite?: () => void) =>

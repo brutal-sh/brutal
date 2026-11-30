@@ -51,8 +51,11 @@ function fitPathNetwork(network: VectorNetwork, pen: PenNode, width: number, hei
     vertex.y = (vertex.y - vy) * sy
   }
   for (const segment of network.segments) {
-    segment.tangentStart = { x: segment.tangentStart.x * sx, y: segment.tangentStart.y * sy }
-    segment.tangentEnd = { x: segment.tangentEnd.x * sx, y: segment.tangentEnd.y * sy }
+    // The parser or clone already gave this network its own tangent objects.
+    segment.tangentStart.x *= sx
+    segment.tangentStart.y *= sy
+    segment.tangentEnd.x *= sx
+    segment.tangentEnd.y *= sy
   }
   return network
 }

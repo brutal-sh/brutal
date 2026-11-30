@@ -66,6 +66,8 @@ macro_rules! app_commands {
             crate::menu::native_menu_checked,
             crate::menu::set_native_menu_checked,
             crate::launch::take_pending_open,
+            #[cfg(target_os = "macos")]
+            crate::system::document_drop::claim_native_document_drop,
             crate::launch::take_pending_rooms,
             crate::system::env::sharing_disabled_by_env,
             #[cfg(target_os = "macos")]

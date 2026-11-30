@@ -178,9 +178,12 @@ export function createCanvasSurfaceManager({
   }
 
   function renderNow() {
-    if (!state.renderer || isDestroyed()) return
+    // The loader draws after fonts are ready. A resize or queued frame can arrive
+    // earlier, when drawing the scene would build caches that font loading invalidates.
+    if (!state.renderer?.fontsLoaded || isDestroyed()) return
     state.renderer.overlayObstacles = overlayObstacles()
     const view = options?.getRenderState?.() ?? editor.state
+    const layer = options?.layer ?? 'full'
     state.renderer.renderFromEditorState(
       view,
       editor.graph,
@@ -188,17 +191,17 @@ export function createCanvasSurfaceManager({
       canvasRef.value?.clientWidth ?? 0,
       canvasRef.value?.clientHeight ?? 0,
       shouldShowRulers(),
-      options?.layer ?? 'full',
+      layer,
       editor.isInteractiveEditing()
     )
     renderLoop.markRendered()
     options?.onFrame?.({ panX: view.panX, panY: view.panY, zoom: view.zoom })
     acknowledgePresentation()
     clearSceneBackingRenderTimer()
-    if (options?.layer === 'scene' && state.renderer.tiledScenePending) {
+    if (layer === 'scene' && state.renderer.tiledScenePending) {
       renderLoop.markDirty()
     }
-    if (options?.layer === 'scene' && state.renderer.sceneBackingNeedsCrispRender) {
+    if (layer === 'scene' && state.renderer.sceneBackingNeedsCrispRender) {
       const delay = Math.max(0, state.renderer.sceneBackingPreviewUntil - performance.now())
       sceneBackingRenderTimer = setTimeout(() => renderLoop.markDirty(), delay)
     }

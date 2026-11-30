@@ -16,7 +16,6 @@ import type { NodePaintContext } from '#core/canvas/scene/types'
 import { isolatesInnerShadows } from '#core/canvas/shadows'
 import { isLayerContainer } from '#core/canvas/shadows/silhouette'
 import { isPathTextWithStrokeGeometry, paintNodeStrokes } from '#core/canvas/strokes/paint'
-import { vectorStrokePaths } from '#core/canvas/strokes/vector'
 import { drawReflowedPathTextSilhouettes, isReflowedPathText } from '#core/canvas/text/derived'
 import { drawNoteFill } from '#core/canvas/text/notes'
 import { drawTextEmoji } from '#core/canvas/text/renderer'
@@ -216,19 +215,14 @@ export function paintShapeContent(
   ...[graph, afterFills]: [graph: SceneGraph, afterFills?: () => void]
 ): void {
   const context = { r, canvas, node, graph }
-  const paths = {
-    saved: node.strokeGeometry.length > 0 ? r.getStrokeGeometry(node) : null,
-    vector: node.type === 'VECTOR' ? r.getVectorPaths(node) : null,
-    runs: node.type === 'VECTOR' ? vectorStrokePaths(r, node) : null
-  }
   const pathTextStrokeFirst = isPathTextWithStrokeGeometry(node)
   const reflowedPathText = isReflowedPathText(node)
-  if (pathTextStrokeFirst) paintNodeStrokes(context, paths)
+  if (pathTextStrokeFirst) paintNodeStrokes(context)
   if (reflowedPathText) {
     forVisibleStrokes(r, node, graph, (stroke, color) =>
       drawReflowedPathTextSilhouettes(r, canvas, node, stroke, color)
     )
   }
   paintShapeFills(context, afterFills)
-  if (!pathTextStrokeFirst && !reflowedPathText) paintNodeStrokes(context, paths)
+  if (!pathTextStrokeFirst && !reflowedPathText) paintNodeStrokes(context)
 }

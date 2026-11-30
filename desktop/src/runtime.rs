@@ -31,6 +31,15 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
         }));
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.on_page_load(|view, payload| {
+            if view.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Finished
+            {
+                let _ = crate::system::document_drop::install(view);
+            }
+        });
+    }
     builder.plugin(tauri_plugin_deep_link::init())
 }
 

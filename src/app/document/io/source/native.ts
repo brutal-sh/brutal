@@ -65,6 +65,12 @@ export function createNativeSource(read = readHash, identify = readIdentity) {
       version = path === null ? null : { path, hash, recovered: true }
     },
     getHash: (path: string) => (version?.path === path ? version.hash : undefined),
+    isUnchanged: async (path: string) => {
+      const original = version
+      if (original?.path !== path || original.hash === undefined) return false
+      const onDisk = await read(path)
+      return version === original && onDisk === original.hash
+    },
     async prepareWrite(path: string, data: Uint8Array) {
       const nextHash = await hashNativeSource(data)
       const original = version
