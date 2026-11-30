@@ -216,6 +216,17 @@ function miterRatio(network: VectorNetwork, join: StrokeJoin | undefined, limit 
   return ratio
 }
 
+/** Matches the canvas edge falloff measured on Figma 126 blur and shadow exports. */
+export const FIGMA_BLUR_SIGMA_PER_RADIUS = 0.43
+const PEN_BLUR_SIGMA_PER_RADIUS = 0.5
+
+export function blurEffectSigma(effect: Pick<Effect, 'radius' | 'blurRadiusMode'>): number {
+  return (
+    effect.radius *
+    (effect.blurRadiusMode === 'PEN' ? PEN_BLUR_SIGMA_PER_RADIUS : FIGMA_BLUR_SIGMA_PER_RADIUS)
+  )
+}
+
 export function effectOverflow(effects?: Effect[]) {
   let left = 0
   let right = 0
@@ -231,7 +242,9 @@ export function effectOverflow(effects?: Effect[]) {
     ) {
       continue
     }
-    const blurSpread = effect.radius + effect.spread
+    const reach =
+      effect.blurRadiusMode === 'PEN' ? Math.ceil(3 * blurEffectSigma(effect)) : effect.radius
+    const blurSpread = reach + effect.spread
     left = Math.max(left, blurSpread + Math.max(0, -effect.offset.x))
     right = Math.max(right, blurSpread + Math.max(0, effect.offset.x))
     top = Math.max(top, blurSpread + Math.max(0, -effect.offset.y))

@@ -205,7 +205,8 @@ function inspectPluginContent(node: SceneNode, add: NodeProblem) {
         OPEN_PENCIL_PLUGIN_DATA.meshPaints,
         OPEN_PENCIL_PLUGIN_DATA.deferredFill,
         OPEN_PENCIL_PLUGIN_DATA.hugFallback,
-        OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution
+        OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution,
+        OPEN_PENCIL_PLUGIN_DATA.mainAxisGapMode
       ])
     ).length
   )
@@ -227,13 +228,9 @@ function inspectNodeFeatures(node: SceneNode, add: NodeProblem) {
     add('strokes', 'Text strokes are not supported by the .pen reader.')
   if (
     node.type === 'GROUP' &&
-    (node.fills.length ||
-      node.strokes.length ||
-      node.effects.length ||
-      node.layoutMode !== 'NONE' ||
-      node.clipsContent)
+    (node.fills.length || node.strokes.length || node.layoutMode !== 'NONE' || node.clipsContent)
   )
-    add('type', 'Groups with their own paint, effects, clipping or layout are not supported.')
+    add('type', 'Groups with their own paint, clipping or layout are not supported.')
   inspectLayout(node, add)
 }
 

@@ -36,7 +36,7 @@ import {
 import { openAISetup } from '@/app/ai/models/settings/onboarding/dialog'
 import { didHitStepLimit } from '@/app/ai/tools'
 import { cloudBillingURL } from '@/app/cloud/integration'
-import { getActiveEditorStore } from '@/app/editor/active-store'
+import { getActiveEditorStore, useEditorStore } from '@/app/editor/active-store'
 import { homeCreation, takeHomeCreation } from '@/app/home/creation'
 import { useDateFormat } from '@/app/i18n/date'
 import { openSettingsDialog } from '@/app/settings/dialog'
@@ -82,6 +82,7 @@ const emit = defineEmits<{ showChat: [] }>()
 const { ai, common, menu } = useI18n()
 const dates = useDateFormat()
 const runLocation = useChatRunLocation()
+const editor = useEditorStore()
 
 const chat = shallowRef<Chat<UIMessage> | null>(null)
 const submission = useChatSubmission({
@@ -110,7 +111,6 @@ const submission = useChatSubmission({
 })
 
 const chatInput = useTemplateRef<{
-  restoreDraft: (submission: ChatSubmission) => void
   dropFiles: (files: File[]) => void
 }>('chatInput')
 const panel = useTemplateRef<HTMLElement>('panel')
@@ -153,13 +153,19 @@ watch(
 onScopeDispose(() => composerAnimation?.cancel())
 
 let viewGeneration = 0
+let viewClosed = false
+onScopeDispose(() => {
+  viewClosed = true
+  submission.cancel()
+})
 
 /** Puts an unsent message back only in the conversation it was written in. */
 async function submitMessage(message: ChatSubmission) {
   const generation = viewGeneration
   if (await submission.submit(message)) return
-  if (generation === viewGeneration) chatInput.value?.restoreDraft(message)
-  else for (const image of message.images) revokeImagePreviewURL(image.previewURL)
+  if (generation === viewGeneration || viewClosed || getActiveEditorStore() !== editor) {
+    editor.chatDraft.restoreUnsent(message)
+  } else for (const image of message.images) revokeImagePreviewURL(image.previewURL)
 }
 // Restoring local history must not open a provider connection or read credentials.
 void history.initialize().catch(() => {
@@ -167,6 +173,10 @@ void history.initialize().catch(() => {
 })
 
 const messages = computed(() => chat.value?.messages ?? history.messages.value)
+const transcript = computed(() => {
+  const pending = submission.preview.value
+  return pending ? [...messages.value, pending] : messages.value
+})
 const savedChats = computed(() => {
   const documentId = chatDocumentId(getActiveEditorStore())
   return history.conversations.value.map((conversation) => ({
@@ -372,7 +382,7 @@ function sendOrQueue(message: ChatSubmission, afterWork: boolean) {
     const unsupported = message.images.length || message.nodes.length || message.files?.length
     if (unsupported) {
       toast.error(ai.value.parallelDesignTextOnly)
-      chatInput.value?.restoreDraft(message)
+      editor.chatDraft.restoreUnsent(message)
       return
     }
     const started = startParallelDesign(
@@ -383,7 +393,7 @@ function sendOrQueue(message: ChatSubmission, afterWork: boolean) {
     )
     if (!started) {
       toast.error(ai.value.parallelDesignFailed)
-      chatInput.value?.restoreDraft(message)
+      editor.chatDraft.restoreUnsent(message)
       return
     }
     twoVersions.value = false
@@ -579,7 +589,7 @@ function handleStop() {
               {{ ai.chatInterrupted }}
             </p>
             <ChatTranscript
-              :messages="messages"
+              :messages="transcript"
               :status="status"
               :show-continue="showContinue"
               :queued="queuedMessages"

@@ -134,7 +134,7 @@ export async function clearDownloadedFontCache(): Promise<void> {
 }
 
 export async function fallbackPackStatus(): Promise<FallbackPackStatus> {
-  if (!isTauri()) return { count: 0, byteLength: 0, missing: ['cjk', 'arabic'] }
+  if (!isTauri()) return { count: 0, byteLength: 0, updatedAt: null, missing: ['cjk', 'arabic'] }
   return readFallbackPackStatus()
 }
 

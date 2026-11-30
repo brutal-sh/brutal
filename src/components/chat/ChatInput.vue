@@ -4,12 +4,12 @@ import { computed, useTemplateRef } from 'vue'
 import { useSelectionState } from '@open-pencil/vue/editor/selection-state'
 import { useI18n } from '@open-pencil/vue/i18n'
 
-import { revokeImagePreviewURL } from '@/app/ai/attachment/image/prepare'
 import { MAX_IMAGE_ATTACHMENTS } from '@/app/ai/attachment/image/types'
 import { takeBackMessages } from '@/app/ai/chat/queue'
 import type { ChatSubmission } from '@/app/ai/chat/submission/types'
 import { useAIChat } from '@/app/ai/chat/use'
 import type { AIModelProfileId } from '@/app/ai/models'
+import { useEditorStore } from '@/app/editor/active-store'
 import { openSettingsDialog } from '@/app/settings/dialog'
 import ChatCreditBalance from '@/components/chat/ChatCreditBalance.vue'
 import ChatProfileSelect from '@/components/chat/ChatProfileSelect.vue'
@@ -26,6 +26,7 @@ import ChatComposer from './ChatComposer.vue'
 
 const { providerID } = useAIChat()
 const { editor, selectedIds } = useSelectionState()
+const { chatDraft } = useEditorStore()
 const { ai } = useI18n()
 
 const {
@@ -51,6 +52,7 @@ const emit = defineEmits<{
 }>()
 
 const attachments = useAttachmentDrafts({
+  draft: chatDraft,
   editor,
   selectedIds,
   reportError: (message) => emit('error', message)
@@ -72,7 +74,6 @@ const {
 } = attachments
 
 const composer = useTemplateRef<{
-  restoreDraft: (text: string) => boolean
   insert: (text: string) => void
 }>('composer')
 
@@ -87,12 +88,6 @@ function takeBack(): string | null {
   if (taken.length === 0) return null
   for (const submission of taken) restoreSubmission(submission)
   return taken.map((submission) => submission.displayText).join('\n')
-}
-
-/** Puts back an unsent message with its attachments; releases them if newer text replaced it. */
-function restoreDraft(submission: ChatSubmission): void {
-  if (composer.value?.restoreDraft(submission.displayText)) restoreSubmission(submission)
-  else for (const image of submission.images) revokeImagePreviewURL(image.previewURL)
 }
 
 /** A reply is on its way, so the credit balance waits to update until it ends. */
@@ -115,7 +110,7 @@ function dropFiles(files: File[]): void {
   void addFiles(files)
 }
 
-defineExpose({ restoreDraft, dropFiles })
+defineExpose({ dropFiles })
 
 const isAgentProvider = computed(
   () => providerID.value.startsWith('acp:') || providerID.value === 'harness:pi'
@@ -128,6 +123,8 @@ const isAgentProvider = computed(
     :status="status"
     :disabled="disabled || preparing"
     :compact="compact"
+    :draft-text="chatDraft.text"
+    :has-selection="canMentionSelection"
     :completions="completions"
     :take-back="takeBack"
     @submit="(text, afterWork) => emit('submit', takeSubmission(text), afterWork)"

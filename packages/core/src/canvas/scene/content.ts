@@ -1,14 +1,14 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { renderBooleanOperation } from '#core/canvas/boolean'
-import { blurSigma } from '#core/canvas/effects'
 import { renderMaskedChildIds } from '#core/canvas/masks'
 import type { RenderOverlays } from '#core/canvas/renderer'
 import { applyNodeTransforms } from '#core/canvas/scene/geometry'
 import type { SceneCanvas } from '#core/canvas/scene/types'
 
-interface ChildPlacement {
+export interface ChildPlacement {
   position: Vector
   transformed: boolean
 }
@@ -50,7 +50,7 @@ function renderMaskNodeContent(
     const padding = (blur?.radius ?? 0) * 2
     r.opacityPaint.setAlphaf(node.opacity)
     r.opacityPaint.setBlendMode(r.ck.BlendMode.SrcOver)
-    r.opacityPaint.setImageFilter(blur ? r.getCachedBlur(blurSigma(blur.radius)) : null)
+    r.opacityPaint.setImageFilter(blur ? r.getCachedBlur(blurEffectSigma(blur)) : null)
     canvas.saveLayer(
       r.opacityPaint,
       r.ck.LTRBRect(-padding, -padding, node.width + padding, node.height + padding)

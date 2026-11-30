@@ -65,6 +65,16 @@ Keyboard shortcuts for the editor. ✅ = implemented.
 | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>C</kbd> | Copy Properties      | ✅     |
 | <kbd>⌥</kbd><kbd>⌘</kbd><kbd>V</kbd> | Paste Properties     | ✅     |
 
+## Text alignment on macOS
+
+These shortcuts work with a text layer selected or while editing its text.
+
+| Shortcut                             | Action           |
+| ------------------------------------ | ---------------- |
+| <kbd>⌘</kbd><kbd>⌥</kbd><kbd>L</kbd> | Align text left  |
+| <kbd>⌘</kbd><kbd>⌥</kbd><kbd>T</kbd> | Center text      |
+| <kbd>⌘</kbd><kbd>⌥</kbd><kbd>R</kbd> | Align text right |
+
 ## View
 
 | Shortcut                             | Action                  | Status |

@@ -4,6 +4,7 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 
+import type { InterfaceTheme } from '#core/constants'
 import {
   getPageColor,
   setDefaultPageBackground,
@@ -86,8 +87,19 @@ export function componentSetPages(graph: SceneGraph, pageId: string): string[] {
 export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
   const pageViewportStore = createPageViewportStore(ctx)
   const pageLayouts = createPageLayouts(ctx)
+  function getPageCanvasColor(pageId: string) {
+    return getPageColor(ctx.graph.getNode(pageId), ctx.state.theme)
+  }
+
   function syncPageColor() {
-    ctx.state.pageColor = getPageColor(ctx.graph.getNode(ctx.state.currentPageId))
+    ctx.state.pageColor = getPageCanvasColor(ctx.state.currentPageId)
+  }
+
+  function setInterfaceTheme(theme: InterfaceTheme) {
+    if (ctx.state.theme === theme) return
+    ctx.state.theme = theme
+    syncPageColor()
+    ctx.requestRender()
   }
   syncPageColor()
   ctx.onEditorEvent('graph:replaced', syncPageColor)
@@ -395,6 +407,8 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     deletePage,
     movePage,
     renamePage,
+    getPageCanvasColor,
+    setInterfaceTheme,
     setPageColor,
     clearPageViewports
   }

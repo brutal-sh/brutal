@@ -99,7 +99,10 @@ export function useFontSettings(actions: FontSettingsActions = defaultActions) {
       packFileCount.value = packs.count
       cacheCount.value = summary.count + packs.count
       cacheByteLength.value = summary.byteLength + packs.byteLength
-      cacheUpdatedAt.value = summary.updatedAt
+      cacheUpdatedAt.value =
+        packs.updatedAt === null
+          ? summary.updatedAt
+          : Math.max(packs.updatedAt, summary.updatedAt ?? packs.updatedAt)
       accessState.value = actions.localFontAccessState()
     } finally {
       if (busyAction.value === 'refresh') busyAction.value = null

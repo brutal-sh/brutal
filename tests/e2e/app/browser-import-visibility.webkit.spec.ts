@@ -20,7 +20,7 @@ import { repoPath } from '#tests/helpers/paths'
 
 const extractor = await readFile(repoPath('desktop/src/network/browser/extract.js'), 'utf8')
 
-async function readFixture(page: Page, body: string) {
+async function readFixture(page: Page, body: string, macOS = false) {
   const route = '/editable-visibility-fixture'
   await page.route(`**${route}`, (request) =>
     request.fulfill({
@@ -30,12 +30,14 @@ async function readFixture(page: Page, body: string) {
     })
   )
   await page.goto(route)
-  return readCurrentPage(page)
+  return readCurrentPage(page, macOS)
 }
 
-async function readCurrentPage(page: Page) {
+async function readCurrentPage(page: Page, macOS = false) {
   const requestId = randomUUID()
-  const raw: unknown = await page.evaluate(`(${extractor})(${JSON.stringify(requestId)})`)
+  const raw: unknown = await page.evaluate(
+    `(${extractor})(${JSON.stringify(requestId)}, false, 'extract', location.href, ${macOS})`
+  )
   return validateExtractedPage(raw, requestId, page.url())
 }
 
@@ -108,6 +110,31 @@ test('imports what browsers paint when disclosure content and accessibility text
   const { graph } = extractedPageToGraph(result)
   const textLayers = [...graph.getAllNodes()].filter((node) => node.type === 'TEXT')
   expect(textLayers.map((node) => node.text?.trim())).toEqual(visibleText)
+})
+
+test('retains the macOS WebKit default face and explicit font family names', async ({ page }) => {
+  const result = await readFixture(
+    page,
+    `<h1 lang="en">Default heading</h1>
+    <p>Default paragraph</p>
+    <p lang="ja">Japanese default</p>
+    <p lang="zh-Hant">Traditional Han default</p>
+    <p lang="zh-Hans">Simplified Han default</p>
+    <p lang="ko">Korean default</p>
+    <p style="font-family: 'Missing Named Test Face'">Explicit face</p>`,
+    true
+  )
+  const { graph } = extractedPageToGraph(result)
+  const text = [...graph.getAllNodes()].filter((node) => node.type === 'TEXT')
+  expect(text.map((node) => [node.text, node.fontFamily, node.fontWeight])).toEqual([
+    ['Default heading', 'Times', 700],
+    ['Default paragraph', 'Times', 400],
+    ['Japanese default', 'Hiragino Mincho ProN', 400],
+    ['Traditional Han default', 'Songti TC', 400],
+    ['Simplified Han default', 'Songti SC', 400],
+    ['Korean default', 'AppleMyungjo', 400],
+    ['Explicit face', 'Missing Named Test Face', 400]
+  ])
 })
 
 test('keeps diagnostics for visible clips and currently opened disclosure contents', async ({

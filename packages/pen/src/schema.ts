@@ -144,10 +144,7 @@ function createPenSchemas(project: boolean) {
     }, 'Mesh colors and points must match its dimensions.')
   )
 
-  const penShaderPaintSchema = object({
-    type: v.literal('shader'),
-    ...paintBase,
-    opacity: v.optional(numSchema),
+  const shaderFields = {
     url: v.pipe(v.string(), v.maxLength(16384)),
     uniforms: v.optional(v.record(v.string(), shaderUniformValueSchema)),
     /** Brutal source snapshot; Pen uses the ordinary URL beside it. */
@@ -155,6 +152,13 @@ function createPenSchemas(project: boolean) {
     openPenShaderError: v.optional(
       v.pipe(v.string(), v.nonEmpty(), v.maxLength(MAX_FRAGMENT_ERROR_LENGTH))
     )
+  }
+
+  const penShaderPaintSchema = object({
+    type: v.literal('shader'),
+    ...paintBase,
+    opacity: v.optional(numSchema),
+    ...shaderFields
   })
 
   /** Any paint type this reader does not draw. */
@@ -190,8 +194,7 @@ function createPenSchemas(project: boolean) {
     cap: v.optional(strSchema)
   })
 
-  const effectSchema = object({
-    type: strSchema,
+  const effectFields = {
     enabled: v.optional(boolSchema),
     radius: v.optional(numSchema),
     shadowType: v.optional(choice(['inner', 'outer'])),
@@ -201,7 +204,24 @@ function createPenSchemas(project: boolean) {
     spread: v.optional(numSchema),
     color: v.optional(strSchema),
     blendMode: v.optional(strSchema)
+  }
+  const penShaderEffectSchema = object({
+    type: v.literal('shader'),
+    ...effectFields,
+    ...shaderFields
   })
+  const effectSchema = v.union([
+    penShaderEffectSchema,
+    object({
+      type: project
+        ? v.pipe(
+            strSchema,
+            v.check((type) => type !== 'shader')
+          )
+        : strSchema,
+      ...effectFields
+    })
+  ])
 
   const sizeSchema = numSchema
   const paddingSchema = v.union([
@@ -338,9 +358,11 @@ function createPenSchemas(project: boolean) {
 
   return {
     nodeFields,
+    penNodeSchema: nodeSchema,
     penDocumentSchema,
     penMeshPaintSchema,
     penShaderPaintSchema,
+    penShaderEffectSchema,
     variableSchema,
     variableScalarSchema,
     paintSchema,
@@ -354,7 +376,14 @@ function createPenSchemas(project: boolean) {
 }
 
 const legacy = createPenSchemas(false)
-export const { penDocumentSchema, penMeshPaintSchema, penShaderPaintSchema } = legacy
+export const {
+  penDocumentSchema,
+  penNodeSchema,
+  penMeshPaintSchema,
+  penShaderPaintSchema,
+  penShaderEffectSchema
+} = legacy
+export const penVariablesSchema = v.record(strSchema, legacy.variableSchema)
 export const currentPenProjectionSchema = createPenSchemas(true).penDocumentSchema
 
 export type PenDocument = v.InferOutput<typeof penDocumentSchema>

@@ -5,9 +5,11 @@ import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { drawLayoutGrids } from '#core/canvas/layout-grids'
 import type { SkiaRenderer, RenderOverlays } from '#core/canvas/renderer'
-import { renderNodeContent, renderChildren } from '#core/canvas/scene/content'
+import { renderNodeContent, renderChildren, type ChildPlacement } from '#core/canvas/scene/content'
 import { applyNodeTransforms, isCulled, hasNodeTransform } from '#core/canvas/scene/geometry'
 import { beginNodeLayers, finishNodeLayers } from '#core/canvas/scene/layers'
+import { isActiveShaderEffect, renderPostEffects } from '#core/canvas/scene/post-effects'
+import type { SceneCanvas } from '#core/canvas/scene/types'
 import { renderLayerShadows } from '#core/canvas/shadows'
 import { stickyPlaceholderNode } from '#core/canvas/text/placeholder'
 import { projectedNode } from '#core/geometry'
@@ -85,26 +87,76 @@ export function renderNode(
     return
   }
 
-  canvas.save()
-  canvas.translate(node.x, node.y)
-
   const context = { r, canvas, graph }
-  const layers = beginNodeLayers(context, node, overlays)
-
-  applyNodeTransforms(canvas, node, overlays)
-  renderLayerShadows(r, canvas, graph, node, 'behind')
-  renderNodeContent(context, node, overlays)
-  drawLayoutGrids(r, canvas, node)
-  renderChildren(context, node, overlays, {
+  const placement = {
     position,
     transformed:
       hasTransformedAncestor || hasNodeTransform(projectedNode(node, overlays.rotationPreview))
-  })
-  renderLayerShadows(r, canvas, graph, node, 'front')
+  }
 
-  finishNodeLayers(context, layers)
-  canvas.restore()
+  canvas.save()
+  try {
+    canvas.translate(node.x, node.y)
+    const postEffect = tryPostEffects(context, node, overlays, placement)
+    const layers = beginNodeLayers(context, node, overlays, postEffect !== null)
+    try {
+      applyNodeTransforms(canvas, node, overlays)
+      if (postEffect) {
+        const { image, rect } = postEffect
+        canvas.drawImageRectOptions(
+          image,
+          r.ck.LTRBRect(0, 0, image.width(), image.height()),
+          rect,
+          r.ck.FilterMode.Linear,
+          r.ck.MipmapMode.None,
+          null
+        )
+        drawLayoutGrids(r, canvas, node)
+      } else {
+        drawNodeArtwork(context, node, overlays, placement)
+      }
+    } finally {
+      postEffect?.image.delete()
+      finishNodeLayers(context, layers)
+    }
+  } finally {
+    canvas.restore()
+  }
 }
+
+function drawNodeArtwork(
+  context: SceneCanvas,
+  node: SceneNode,
+  overlays: RenderOverlays,
+  placement: ChildPlacement
+): void {
+  const { r, canvas, graph } = context
+  renderLayerShadows(r, canvas, graph, node, 'behind')
+  renderNodeContent(context, node, overlays)
+  drawLayoutGrids(r, canvas, node)
+  renderChildren(context, node, overlays, placement)
+  renderLayerShadows(r, canvas, graph, node, 'front')
+}
+
+function tryPostEffects(
+  context: SceneCanvas,
+  node: SceneNode,
+  overlays: RenderOverlays,
+  placement: ChildPlacement
+) {
+  if (!node.effects.some(isActiveShaderEffect)) return null
+  try {
+    return renderPostEffects(context, node, overlays, (canvas) =>
+      drawNodeArtwork({ ...context, canvas }, node, overlays, placement)
+    )
+  } catch (error) {
+    // A preview may still show the editable artwork when a shader fails; an isolated render must
+    // report the failure instead of handing the user a successful export with the effect missing.
+    if (context.r.renderingIsolatedScene) throw error
+    return null
+  }
+}
+
 const RESUMABLE_SUBTREE_NODES = 64
 
 export function canResumeRecording(

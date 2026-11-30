@@ -8,6 +8,7 @@ export type AppCollapsibleUI = ComponentUI<CollapsibleTheme>
 
 export interface AppCollapsibleProps {
   label?: string
+  triggerTabIndex?: number
   class?: HTMLAttributes['class']
   ui?: AppCollapsibleUI
 }
@@ -25,7 +26,7 @@ import { computed, normalizeClass, useAttrs } from 'vue'
 
 import { collapsible } from './collapsible'
 
-const { ui, class: className } = defineProps<AppCollapsibleProps>()
+const { ui, class: className, triggerTabIndex } = defineProps<AppCollapsibleProps>()
 defineSlots<AppCollapsibleSlots>()
 defineOptions({ inheritAttrs: false })
 
@@ -44,6 +45,7 @@ const styles = computed(() => collapsible())
     <div :class="styles.header({ class: ui?.header })">
       <CollapsibleTrigger
         :aria-label="label"
+        :tabindex="triggerTabIndex"
         :class="styles.trigger({ class: ui?.trigger })"
         data-slot="trigger"
       >

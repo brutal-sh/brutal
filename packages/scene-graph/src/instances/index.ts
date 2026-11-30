@@ -16,7 +16,6 @@ import { createInstanceSyncContext, groupCopyRemovals, removeLeftoverCopies } fr
 import { canCreateInstance } from './cycles'
 import { INSTANCE_OVERRIDE_FIELDS, INSTANCE_SYNC_PROPS } from './fields'
 import {
-  clearInstanceOverrides,
   cloneInstanceOverrideState,
   getInstanceOverride,
   hasInstanceOverride as hasNodeInstanceOverride,
@@ -33,6 +32,7 @@ import {
 import { enclosingInstanceOverrideFields, syncChildren } from './sync'
 
 export { canCreateInstance, createsComponentCycle, cycleSafeParent } from './cycles'
+export { detachInstance } from './detach'
 export { instanceMainComponent } from './main-component'
 export {
   INSTANCE_FOLLOWED_FIELDS,
@@ -243,17 +243,6 @@ function syncInstancesOf(
   } finally {
     syncing.delete(componentId)
   }
-}
-
-export function detachInstance(graph: SceneGraph, instanceId: string): void {
-  const node = graph.nodes.get(instanceId)
-  if (node?.type !== 'INSTANCE') return
-  if (node.componentId) {
-    graph.instanceIndex.get(node.componentId)?.delete(instanceId)
-  }
-  node.type = 'FRAME'
-  node.componentId = null
-  clearInstanceOverrides(node.instanceOverrides)
 }
 
 export function getMainComponent(graph: SceneGraph, instanceId: string): SceneNode | undefined {

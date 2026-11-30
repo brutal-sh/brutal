@@ -62,6 +62,7 @@ const review = computed(() => {
   >
     <AppCheckbox
       v-if="selecting"
+      tabindex="0"
       :class="styles.rowCheckbox()"
       :ariaLabel="messages.selectFinding({ layer: row.layerName })"
       :model-value="checked"
@@ -74,6 +75,7 @@ const review = computed(() => {
       :data-selected="row.selected ? '' : undefined"
       :data-missing="row.missing ? '' : undefined"
       :aria-current="row.selected ? 'true' : undefined"
+      tabindex="0"
       :class="styles.row()"
       @click="emit('open')"
     >
@@ -113,7 +115,7 @@ const review = computed(() => {
         Aa
       </span>
       <span>{{ messages.contrastPreviewRatio({ ratio: contrast.ratio }) }}</span>
-      <button type="button" :class="styles.contrastApply()" @click="emit('fix')">
+      <button type="button" tabindex="0" :class="styles.contrastApply()" @click="emit('fix')">
         {{ contrast.label }}
       </button>
     </div>
@@ -122,6 +124,7 @@ const review = computed(() => {
         variant="outline"
         color="primary"
         size="xs"
+        tabindex="0"
         :class="styles.rowActionLabel()"
         @click="emit('fix')"
       >
@@ -130,7 +133,7 @@ const review = computed(() => {
     </div>
     <div v-else-if="review" :class="styles.rowReview()">
       <span>{{ review }}</span>
-      <AppButton variant="outline" size="xs" @click="emit('open')">
+      <AppButton variant="outline" size="xs" tabindex="0" @click="emit('open')">
         {{ messages.reviewSelectLayer }}
       </AppButton>
     </div>

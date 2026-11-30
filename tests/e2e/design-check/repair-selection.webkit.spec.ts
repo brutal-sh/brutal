@@ -69,16 +69,25 @@ function redChannels(page: Page, ids: string[]) {
 
 test('the text size fix is visible before hover and undo restores the warning', async () => {
   const ids = await makeTextFixtures(editor.page, { count: 1, contrast: false })
-  const panel = await openChecks(editor.page)
+  await editor.page.keyboard.press('ControlOrMeta+k')
+  const search = editor.page.getByRole('searchbox', { name: 'Search commands' })
+  await search.fill('Design checks')
+  await search.press('Enter')
+  const panel = editor.page.getByRole('region', { name: 'Lint' })
+  await expect(panel).toBeFocused()
   await expect(panel.getByText('Small text')).toBeVisible()
   const apply = panel.getByRole('button', { name: 'Fix text size to 12 px' })
   await expect(apply).toBeVisible()
   expect(await textSizes(editor.page, ids)).toEqual([11])
-  await apply.focus()
+  for (let step = 0; step < 20; step++) {
+    if (await apply.evaluate((button) => button === document.activeElement)) break
+    await editor.page.keyboard.press('Tab')
+  }
   await expect(apply).toBeFocused()
   await apply.press('Enter')
   await expect.poll(() => textSizes(editor.page, ids)).toEqual([12])
   await expect(panel.getByText('Small text')).toHaveCount(0)
+  await expect(panel).toBeFocused()
   await editor.canvas.undo()
   await expect(panel.getByText('Small text')).toBeVisible()
   expect(await textSizes(editor.page, ids)).toEqual([11])

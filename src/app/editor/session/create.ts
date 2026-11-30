@@ -5,6 +5,7 @@ import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { createShaderRasterizer } from '@open-pencil/vue/canvas/surface'
 
+import { createChatDraft } from '@/app/ai/chat/draft'
 import { useCollabIdentity } from '@/app/collab/identity'
 import { recordPreparationOutcome } from '@/app/diagnostics'
 import {
@@ -139,7 +140,7 @@ function buildEditorStore(initialGraph?: SceneGraph) {
   // ─── Public API ───────────────────────────────────────────────
   // Spread all core Editor methods, then override getters and add app-specific.
 
-  const panes = createCanvasPaneRegistry(state)
+  const panes = createCanvasPaneRegistry(state, editor.getPageCanvasColor)
 
   async function switchPage(
     pageId: string,
@@ -211,6 +212,7 @@ function buildEditorStore(initialGraph?: SceneGraph) {
   const store = {
     ...editor,
     state,
+    chatDraft: createChatDraft(),
     preparationController,
     canvasReady: canvasReadiness.promise,
     markCanvasReady: () => canvasReadiness.resolve(undefined),

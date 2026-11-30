@@ -18,7 +18,7 @@ export function createDocumentSourceConnection(options: DocumentSourceConnection
     getFilePath: sourceState.getFilePath,
     getFileHandle: sourceState.getFileHandle,
     hasUnsavedChanges: () => sourceActions.hasUnsavedChanges(),
-    captureVersion: () => captureVersion(),
+    captureVersion: () => sourceActions.captureVersion(),
     markDocumentSaved: () => sourceActions.markDocumentSaved(),
     setNativeSourceVersion: (path, hash) => sourceActions.setNativeSourceVersion(path, hash)
   })
@@ -30,7 +30,7 @@ export function createDocumentSourceConnection(options: DocumentSourceConnection
       void reload.reloadFromDisk()
     }
   })
-  const { captureVersion, ...sourceActions } = createDocumentSourceActions({
+  const sourceActions = createDocumentSourceActions({
     ...options,
     ...watching,
     ...sourceState,

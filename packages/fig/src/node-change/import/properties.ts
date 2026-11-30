@@ -20,6 +20,8 @@ import {
   extractPluginData,
   restoreMeshPaints,
   restoreIconFills,
+  restorePenBlurRadii,
+  restoreShaderEffects,
   extractPluginRelaunchData
 } from '../plugin-data'
 import { extractNodeStatus } from '../status'
@@ -110,7 +112,7 @@ export function convertAppearanceProps(
     ),
     strokeWeight: nc.strokeWeight ?? DEFAULT_STROKE_WEIGHT,
     strokeAlign: convertStrokeAlign(nc.strokeAlign),
-    effects: convertEffects(nc.effects),
+    effects: restoreShaderEffects(nc, restorePenBlurRadii(nc, convertEffects(nc.effects))),
     layoutGrids: convertLayoutGrids(nc.layoutGrids),
     guides: importCanvasGuides(nc.guides),
     fillStyleId: styleRefId(nc.styleIdForFill),

@@ -1,3 +1,5 @@
+import * as v from 'valibot'
+
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { colorToHex8 } from '@open-pencil/scene-graph/color'
 import { getNodeLocalMatrix } from '@open-pencil/scene-graph/coordinate'
@@ -7,13 +9,20 @@ import { authoredLayoutSizing, layoutJustification } from '@open-pencil/scene-gr
 import Matrix from '@open-pencil/scene-graph/matrix'
 import {
   OPEN_PENCIL_PLUGIN_DATA,
+  hasPluginData,
   readPluginData,
   withoutPluginData
 } from '@open-pencil/scene-graph/plugin-data'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { vectorNetworkPaths } from '@open-pencil/scene-graph/vector-network'
 
-import type { PenDocument, PenNode } from '../schema'
+import {
+  penNodeSchema,
+  penVariablesSchema,
+  type PenDocument,
+  type PenNode,
+  type PenVariable
+} from '../schema'
 import { writePenSlideMetadata } from '../slide-order'
 import {
   documentDiagnostics,
@@ -65,12 +74,32 @@ function includesNote(node: PenNode): boolean {
   return node.children?.some(includesNote) ?? false
 }
 
+function canWriteHeldConditions(
+  definition: PenVariable,
+  themes: NonNullable<PenDocument['themes']>,
+  imports: PenDocument['imports']
+): boolean {
+  if (!Array.isArray(definition.value)) return true
+  return definition.value.every((entry) =>
+    Object.entries(entry.theme ?? {}).every(([axis, value]) => {
+      const delimiter = axis.indexOf(':')
+      return (
+        themes[axis]?.includes(value) ||
+        (delimiter > 0 && Object.hasOwn(imports ?? {}, axis.slice(0, delimiter)))
+      )
+    })
+  )
+}
+
 /**
  * A bounded editable .pen interchange document, not a native save replacement.
  * Throws structured diagnostics before returning any output if content is unsupported.
  */
 export function writePenDocument(graph: SceneGraph): PenDocument {
   const diagnostics = documentDiagnostics(graph)
+  const rootData = graph.getNode(graph.rootId)?.pluginData
+  const imports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports)
+  const missingImports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryImports)
   const slots = createSlotWriter(graph, diagnostics)
   const variableContext = writeVariables(graph, diagnostics)
   const add = (node: SceneNode, path: string, message: string) =>
@@ -253,6 +282,26 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
     return finishNote(graph, node, result, diagnostics)
   }
 
+  function writeMissingReference(node: SceneNode, path: string): PenNode | undefined {
+    const missingField = OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryReference
+    if (hasPluginData(node.pluginData, missingField)) {
+      const missing = readPluginData(node.pluginData, missingField)
+      const raw = v.safeParse(penNodeSchema, missing?.reference)
+      if (
+        missing &&
+        raw.success &&
+        imports?.[missing.alias] === missing.source &&
+        node.childIds.length === 0 &&
+        (missing.dependency === 'layer-values'
+          ? missingImports?.[missing.alias] === missing.source
+          : raw.output.type === 'ref' && raw.output.ref?.startsWith(`${missing.alias}:`))
+      )
+        return { ...raw.output, id: node.id }
+      add(node, `${path}/ref`, 'The missing library reference must be reconnected before saving.')
+    }
+    return undefined
+  }
+
   function write(
     node: SceneNode,
     path: string,
@@ -261,6 +310,8 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
   ): PenNode {
     if (node.id.includes('/'))
       add(node, `${path}/id`, 'IDs containing / cannot be written as .pen node IDs.')
+    const missingReference = writeMissingReference(node, path)
+    if (missingReference) return missingReference
     if (ownedSlotContent && node.type === 'COMPONENT')
       add(
         node,
@@ -283,14 +334,42 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
   const children = page
     ? graph.getChildren(page.id).map((node, index) => write(node, `/children/${index}`, true))
     : []
-  const rootData = graph.getNode(graph.rootId)?.pluginData
+  const variables = variableContext.variables
+  const variableField = OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryVariables
+  if (hasPluginData(rootData, variableField)) {
+    const retained = v.safeParse(penVariablesSchema, readPluginData(rootData, variableField))
+    if (!retained.success || !missingImports) {
+      diagnostics.push({
+        path: '/variables',
+        message: 'Reconnect missing library variables before saving.'
+      })
+    } else {
+      for (const [name, definition] of Object.entries(retained.output)) {
+        if (Object.hasOwn(variables, name)) {
+          diagnostics.push({
+            path: '/variables',
+            message: `A new variable conflicts with the unavailable variable “${name}”.`
+          })
+          continue
+        }
+        if (!canWriteHeldConditions(definition, variableContext.themes, imports)) {
+          diagnostics.push({
+            path: '/variables',
+            message: `The unavailable variable “${name}” uses a theme mode that is missing from this document.`
+          })
+          continue
+        }
+        Object.defineProperty(variables, name, { value: definition, enumerable: true })
+      }
+    }
+  }
   const document: PenDocument = {
     version: children.some(includesNote) ? '2.22' : '2.21',
     fileToken: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penFileToken),
     fonts: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.documentFontDeclarations),
-    imports: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports),
+    imports,
     themes: variableContext.themes,
-    variables: variableContext.variables,
+    variables,
     children
   }
   inspectNumbers(document, '', diagnostics)

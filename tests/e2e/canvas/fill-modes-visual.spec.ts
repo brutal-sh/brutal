@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 
+import type * as CoreIO from '@open-pencil/core/io'
 import type * as FigNodeChange from '@open-pencil/fig/node-change'
 import type { Fill } from '@open-pencil/scene-graph'
 import { shaderPresetKey } from '@open-pencil/scene-graph/shaders'
@@ -14,6 +15,66 @@ async function expectCanvas(name: string) {
   const buffer = await editor.canvas.screenshotCanvasRegion()
   expect(buffer).toMatchSnapshot(`${name}.png`)
 }
+
+test('a corrupt linked Pen image shows a clipped placeholder and a missing file stays unpainted', async () => {
+  await editor.page.evaluate(async () => {
+    const ioURL = '/@id/@open-pencil/core/io'
+    const { IORegistry, penFormat }: typeof CoreIO = await import(ioURL)
+    const store = window.openPencil?.getStore?.()
+    if (!store) throw new Error('OpenPencil store not initialized')
+
+    const { graph } = await new IORegistry([penFormat]).readDocument({
+      name: 'Image diagnostics.pen',
+      data: new TextEncoder().encode(
+        JSON.stringify({
+          version: '2.25',
+          children: [
+            {
+              id: 'invalid-image',
+              type: 'rectangle',
+              x: 48,
+              y: 48,
+              width: 104,
+              height: 72,
+              cornerRadius: 18,
+              fill: { type: 'image', url: './invalid.png' }
+            },
+            {
+              id: 'missing-image',
+              type: 'rectangle',
+              x: 184,
+              y: 48,
+              width: 104,
+              height: 72,
+              fill: { type: 'image', url: './missing.png' }
+            }
+          ]
+        })
+      ),
+      readAsset: async (path) =>
+        path === './invalid.png' ? new TextEncoder().encode('invalid PNG') : null
+    })
+    store.replaceGraph(graph)
+    store.clearSelection()
+    store.requestRender()
+  })
+  await editor.canvas.waitForRender()
+  const [first, second, roundedCorner, missing, background] = await readScenePixels(editor.page, [
+    { x: 76, y: 84 },
+    { x: 84, y: 84 },
+    { x: 49, y: 49 },
+    { x: 220, y: 84 },
+    { x: 24, y: 24 }
+  ])
+  expect(first).not.toEqual(second)
+  expect(roundedCorner).toEqual(background)
+  expect(missing).toEqual(background)
+  await editor.canvas.waitForRender()
+  expect(await editor.canvas.screenshotCanvasRegion(336, 158)).toMatchSnapshot(
+    'invalid-pen-image.png'
+  )
+  editor.canvas.assertNoErrors()
+})
 
 test('FIT avatar preserves the full clipboard fixture image', async () => {
   const bytes = await readFile('tests/fixtures/vectorize/pilot_avatar.png')

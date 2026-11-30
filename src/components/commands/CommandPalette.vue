@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { useEventListener } from '@vueuse/core'
+import { useEventBus, useEventListener } from '@vueuse/core'
 import { DialogDescription, DialogTitle, VisuallyHidden } from 'reka-ui'
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
 import Search from '~icons/lucide/search'
 import X from '~icons/lucide/x'
 
 import { shortcutPlatform } from '@open-pencil/vue/editor/commands'
 import { useCommandMessages, useCommonMessages } from '@open-pencil/vue/i18n'
-import { CommandPaletteRoot } from '@open-pencil/vue/primitives/CommandPalette'
+import {
+  CommandPaletteRoot,
+  type CommandPaletteItem
+} from '@open-pencil/vue/primitives/CommandPalette'
 
 import { usePagePaletteGroup } from '@/app/editor/pages/palette'
 import { shortcutCode } from '@/app/shell/keyboard/layout'
 import { useAppMenu } from '@/app/shell/menu/app-menu'
+import { designCheckFocusRequested } from '@/components/design-check/focus'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import AppDialogRoot from '@/components/ui/dialog/AppDialogRoot.vue'
 import { IS_BROWSER } from '@/constants'
@@ -34,9 +38,23 @@ const labels = computed(() => ({
   back: commands.value.paletteBack
 }))
 const open = defineModel<boolean>('open', { default: false })
+const designCheckFocus = useEventBus(designCheckFocusRequested)
+let focusDesignChecksOnClose = false
 
 function close() {
   open.value = false
+}
+
+function select(item: CommandPaletteItem) {
+  focusDesignChecksOnClose = item.id === 'inspector-lint'
+  close()
+}
+
+function restoreFocus(event: Event) {
+  if (!focusDesignChecksOnClose) return
+  focusDesignChecksOnClose = false
+  event.preventDefault()
+  void nextTick(() => designCheckFocus.emit())
 }
 
 if (IS_BROWSER) {
@@ -62,12 +80,13 @@ if (IS_BROWSER) {
       overlay: 'bg-black/40'
     }"
     @escape-key-down="close"
+    @close-auto-focus="restoreFocus"
   >
     <VisuallyHidden>
       <DialogTitle>{{ commands.paletteAriaLabel }}</DialogTitle>
       <DialogDescription>{{ commands.paletteDescription }}</DialogDescription>
     </VisuallyHidden>
-    <CommandPaletteRoot :groups="groups" :labels="labels" :ui="paletteUI" @select="open = false">
+    <CommandPaletteRoot :groups="groups" :labels="labels" :ui="paletteUI" @select="select">
       <template #search-leading>
         <Search class="size-4 shrink-0 text-muted" />
       </template>

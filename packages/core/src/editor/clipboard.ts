@@ -40,6 +40,10 @@ import type { EditorContext } from './types'
 type PasteOptions = {
   replaceSelection?: boolean
   atPageRoot?: boolean
+  penClipboard?: {
+    resolveImages: NonNullable<Parameters<typeof readPenClipboard>[2]>
+    isCurrent: () => boolean
+  }
 }
 
 /**
@@ -232,13 +236,16 @@ export function createClipboardActions(ctx: EditorContext) {
     if (hasPenClipboardHTML(html)) {
       const destination = ctx.graph
       const destinationPage = ctx.state.currentPageId
-      const { graph: imported, unavailableImages } = await readPenClipboard(html, {
-        icons: ctx.icons
-      })
+      const { graph: imported, unavailableImages } = await readPenClipboard(
+        html,
+        { icons: ctx.icons },
+        options.penClipboard?.resolveImages
+      )
       if (
         ctx.graph !== destination ||
         ctx.state.currentPageId !== destinationPage ||
-        ctx.state.readOnly
+        ctx.state.readOnly ||
+        options.penClipboard?.isCurrent() === false
       )
         return
       const [page] = imported.getPages()

@@ -1,6 +1,11 @@
 import { computed, ref, shallowRef, triggerRef } from 'vue'
 
-import { type EditorState, copyEditorViewState, pickEditorViewState } from '@open-pencil/core'
+import {
+  type Editor,
+  type EditorState,
+  copyEditorViewState,
+  pickEditorViewState
+} from '@open-pencil/core'
 
 import {
   closePaneNode,
@@ -15,7 +20,10 @@ import type { CanvasSplitNode, SplitDirection } from './split-tree'
 import { cloneCanvasPaneState, createCanvasPaneState } from './state'
 import type { CanvasPaneState } from './state'
 
-export function createCanvasPaneRegistry(state: EditorState) {
+export function createCanvasPaneRegistry(
+  state: EditorState,
+  getPageColor?: Editor['getPageCanvasColor']
+) {
   let nextPaneIndex = 1
   let nextSplitIndex = 1
   const initialPane = createCanvasPaneState(`pane-${nextPaneIndex++}`, state)
@@ -34,12 +42,17 @@ export function createCanvasPaneRegistry(state: EditorState) {
 
   function syncStateFromPane(pane: CanvasPaneState): void {
     Object.assign(state, copyEditorViewState(pane))
+    if (getPageColor) state.pageColor = getPageColor(pane.currentPageId)
   }
 
   function getPaneRenderState(paneId: string): EditorState {
     const pane = getPane(paneId)
     if (!pane || paneId === activePaneId.value) return state
-    return { ...state, ...pane } satisfies EditorState
+    return {
+      ...state,
+      ...pane,
+      pageColor: getPageColor?.(pane.currentPageId) ?? pane.pageColor
+    } satisfies EditorState
   }
 
   function getActivePane(): CanvasPaneState {

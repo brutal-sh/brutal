@@ -28,6 +28,12 @@ function nativeFields(key: string, value: unknown): string[] {
   return fields
 }
 
+function isMeasuredTextSize(target: PenNode, key: string, value: unknown): boolean {
+  if (target.type !== 'text' || typeof value !== 'number') return false
+  if (key === 'width') return target.textGrowth === 'auto'
+  return key === 'height' && (target.textGrowth === 'auto' || target.textGrowth === 'fixed-width')
+}
+
 /** Preserve explicitly claimed equal values as well as differences, so component edits still propagate. */
 function delta(
   target: PenNode,
@@ -43,6 +49,8 @@ function delta(
         claims.has(field) ||
         [...claims.keys()].some((claim) => claim.startsWith(`boundVariables/${field}`))
     )
+    // Editing auto-sized text may change the measured box without overriding its dimensions.
+    if (!claimed && isMeasuredTextSize(target, key, value)) continue
     if ((root && PLACEMENT.has(key)) || claimed || !isEqual(value, source[key])) result[key] = value
   }
   return result

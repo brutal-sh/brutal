@@ -7,6 +7,8 @@ import { PenExportError, parsePenDocument } from '@open-pencil/pen'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { isExportFormatId } from '@open-pencil/scene-graph/export-format'
 
+import { createEditor } from '#core/editor/create'
+
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 
 function bytes(data: string | Uint8Array) {
@@ -14,6 +16,75 @@ function bytes(data: string | Uint8Array) {
 }
 
 describe('.pen shared I/O export', () => {
+  test('detaching an outer reference keeps nested components live and saves owned layers', async () => {
+    const source = {
+      version: '2.22',
+      children: [
+        {
+          type: 'frame',
+          id: 'badge',
+          reusable: true,
+          name: 'Badge',
+          width: 84,
+          height: 34,
+          children: [{ type: 'rectangle', id: 'stamp', name: 'Stamp', width: 12, height: 12 }]
+        },
+        {
+          type: 'frame',
+          id: 'shell',
+          reusable: true,
+          name: 'Shell',
+          width: 180,
+          height: 96,
+          children: [
+            {
+              type: 'ref',
+              id: 'template',
+              ref: 'badge',
+              name: 'Nested Badge',
+              x: 15,
+              y: 18,
+              descendants: { stamp: { height: 15 } }
+            },
+            { type: 'rectangle', id: 'marker', width: 125, height: 8 }
+          ]
+        },
+        { type: 'ref', id: 'copy', ref: 'shell' }
+      ]
+    }
+    const { graph } = await io.readDocument({
+      name: 'input.pen',
+      data: bytes(JSON.stringify(source))
+    })
+    const editor = createEditor({ graph })
+    try {
+      const nested = graph.getChildren('copy').find((node) => node.type === 'INSTANCE')
+      if (!nested) throw new Error('Missing nested reference')
+      const stampId = graph.getChildren(nested.id)[0]?.id
+      editor.select(['copy'])
+      editor.detachInstance()
+      expect(graph.getNode('copy')?.type).toBe('FRAME')
+      editor.undo.undo()
+      expect(graph.getNode('copy')?.type).toBe('INSTANCE')
+      editor.undo.redo()
+      graph.updateNode('badge', { width: 118 })
+      graph.syncInstances('badge')
+      expect(graph.getNode(nested.id)).toMatchObject({ type: 'INSTANCE', width: 118 })
+      expect(graph.getChildren(nested.id)[0]).toMatchObject({ id: stampId, height: 15 })
+
+      const saved = await io.writeDocument('pen', graph)
+      const reopened = await io.readDocument({ name: 'result.pen', data: bytes(saved.data) })
+      const reopenedNested = reopened.graph
+        .getChildren('copy')
+        .find((node) => node.type === 'INSTANCE')
+      if (!reopenedNested) throw new Error('The saved copy lost its nested reference')
+      expect(reopenedNested).toMatchObject({ componentId: 'badge', width: 118 })
+      expect(reopened.graph.getChildren(reopenedNested.id)[0]?.height).toBe(15)
+    } finally {
+      editor.dispose()
+    }
+  })
+
   test('is discoverable for write and every export scope, including export settings', () => {
     expect(io.listWritableFormats().some((format) => format.id === 'pen')).toBe(true)
     for (const scope of ['document', 'page', 'selection', 'node'] as const) {

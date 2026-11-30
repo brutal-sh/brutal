@@ -1,9 +1,58 @@
 import { expect, test } from 'bun:test'
 
+import { IORegistry, penFormat } from '@open-pencil/core/io'
+import { writePenDocument, type PenDocument } from '@open-pencil/pen'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 
 import { computeLayout } from '#core/layout'
+
+test('Pen Space Between keeps its minimum gap through Hug, Save, and Fixed resizing', async () => {
+  const io = new IORegistry([penFormat])
+  const read = (document: PenDocument) =>
+    io.readDocument({
+      name: 'spaced-row.pen',
+      data: new TextEncoder().encode(JSON.stringify(document))
+    })
+  const source = {
+    version: '2.25',
+    children: [
+      {
+        type: 'frame',
+        id: 'row',
+        layout: 'horizontal',
+        width: 'fit_content',
+        height: 24,
+        gap: 20,
+        justifyContent: 'space_between',
+        children: [
+          { type: 'rectangle', id: 'first', width: 10, height: 10 },
+          { type: 'rectangle', id: 'second', width: 10, height: 10 }
+        ]
+      }
+    ]
+  } satisfies PenDocument
+  const { graph } = await read(source)
+  expect(graph.getNode('row')?.width).toBe(40)
+  expect(graph.getNode('second')?.x).toBe(30)
+
+  const saved = writePenDocument(graph)
+  expect(saved.children[0]).toMatchObject({
+    width: 'fit_content(40)',
+    gap: 20,
+    justifyContent: 'space_between'
+  })
+  const { graph: reopened } = await read(saved)
+  expect(reopened.getNode('row')?.width).toBe(40)
+  expect(reopened.getNode('second')?.x).toBe(30)
+
+  reopened.updateNode('row', { width: 200, primaryAxisSizing: 'FIXED' })
+  computeLayout(reopened, 'row')
+  expect(reopened.getNode('second')?.x).toBe(190)
+  reopened.updateNode('row', { width: 25 })
+  computeLayout(reopened, 'row')
+  expect(reopened.getNode('second')?.x).toBe(30)
+})
 
 test.each(['VERTICAL', 'HORIZONTAL'] as const)(
   'Pen Space Around replaces the retained main-axis gap in a %s frame',

@@ -1,11 +1,20 @@
+import * as v from 'valibot'
+
 import type { IconOptions } from '@open-pencil/scene-graph/icons'
 
 import { isDataURL, isDocumentAssetPath } from './images'
 import { isLegacyStroke } from './paints'
+import {
+  penShaderEffectSchema,
+  type PenDocument,
+  type PenNode,
+  type PenOverride,
+  type PenPaint,
+  type PenPaints
+} from './schema'
+import { possibleValues } from './variables'
 
 export { isDataURL, isDocumentAssetPath } from './images'
-import type { PenDocument, PenNode, PenOverride, PenPaint, PenPaints } from './schema'
-import { possibleValues } from './variables'
 
 /**
  * The icon set each of pen.dev's libraries is drawn from: Iconify's for Lucide, Feather, and
@@ -97,10 +106,15 @@ function paintList(paints: PenPaints | undefined): PenPaint[] {
 
 function paintFiles(
   paints: PenPaints | undefined,
-  assets: Pick<Found, 'images' | 'unavailableImages' | 'shaders'>
+  assets: Pick<Found, 'images' | 'unavailableImages' | 'shaders' | 'visitImage'>
 ) {
   for (const paint of paintList(paints)) {
     if (typeof paint === 'object' && paint.type === 'image') {
+      if (typeof paint.url === 'string') {
+        assets.visitImage?.(paint.url, (url) => {
+          paint.url = url
+        })
+      }
       if (
         typeof paint.url === 'string' &&
         paint.url &&
@@ -122,8 +136,11 @@ function paintFiles(
   }
 }
 
+type VisitImage = (url: string, replaceURL: (url: string) => void) => void
+
 interface Found {
   doc: PenDocument
+  visitImage?: VisitImage
   /** Requests by their name and options, so each is listed once. */
   icons: Map<string, PenIconRequest>
   images: Set<string>
@@ -184,6 +201,16 @@ function collect(node: PenOverride, assets: Found) {
   }
   paintFiles(node.fill, assets)
   paintFiles(isLegacyStroke(node.stroke) ? node.stroke.fill : node.stroke, assets)
+  const effects = Array.isArray(node.effect) ? node.effect : [node.effect]
+  for (const effect of effects) {
+    if (
+      effect?.type === 'shader' &&
+      v.is(penShaderEffectSchema, effect) &&
+      effect.url &&
+      isDocumentAssetPath(effect.url)
+    )
+      assets.shaders.add(effect.url)
+  }
   for (const child of node.children ?? []) collect(child, assets)
   for (const override of Object.values(node.descendants ?? {})) collect(override, assets)
 }
@@ -192,9 +219,10 @@ function collect(node: PenOverride, assets: Found) {
  * The icons and the image files a document draws, so a host can load them before reading it. An
  * icon, library, or weight bound to a variable counts every value the variable has.
  */
-export function penAssets(doc: PenDocument): PenAssets {
+export function penAssets(doc: PenDocument, visitImage?: VisitImage): PenAssets {
   const assets: Found = {
     doc,
+    visitImage,
     icons: new Map(),
     images: new Set(),
     unavailableImages: 0,

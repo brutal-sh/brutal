@@ -360,7 +360,8 @@ export function applyDocumentChange(graph: SceneGraph, change: DocumentChange, s
 export function restoreDocumentChange(
   ctx: EditorContext,
   change: DocumentChange,
-  side: Side
+  side: Side,
+  { preserveSelection = false }: { preserveSelection?: boolean } = {}
 ): void {
   applyDocumentChange(ctx.graph, change, side)
   const pageIds = new Set(change.pageIds)
@@ -369,7 +370,7 @@ export function restoreDocumentChange(
   for (const pageId of pageIds) {
     if (ctx.graph.getNode(pageId)) computeAllLayouts(ctx.graph, pageId)
   }
-  if (pageIds.has(ctx.state.currentPageId)) {
+  if (!preserveSelection && pageIds.has(ctx.state.currentPageId)) {
     ctx.setSelectedIds(new Set())
     ctx.state.hoveredNodeId = null
   }

@@ -28,7 +28,7 @@ import { prepareGraphFonts } from '#core/text/prepare'
 
 import { loadPenIcons } from './icons'
 import { readPenImageFile } from './image-files'
-import { readPenLibraries } from './libraries'
+import { readPenLibraries, type PenLibraryReadInput } from './libraries'
 
 /**
  * An image's bytes: a data URL decoded by the platform's own URL handling, a file through the
@@ -86,14 +86,14 @@ async function loadPenShaders(
 /** Materialize an already validated Pen document using the same layout and asset pipeline. */
 export async function readPenDocumentGraph(
   doc: PenDocument,
-  input: Pick<ReadDocumentInput, 'readAsset' | 'signal'>,
+  input: PenLibraryReadInput,
   context?: IOContext
 ): Promise<SceneGraph> {
   const { signal } = input
   signal?.throwIfAborted()
-  const libraries = await readPenLibraries(doc, input.readAsset)
+  const { linkedDesign, libraries } = await readPenLibraries(doc, input)
   signal?.throwIfAborted()
-  const combined = libraries ? withPenLibraries(doc, libraries) : doc
+  const combined = libraries ? withPenLibraries(linkedDesign, libraries) : linkedDesign
   assertPenCompatible(combined)
   const assets = penAssets(combined)
   const [images, icons, shaders] = await Promise.all([
@@ -117,8 +117,8 @@ export async function readPenDocumentGraph(
   const yieldToHost = context?.yieldToHost
   const build = () =>
     yieldToHost
-      ? buildPenGraphInSlices(doc, options, { signal, yieldToHost })
-      : buildPenGraph(doc, options)
+      ? buildPenGraphInSlices(linkedDesign, options, { signal, yieldToHost })
+      : buildPenGraph(linkedDesign, options)
   let graph = await build()
   if (await icons.loadMissing()) graph = await build()
   signal?.throwIfAborted()

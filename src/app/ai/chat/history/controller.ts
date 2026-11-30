@@ -174,13 +174,14 @@ export function createConversationHistory<TChat extends HistoryChat>(
   }
 
   function ensureChat() {
+    const editor = runtime.getEditor()
     return serialize(async () => {
-      if (readOnly.value && owner?.deref() === runtime.getEditor()) return null
+      if (readOnly.value && owner?.deref() === editor) return null
       await loadDocument()
+      if (runtime.getEditor() !== editor) return null
       const resume = resumableSession(current.value)
       if (chatEnded.value) await detach()
       if (!session.chat && agentReadOnly.value) return null
-      const editor = runtime.getEditor()
       const conversation = current.value
       const backend = runtime.backend()
       const profileId = runtime.profileId()

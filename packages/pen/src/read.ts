@@ -28,6 +28,7 @@ import { normalizeNoteReferences } from './notes/normalize'
 import { placeLayers } from './placement'
 import { penFileSchema, type PenDocument, type PenNode } from './schema'
 import { installPenSlots } from './slots'
+import { knownPenVariables } from './unavailable-library'
 import { buildVarContext } from './variables'
 
 /** Options for reading a document. */
@@ -136,6 +137,46 @@ export async function buildPenGraphInSlices(
   return graph
 }
 
+function penFilePluginData(
+  doc: PenDocument,
+  imports: PenDocument['imports'],
+  libraries: PenLinkedLibraries | undefined
+) {
+  const fonts = parseDocumentFontDeclarations(doc.fonts)
+  let pluginData = withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penFileToken, doc.fileToken)
+  if (imports)
+    pluginData = withPluginData(pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports, imports)
+  if (libraries?.unavailable.size) {
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryImports,
+      Object.fromEntries(libraries.unavailable)
+    )
+  }
+  const unavailableVariables = libraries?.unavailableContent?.variables
+  if (unavailableVariables && Object.keys(unavailableVariables).length) {
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryVariables,
+      unavailableVariables
+    )
+  }
+  if (fonts.success && fonts.output.length) {
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.documentFontDeclarations,
+      fonts.output
+    )
+  }
+  if (libraries && Object.keys(libraries.fonts).length)
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penLibraryFontDeclarations,
+      libraries.fonts
+    )
+  return pluginData
+}
+
 function* buildPenGraphSteps(
   graph: SceneGraph,
   source: PenDocument,
@@ -146,23 +187,7 @@ function* buildPenGraphSteps(
   let doc = options.libraries ? withPenLibraries(source, options.libraries) : source
   assertPenCompatible(doc)
   doc = normalizeNoteReferences(doc)
-  const fonts = parseDocumentFontDeclarations(doc.fonts)
-  let pluginData = withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penFileToken, doc.fileToken)
-  if (imports)
-    pluginData = withPluginData(pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports, imports)
-  if (fonts.success && fonts.output.length) {
-    pluginData = withPluginData(
-      pluginData,
-      OPEN_PENCIL_PLUGIN_DATA.documentFontDeclarations,
-      fonts.output
-    )
-  }
-  if (options.libraries && Object.keys(options.libraries.fonts).length)
-    pluginData = withPluginData(
-      pluginData,
-      OPEN_PENCIL_PLUGIN_DATA.penLibraryFontDeclarations,
-      options.libraries.fonts
-    )
+  const pluginData = penFilePluginData(doc, imports, options.libraries)
   if (pluginData.length) graph.updateNode(graph.rootId, { pluginData })
 
   for (const page of graph.getPages(true)) {
@@ -171,10 +196,16 @@ function* buildPenGraphSteps(
 
   const build: Build = {
     graph,
-    ctx: buildVarContext(graph, source, options.libraries?.variableSources),
+    ctx: buildVarContext(
+      graph,
+      { ...source, variables: knownPenVariables(source, options.libraries?.unavailableContent) },
+      options.libraries?.variableSources
+    ),
     images: createImageStore(graph, options.images, options.shaders),
     icons: options.icons,
     components: new Map(),
+    unavailableLibraries: options.libraries?.unavailable ?? new Map(),
+    unavailableLayers: options.libraries?.unavailableContent?.layers,
     effective: new Map(),
     instances: new Map(),
     placements: new Map(),

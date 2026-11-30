@@ -31,9 +31,9 @@ export function getPageBackgrounds(page: SceneNode): readonly Fill[] {
 }
 
 /** Project the supported visible solid page paint into editor view state. */
-export function getPageColor(page: SceneNode | undefined): Color {
-  const paint =
-    page && getPageBackgrounds(page).find((fill) => fill.visible && fill.type === 'SOLID')
+export function getPageColor(page: SceneNode | undefined, theme: InterfaceTheme = 'light'): Color {
+  if (!page || !hasStoredBackground(page)) return { ...PAGE_DEFAULT_BACKGROUNDS[theme] }
+  const paint = getPageBackgrounds(page).find((fill) => fill.visible && fill.type === 'SOLID')
   if (!paint) return { ...CANVAS_BG_COLOR }
   return { ...paint.color, a: paint.color.a * paint.opacity }
 }

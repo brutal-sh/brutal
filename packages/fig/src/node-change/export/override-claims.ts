@@ -136,8 +136,9 @@ function rawClaim(
       const claimed = raw in record ? record[raw] : definition.absent
       if (claimed === undefined) return undefined
       if (
-        raw === 'fontName' &&
-        hasPluginData(target.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryFontScope)
+        raw === 'effects' ||
+        (raw === 'fontName' &&
+          hasPluginData(target.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryFontScope))
       )
         return { [raw]: claimed, pluginData: record.pluginData }
       return { [raw]: claimed }

@@ -38,9 +38,17 @@ const {
   class: className,
   ui
 } = defineProps<PaintFieldProps>()
-const emit = defineEmits<{ 'update:opacity': [opacity: number] }>()
+const emit = defineEmits<{
+  'update:opacity': [opacity: number]
+  'commit:opacity': [opacity: number]
+  'cancel:opacity': []
+}>()
 defineSlots<PaintFieldSlots>()
 const styles = computed(() => tv(paintFieldTheme)({ compact, bound }))
+
+function opacityFraction(percentage: number) {
+  return Math.max(0, Math.min(1, percentage / 100))
+}
 </script>
 
 <template>
@@ -78,7 +86,9 @@ const styles = computed(() => tv(paintFieldTheme)({ compact, bound }))
         suffix: 'pr-0.5'
       }"
       data-property="opacity"
-      @update:model-value="emit('update:opacity', Math.max(0, Math.min(1, $event / 100)))"
+      @update:model-value="emit('update:opacity', opacityFraction($event))"
+      @commit="emit('commit:opacity', opacityFraction($event))"
+      @cancel="emit('cancel:opacity')"
     />
     <div v-if="$slots.binding" :class="styles.binding({ class: ui?.binding })" data-slot="binding">
       <slot name="binding" />

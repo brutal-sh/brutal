@@ -22,12 +22,13 @@ export function isDataURL(url: string): boolean {
 /** An image a paint draws: its bytes' name in the graph and its size in pixels. */
 export interface PenImage {
   hash: string
-  size: Size | null
+  size: Size
 }
 
 /** The images a document's paints name, by URL. */
 export interface PenImages {
   get(url: string): PenImage | undefined
+  unavailable(url: string): 'invalid' | 'missing'
   shader(url: string): string | undefined
 }
 
@@ -38,15 +39,17 @@ export function createImageStore(
   shaders: ReadonlyMap<string, string> = new Map()
 ): PenImages {
   const byURL = new Map<string, PenImage | undefined>()
-  const store = (bytes: Uint8Array): PenImage => {
+  const store = (bytes: Uint8Array): PenImage | undefined => {
+    // Keep an unreadable link unresolved so saving preserves its authored URL and crop.
+    const size = imageSize(bytes)
+    if (!size || size.width <= 0 || size.height <= 0) return undefined
     const hash = computeImageHash(bytes)
     graph.images.set(hash, bytes)
-    // A header declaring no pixels gives no size to fit a crop to.
-    const size = imageSize(bytes)
-    return { hash, size: size && size.width > 0 && size.height > 0 ? size : null }
+    return { hash, size }
   }
   return {
     shader: (url) => shaders.get(url),
+    unavailable: (url) => (files.has(url) ? 'invalid' : 'missing'),
     get(url) {
       if (byURL.has(url)) return byURL.get(url)
       const file = files.get(url)
@@ -111,23 +114,29 @@ function placement(
 
 export function imagePaint(
   paint: PenImagePaint,
-  image: PenImage | undefined,
+  images: PenImages | undefined,
   box: Size,
   opacity: number
-): Fill {
+): Fill | null {
+  const url = paint.url
+  const image = url ? images?.get(url) : undefined
+  if (!image && (!url || !isDocumentAssetPath(url))) return null
   const mode = paint.mode
   const pendingMode =
     mode === 'contain' || mode === 'stretch' || mode === 'cover' ? mode : undefined
+  let imageSource: Fill['imageSource']
+  if (url && !isDataURL(url)) {
+    imageSource = image
+      ? { hash: image.hash, url }
+      : { hash: '', url, pendingMode, unavailable: images?.unavailable(url) ?? 'missing' }
+  }
   return {
     type: 'IMAGE',
     color: { ...BLACK },
     opacity,
     visible: true,
     imageHash: image?.hash,
-    imageSource:
-      paint.url && !isDataURL(paint.url)
-        ? { hash: image?.hash ?? '', url: paint.url, ...(image ? {} : { pendingMode }) }
-        : undefined,
+    imageSource,
     ...placement(paint, image, box)
   }
 }

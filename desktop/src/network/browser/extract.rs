@@ -31,12 +31,12 @@ pub async fn page(
 ) -> Result<serde_json::Value, String> {
     let argument = serde_json::to_string(request_id).map_err(|e| e.to_string())?;
     let url = serde_json::to_string(target.as_str()).map_err(|e| e.to_string())?;
-    let raster_supported = cfg!(target_os = "macos");
+    let macos = cfg!(target_os = "macos");
     let run = |phase| {
         evaluate(
             view,
             format!(
-                "(() => {{ {IDENTIFY_RASTER}\nreturn ({SCRIPT})({argument}, {selected}, \"{phase}\", {url}, {raster_supported}); }})()"
+                "(() => {{ {IDENTIFY_RASTER}\nreturn ({SCRIPT})({argument}, {selected}, \"{phase}\", {url}, {macos}); }})()"
             ),
             request_id,
         )

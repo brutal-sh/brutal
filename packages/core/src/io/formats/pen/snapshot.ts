@@ -58,6 +58,10 @@ function unresolvedPaths(graph: SceneGraph) {
   const images = new Set<string>()
   const shaders = new Set<string>()
   for (const node of graph.getAllNodes()) {
+    for (const effect of node.effects) {
+      const shader = effect.type === 'SHADER' ? effect.shader : undefined
+      if (shader?.url && !shader.source.trim()) shaders.add(shader.url)
+    }
     for (const paint of [...node.fills, ...node.strokes]) {
       if (paint.type !== 'IMAGE') continue
       if (!paint.imageHash && paint.imageSource?.hash === '') images.add(paint.imageSource.url)
@@ -262,21 +266,23 @@ function createPenSnapshot(
     return [{ ...declaration, url: path }]
   })
   penDocument.fonts = fonts.length ? fonts : undefined
+  function snapshotShader(urlField: unknown, savedSource: string) {
+    const url = typeof urlField === 'string' ? urlField : ''
+    if (!url && !savedSource) return { url, openPenSource: savedSource }
+    const code = savedSource.trim() || recovered?.shaders.get(url)
+    if (!code) {
+      reportMissing('shader', url)
+      return { url: '', openPenSource: '' }
+    }
+    const path = asset(JSON.stringify([url, code]), 'shaders', 'glsl', code)
+    if (url) sources.set(path, url)
+    return { url: path, openPenSource: undefined }
+  }
+
   function snapshotPaint(paint: PenPaint): PenPaint[] {
     if (typeof paint !== 'object') return [paint]
-    if (paint.type === 'shader' && typeof paint.openPenSource === 'string') {
-      const url = typeof paint.url === 'string' ? paint.url : ''
-      if (!url && !paint.openPenSource) return [paint]
-      const code = paint.openPenSource.trim() ? paint.openPenSource : recovered?.shaders.get(url)
-      if (!code) {
-        reportMissing('shader', url)
-        return [{ ...paint, url: '', openPenSource: '' }]
-      }
-      const path = asset(JSON.stringify([url, code]), 'shaders', 'glsl', code)
-      if (url) sources.set(path, url)
-      delete paint.openPenSource
-      return [{ ...paint, url: path }]
-    }
+    if (paint.type === 'shader' && typeof paint.openPenSource === 'string')
+      return [{ ...paint, ...snapshotShader(paint.url, paint.openPenSource) }]
     if (paint.type !== 'image' || typeof paint.url !== 'string') return [paint]
 
     const source = paint.url
@@ -302,6 +308,14 @@ function createPenSnapshot(
     node.fill = paints(node.fill)
     if (isLegacyStroke(node.stroke)) node.stroke.fill = paints(node.stroke.fill)
     else node.stroke = paints(node.stroke)
+    if (node.effect !== undefined) {
+      const effects = Array.isArray(node.effect) ? node.effect : [node.effect]
+      node.effect = effects.map((effect) =>
+        effect.type === 'shader' && typeof effect.openPenSource === 'string'
+          ? { ...effect, ...snapshotShader(effect.url, effect.openPenSource) }
+          : effect
+      )
+    }
     for (const child of node.children ?? []) visit(child)
     for (const override of Object.values(node.descendants ?? {})) visit(override)
   }

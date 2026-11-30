@@ -12,6 +12,8 @@ import type { EditorStore } from '@/app/editor/active-store'
 export interface ChatSubmission {
   modelText: string
   displayText: string
+  /** User-entered text before adding automatic selection references. */
+  draftText?: string
   images: ImageAttachmentDraft[]
   files?: TextAttachmentDraft[]
   nodes: ReferencedNode[]

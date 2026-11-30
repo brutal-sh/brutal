@@ -46,6 +46,7 @@ function availability(operations: FlatReorderOperations) {
 
 interface RegisteredItem {
   element: HTMLElement
+  handle: HTMLElement | undefined
   cleanup: () => void
 }
 
@@ -88,10 +89,14 @@ export function useFlatReorderDrag<TItem extends FlatReorderItem>({
     registered.delete(id)
   }
 
-  function setupItem(element: HTMLElement | null, item: () => FlatReorderItem) {
+  function setupItem(
+    element: HTMLElement | null,
+    item: () => FlatReorderItem,
+    handle?: HTMLElement
+  ) {
     const { id } = item()
     const current = registered.get(id)
-    if (current?.element === element) return
+    if (current?.element === element && current.handle === handle) return
 
     cleanupItem(id)
     if (!element) return
@@ -99,6 +104,7 @@ export function useFlatReorderDrag<TItem extends FlatReorderItem>({
     const cleanup = combine(
       draggable({
         element,
+        dragHandle: handle,
         getInitialData: () => ({ id }),
         onDragStart: () => {
           draggingId.value = id
@@ -137,7 +143,7 @@ export function useFlatReorderDrag<TItem extends FlatReorderItem>({
       })
     )
 
-    registered.set(id, { element, cleanup })
+    registered.set(id, { element, handle, cleanup })
   }
 
   const cleanupMonitor = monitorForElements({

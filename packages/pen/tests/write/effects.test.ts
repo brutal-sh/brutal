@@ -45,3 +45,39 @@ test('unsupported pass-through effect blending still refuses a lossy save', () =
   })
   expect(() => writePenDocument(graph)).toThrow('Effect blend mode PASS_THROUGH is not supported')
 })
+
+test('preserves an editable group and its layer blur in .pen', () => {
+  const graph = parseDocument([
+    {
+      id: 'group',
+      type: 'group',
+      x: 80,
+      y: 80,
+      effect: { type: 'blur', radius: 12 },
+      children: [
+        { id: 'left', type: 'rectangle', x: 0, width: 60, height: 64, fill: '#2563EB' },
+        { id: 'right', type: 'rectangle', x: 72, width: 60, height: 64, fill: '#DC2626' }
+      ]
+    }
+  ])
+  expect(writePenDocument(graph).children?.[0]).toMatchObject({
+    type: 'group',
+    effect: [{ type: 'blur', radius: 12, enabled: true }],
+    children: [
+      { id: 'left', x: 0 },
+      { id: 'right', x: 72 }
+    ]
+  })
+
+  const reopened = parsePenFile(writePenFile(graph))
+  expect(reopened.getNode('group')).toMatchObject({
+    type: 'GROUP',
+    childIds: ['left', 'right'],
+    effects: [{ type: 'LAYER_BLUR', radius: 12, visible: true }]
+  })
+  expect(reopened.getNode('left')?.fills).toEqual(graph.getNode('left')?.fills)
+  expect(reopened.getNode('right')?.fills).toEqual(graph.getNode('right')?.fills)
+
+  graph.updateNode('group', { clipsContent: true })
+  expect(() => writePenDocument(graph)).toThrow('Groups with their own paint, clipping or layout')
+})

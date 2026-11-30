@@ -18,7 +18,7 @@ function actions(overrides: Partial<FontSettingsActions> = {}): FontSettingsActi
     },
     predownloadFallbackFonts: () => Promise.resolve(),
     async fallbackPackStatus() {
-      return { count: 0, byteLength: 0, missing: ['cjk', 'arabic'] }
+      return { count: 0, byteLength: 0, missing: ['cjk', 'arabic'], updatedAt: null }
     },
     async requestLocalFontAccess() {
       accessState = 'granted'
@@ -64,11 +64,11 @@ describe('useFontSettings', () => {
           calls.push('download')
         },
         async fallbackPackStatus() {
-          return { count: 5, byteLength: 50_563_432, missing: [] }
+          return { count: 5, byteLength: 50_563_432, missing: [], updatedAt: 1_700_000_000_000 }
         },
         async downloadedFontCacheSummary() {
           calls.push('summary')
-          return { count: 3, byteLength: 3_145_728, updatedAt: null }
+          return { count: 0, byteLength: 0, updatedAt: null }
         }
       })
     )
@@ -76,7 +76,8 @@ describe('useFontSettings', () => {
     await settings.downloadFallbacks()
 
     expect(calls).toEqual(['download', 'summary'])
-    expect(settings.cacheCount.value).toBe(8)
+    expect(settings.cacheCount.value).toBe(5)
+    expect(settings.cacheUpdatedLabel.value).not.toBe('Never')
     expect(settings.fallbackDownloadState.value).toBe('downloaded')
     expect(settings.status.value).toBe('Fallback fonts downloaded.')
   })
@@ -85,7 +86,12 @@ describe('useFontSettings', () => {
     const settings = useFontSettings(
       actions({
         async fallbackPackStatus() {
-          return { count: 4, byteLength: 49_718_756, missing: ['arabic'] }
+          return {
+            count: 4,
+            byteLength: 49_718_756,
+            missing: ['arabic'],
+            updatedAt: 1_700_000_000_000
+          }
         }
       })
     )
@@ -103,8 +109,8 @@ describe('useFontSettings', () => {
       actions({
         async fallbackPackStatus() {
           return installed
-            ? { count: 5, byteLength: 50_563_432, missing: [] }
-            : { count: 0, byteLength: 0, missing: ['cjk', 'arabic'] }
+            ? { count: 5, byteLength: 50_563_432, missing: [], updatedAt: 1_700_000_000_000 }
+            : { count: 0, byteLength: 0, missing: ['cjk', 'arabic'], updatedAt: null }
         },
         async clearDownloadedFontCache() {
           installed = false

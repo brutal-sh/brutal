@@ -19,6 +19,8 @@ export interface RecordEditOptions {
    * edit, such as a picker drag. `recordEditAsync` always does.
    */
   ownStep?: boolean
+  /** Keep the canvas selection for edits that do not add, remove, or replace layers. */
+  preserveSelection?: boolean
   /** Receives what the edit changed, also when it fails, before its step closes. */
   onRecorded?: (change: DocumentChange) => void
 }
@@ -31,8 +33,8 @@ function begin(ctx: EditorContext, options: RecordEditOptions) {
     if (options.push !== false && !isEmptyDocumentChange(change)) {
       const entry = {
         label: options.label,
-        forward: () => restoreDocumentChange(ctx, change, 'after'),
-        inverse: () => restoreDocumentChange(ctx, change, 'before')
+        forward: () => restoreDocumentChange(ctx, change, 'after', options),
+        inverse: () => restoreDocumentChange(ctx, change, 'before', options)
       }
       if (options.ownStep) ctx.undo.pushStep(entry)
       else ctx.undo.push(entry)

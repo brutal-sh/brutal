@@ -19,7 +19,7 @@ import type { CanvasKit, Path } from 'canvaskit-wasm'
 
 import type { VectorNetwork, WindingRule } from '@open-pencil/scene-graph'
 
-import { addLoopToPath, addOpenSegmentsToPath } from './path-helpers'
+import { addLoopToPath, addOpenSegmentsToPath, type PathSink } from './path-helpers'
 export { vectorNetworkToCenterlinePath, fitCircleArc, isClosedThinCrescent } from './centerline'
 export { regenerateFillGeometry } from './fill-geometry'
 export { joinVectorEndpoints } from './connectivity'
@@ -35,6 +35,35 @@ function fillType(ck: CanvasKit, windingRule: WindingRule) {
   return windingRule === 'EVENODD' ? ck.FillType.EvenOdd : ck.FillType.Winding
 }
 
+/** Send a contour to CanvasKit in one call instead of crossing into WASM for each segment. */
+class PathCommands implements PathSink {
+  private readonly commands: number[] = []
+
+  constructor(private readonly ck: CanvasKit) {}
+
+  moveTo(x: number, y: number): void {
+    this.commands.push(this.ck.MOVE_VERB, x, y)
+  }
+
+  lineTo(x: number, y: number): void {
+    this.commands.push(this.ck.LINE_VERB, x, y)
+  }
+
+  cubicTo(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void {
+    this.commands.push(this.ck.CUBIC_VERB, x1, y1, x2, y2, x3, y3)
+  }
+
+  close(): void {
+    this.commands.push(this.ck.CLOSE_VERB)
+  }
+
+  takePath(): Path {
+    const path = this.ck.Path.MakeFromCmds(this.commands)
+    this.commands.length = 0
+    return path ?? new this.ck.PathBuilder().detachAndDelete()
+  }
+}
+
 /** A vector network's paths; `cornerRadius` rounds open corners that set no radius of their own. */
 export function vectorNetworkToPath(
   ck: CanvasKit,
@@ -42,33 +71,31 @@ export function vectorNetworkToPath(
   cornerRadius = 0
 ): Path[] {
   const { vertices, segments, regions } = network
+  const commands = new PathCommands(ck)
 
   if (regions.length > 0) {
     const paths: Path[] = []
     const regionSegmentIndexes = new Set<number>()
     for (const region of regions) {
-      const regionPath = new ck.PathBuilder()
       for (const loop of region.loops) {
         for (const segmentIndex of loop) regionSegmentIndexes.add(segmentIndex)
-        addLoopToPath(regionPath, loop, segments, vertices)
+        addLoopToPath(commands, loop, segments, vertices)
       }
-      const path = regionPath.detachAndDelete()
+      const path = commands.takePath()
       path.setFillType(fillType(ck, region.windingRule))
       paths.push(path)
     }
 
     const openSegments = segments.filter((_, index) => !regionSegmentIndexes.has(index))
     if (openSegments.length > 0) {
-      const openPath = new ck.PathBuilder()
-      addOpenSegmentsToPath(openPath, openSegments, vertices, cornerRadius)
-      paths.push(openPath.detachAndDelete())
+      addOpenSegmentsToPath(commands, openSegments, vertices, cornerRadius)
+      paths.push(commands.takePath())
     }
     return paths
   }
 
-  const path = new ck.PathBuilder()
-  addOpenSegmentsToPath(path, segments, vertices, cornerRadius)
-  return [path.detachAndDelete()]
+  addOpenSegmentsToPath(commands, segments, vertices, cornerRadius)
+  return [commands.takePath()]
 }
 
 const CMD_CLOSE = 0

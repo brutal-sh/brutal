@@ -28,6 +28,10 @@ export interface ReadDocumentInput {
    * when it cannot. Hosts that know where the document lives pass it.
    */
   readAsset?(path: string, options?: { maxBytes?: number }): Promise<Uint8Array | null>
+  /** Ask the host for a new project-relative URL when a linked .pen library cannot be read. */
+  locatePenLibrary?(missing: { alias: string; source: string }): Promise<string | null>
+  /** Keep unavailable linked .pen instances as authored references on the open canvas. */
+  preserveMissingPenLibraries?: boolean
 }
 
 export interface ReadDocumentResult {

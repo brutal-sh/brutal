@@ -3,7 +3,7 @@ import { floatingSurface } from '@/theme/overlay'
 
 export const designCheckTheme = {
   slots: {
-    root: 'flex min-h-0 flex-1 flex-col',
+    root: 'flex min-h-0 flex-1 flex-col focus-visible:ring-1 focus-visible:ring-panel-focus focus-visible:ring-inset',
     toolbar: 'flex shrink-0 flex-col gap-2 border-b border-border px-3 pt-2 pb-2',
     toolbarRow: 'flex min-w-0 items-center gap-1',
     filters: 'flex min-w-0 flex-1 items-center gap-0.5',

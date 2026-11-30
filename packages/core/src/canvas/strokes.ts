@@ -299,7 +299,10 @@ export function applyStrokeShader(
     }
     return built
   }
-  if (stroke.type === 'IMAGE' && stroke.imageHash) {
+  if (
+    stroke.type === 'IMAGE' &&
+    (stroke.imageHash || stroke.imageSource?.unavailable === 'invalid')
+  ) {
     let applied = true
     for (const paint of [r.strokePaint, r.fillPaint]) {
       applied = applyImageFill(r, stroke, node, graph, paint) && applied

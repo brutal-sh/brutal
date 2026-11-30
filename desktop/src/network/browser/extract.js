@@ -1,9 +1,9 @@
 // Fixed native operation. The picker can target an existing element; callers supply no page script or selector.
-function extractPage(requestId, selected = false, phase = 'extract', expectedURL = location.href, rasterSupported = false) {
+function extractPage(requestId, selected = false, phase = 'extract', expectedURL = location.href, macOS = false) {
   const imageStateKey = '__openPenImportImages'
   const rasterRegistryKey = '__openPenImportRasterRegions'
   const rasterRegions = new Map()
-  const rasterHomepage = rasterSupported && !selected &&
+  const rasterHomepage = macOS && !selected &&
     location.origin === 'https://brutal.sh' && location.pathname === '/'
   const imageSlots = []
   const gridDecorations = new WeakMap()
@@ -39,6 +39,32 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   const boxOf = (rect) => ({ x: rect.x + scrollX - origin.x, y: rect.y + scrollY - origin.y,
     width: rect.width, height: rect.height })
   const styleOf = (style) => Object.fromEntries(properties.map((key) => [key, style.getPropertyValue(key)]))
+  const standardFamilies = new Map()
+  function macStandardFamily(locale) {
+    if (standardFamilies.has(locale)) return standardFamilies.get(locale)
+    let family = 'Times'
+    try {
+      const language = new Intl.Locale(locale)
+      const script = language.script
+      if (script === 'Jpan' || script === 'Hrkt' || (!script && language.language === 'ja'))
+        family = 'Hiragino Mincho ProN'
+      if (script === 'Kore' || script === 'Hang' || (!script && language.language === 'ko'))
+        family = 'AppleMyungjo'
+      if (script === 'Hant' || script === 'Hans' || (!script && language.language === 'zh'))
+        family = language.maximize().script === 'Hant' ? 'Songti TC' : 'Songti SC'
+    } catch {
+      // WebKit reports "auto" when the element inherits the common default.
+    }
+    standardFamilies.set(locale, family)
+    return family
+  }
+  function textStyleOf(style) {
+    const measured = styleOf(style)
+    // The internal generic is chosen by WebKit based on the effective CSS locale.
+    if (macOS && measured['font-family'] === '-webkit-standard')
+      measured['font-family'] = macStandardFamily(style.getPropertyValue('-webkit-locale'))
+    return measured
+  }
   function add(node) {
     if (nodes.length >= 5000) throw new Error('This page exceeds the 5000-node import limit.')
     nodes.push(node)
@@ -619,7 +645,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
           Math.ceil(parent.getBoundingClientRect().right - rect.left -
             parseFloat(parentStyle.paddingRight || '0') -
             parseFloat(parentStyle.borderRightWidth || '0'))) },
-        style: styleOf(parentStyle) })
+        style: textStyleOf(parentStyle) })
       return
     }
     if (node.nodeType !== Node.ELEMENT_NODE) return

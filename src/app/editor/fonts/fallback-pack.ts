@@ -1,5 +1,6 @@
-import { readCacheBytes, writeCacheBytes } from '@/app/cache'
+import { readCacheBytes, readCacheModifiedAt, writeCacheBytes } from '@/app/cache'
 import { FONT_CACHE_DIR, hashFontBytes } from '@/app/editor/fonts/cache'
+import type { DownloadedFontCacheSummary } from '@/app/editor/fonts/cache'
 import { createTauriFetch } from '@/app/tauri/http'
 
 // Unmodified full fonts from Google Fonts (SIL Open Font License). Pin an immutable
@@ -52,9 +53,7 @@ const packFiles = [
 
 type PackFile = (typeof packFiles)[number]
 export type FallbackPack = PackFile['pack']
-export interface FallbackPackStatus {
-  count: number
-  byteLength: number
+export interface FallbackPackStatus extends DownloadedFontCacheSummary {
   missing: FallbackPack[]
 }
 
@@ -110,15 +109,20 @@ export async function readFallbackPackStatus(): Promise<FallbackPackStatus> {
   const missing = new Set<FallbackPack>()
   let count = 0
   let byteLength = 0
+  let updatedAt: number | null = null
   for (const file of packFiles) {
     if (await readPackFile(file)) {
       count++
       byteLength += file.byteLength
+      const modifiedAt = await readCacheModifiedAt(cacheKey(file))
+      if (modifiedAt !== null && (updatedAt === null || modifiedAt > updatedAt)) {
+        updatedAt = modifiedAt
+      }
     } else {
       missing.add(file.pack)
     }
   }
-  return { count, byteLength, missing: [...missing] }
+  return { count, byteLength, updatedAt, missing: [...missing] }
 }
 
 export async function downloadFallbackPacks(): Promise<void> {

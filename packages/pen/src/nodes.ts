@@ -30,6 +30,7 @@ import { isPlain, type PenPlacement } from './placement'
 import type { PenNode, PenOverride } from './schema'
 import { readPenSlideMetadata } from './slide-order'
 import { applyTextProps } from './text'
+import { unavailableLibraryAlias, type UnavailablePenContent } from './unavailable-library'
 import { bindIfVar, isVarRef, resolveBoolean, resolveNumber, type VarContext } from './variables'
 
 /** Where icon glyphs come from, as the host loaded them. */
@@ -57,6 +58,8 @@ export interface Build {
   icons: PenIconSource | undefined
   /** Reusable nodes by their pen.dev ID. */
   components: Map<string, PenNode>
+  unavailableLibraries: ReadonlyMap<string, string>
+  unavailableLayers: UnavailablePenContent['layers'] | undefined
   /** The pen.dev fields each layer was built from, its instance's and overrides' merged in. */
   effective: Map<string, PenNode>
   /** Instances in reading order, with the `ref` node that made each. */
@@ -244,6 +247,11 @@ export function applyPenProperties(
     OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution,
     pen.justifyContent === 'space_around' ? 'SPACE_AROUND' : undefined
   )
+  node.pluginData = withPluginData(
+    node.pluginData,
+    OPEN_PENCIL_PLUGIN_DATA.mainAxisGapMode,
+    layout !== 'NONE' && pen.justifyContent === 'space_between' ? 'MINIMUM' : undefined
+  )
 
   const placement = penPlacement(pen, ctx)
   if (pen.type === 'group') build.groupIds.add(node.id)
@@ -252,7 +260,7 @@ export function applyPenProperties(
 
   node.fills = convertPaints(pen.fill, 'fills', ctx, node, build.images)
   applyStroke(node, strokeFields(pen), ctx, build.images)
-  node.effects = convertEffects(pen.effect, ctx)
+  node.effects = convertEffects(pen.effect, ctx, build.images)
   applyCornerRadius(node, pen.cornerRadius, ctx)
   applyPadding(node, pen.padding, ctx)
   node.pluginData = withPluginData(
@@ -308,6 +316,52 @@ function instanceFields(ref: PenNode, component: PenNode | undefined): PenNode {
   return { ...inherited, ...own, theme, name: ref.name ?? component.name }
 }
 
+function createMissingLibraryPlaceholder(
+  pen: PenNode,
+  parentId: string,
+  build: Build
+): string | undefined {
+  const deferred = build.unavailableLayers?.get(pen.id)
+  const missingAlias =
+    deferred?.alias ??
+    (pen.type === 'ref' ? unavailableLibraryAlias(pen.ref, build.unavailableLibraries) : undefined)
+  const authored = deferred?.authored ?? pen
+  const source = missingAlias && build.unavailableLibraries.get(missingAlias)
+  if (missingAlias && source) {
+    const node = build.graph.createNode('FRAME', parentId, { id: pen.id, locked: true })
+    applyPenProperties(
+      node,
+      {
+        id: pen.id,
+        type: 'frame',
+        name: authored.name ?? authored.ref,
+        x: authored.x,
+        y: authored.y,
+        width: typeof authored.width === 'number' ? authored.width : undefined,
+        height: typeof authored.height === 'number' ? authored.height : undefined,
+        layout: 'none',
+        layoutPosition: authored.layoutPosition,
+        fill: '#A2A8B033',
+        stroke: '#A2A8B0',
+        strokeWidth: 1
+      },
+      build
+    )
+    node.pluginData = withPluginData(
+      node.pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryReference,
+      {
+        alias: missingAlias,
+        source,
+        dependency: deferred ? 'layer-values' : undefined,
+        reference: authored
+      }
+    )
+    return node.id
+  }
+  return undefined
+}
+
 /** Builds a layer and its children in the layer's theme, merged over its parent's. */
 export function createSceneNode(pen: PenNode, parentId: string, build: Build): string | null {
   const steps = createSceneNodeSteps(pen, parentId, build)
@@ -322,6 +376,11 @@ export function* createSceneNodeSteps(
   build: Build
 ): Generator<void, string | null> {
   if (pen.type === 'prompt') return null
+  const placeholder = createMissingLibraryPlaceholder(pen, parentId, build)
+  if (placeholder) {
+    yield
+    return placeholder
+  }
   const component = pen.type === 'ref' && pen.ref ? build.components.get(pen.ref) : undefined
   const instanceOf = pen.type === 'ref' && isLinkedComponent(component) ? component : undefined
   const fields = pen.type === 'ref' ? instanceFields(pen, component) : pen

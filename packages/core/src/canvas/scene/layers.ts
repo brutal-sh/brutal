@@ -1,7 +1,7 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 
 import { figmaBlendModeToSkia, needsIsolatedBlendLayer } from '#core/canvas/blend'
-import { blurSigma } from '#core/canvas/effects'
 import type { RenderOverlays } from '#core/canvas/renderer'
 
 import { nodeIsolationLayerBounds, viewportLayerBounds } from './geometry'
@@ -15,7 +15,8 @@ interface NodeLayers {
 export function beginNodeLayers(
   context: SceneCanvas,
   node: SceneNode,
-  overlays: RenderOverlays
+  overlays: RenderOverlays,
+  blurAlreadyApplied = false
 ): NodeLayers {
   const { r, canvas, graph } = context
   const opacity = node.opacity < 1 || needsIsolatedBlendLayer(node.blendMode)
@@ -25,15 +26,17 @@ export function beginNodeLayers(
     r.opacityPaint.setBlendMode(figmaBlendModeToSkia(r.ck, node.blendMode))
     canvas.saveLayer(r.opacityPaint, bounds)
   }
-  const layerBlur = node.effects.find(
-    (effect) =>
-      effect.visible && (effect.type === 'LAYER_BLUR' || effect.type === 'FOREGROUND_BLUR')
-  )
+  const layerBlur = blurAlreadyApplied
+    ? undefined
+    : node.effects.find(
+        (effect) =>
+          effect.visible && (effect.type === 'LAYER_BLUR' || effect.type === 'FOREGROUND_BLUR')
+      )
   if (layerBlur) {
     r.effectLayerPaint.setImageFilter(null)
     r.effectLayerPaint.setColorFilter(null)
     r.effectLayerPaint.setBlendMode(r.ck.BlendMode.SrcOver)
-    r.effectLayerPaint.setImageFilter(r.getCachedBlur(blurSigma(layerBlur.radius)))
+    r.effectLayerPaint.setImageFilter(r.getCachedBlur(blurEffectSigma(layerBlur)))
     const padding = layerBlur.radius * 2
     canvas.saveLayer(
       r.effectLayerPaint,

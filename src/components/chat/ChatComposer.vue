@@ -2,7 +2,7 @@
 import type { CompletionSource } from '@codemirror/autocomplete'
 import type { ChatStatus } from 'ai'
 import { TooltipProvider } from 'reka-ui'
-import { computed, useTemplateRef } from 'vue'
+import { computed, useTemplateRef, type Ref } from 'vue'
 
 import { useI18n } from '@open-pencil/vue/i18n'
 
@@ -14,12 +14,16 @@ const {
   status,
   disabled = false,
   compact = false,
+  draftText,
+  hasSelection = false,
   completions = [],
   takeBack
 } = defineProps<{
   status: ChatStatus
   disabled?: boolean
   compact?: boolean
+  draftText?: Ref<string>
+  hasSelection?: boolean
   /** What `@` and `/` offer; read once, when the field mounts. */
   completions?: CompletionSource[]
   /** Messages waiting to be sent, taken back into the field by Up on its first line. */
@@ -39,6 +43,7 @@ const { ai } = useI18n()
 const working = computed(() => status === 'streaming' || status === 'submitted')
 const host = useTemplateRef<HTMLDivElement>('host')
 const editor = useChatEditor(host, {
+  text: draftText,
   label: () => ai.value.describeChange,
   placeholder: () => {
     if (working.value) return ai.value.queueMessage
@@ -56,15 +61,18 @@ const editor = useChatEditor(host, {
   onTakeBack: () => takeBack?.() ?? null
 })
 const { text } = editor
+const message = computed(() => text.value.trim())
+const canSubmit = computed(
+  () => !disabled && (Boolean(message.value) || (hasSelection && !working.value))
+)
 /** Stop while the agent works; once something is typed, Send queues it instead. */
-const showStop = computed(() => disabled || (working.value && !text.value.trim()))
+const showStop = computed(() => disabled || (working.value && !canSubmit.value))
 
 function submit(afterWork = false) {
-  if (disabled) return
-  const message = text.value.trim()
-  if (!message) return
-  emit('submit', message, afterWork)
+  if (!canSubmit.value) return
+  const submitted = message.value
   editor.setText('')
+  emit('submit', submitted, afterWork)
 }
 
 function handleSubmit(event: Event) {
@@ -72,16 +80,7 @@ function handleSubmit(event: Event) {
   submit()
 }
 
-/**
- * Puts back a message that could not be sent, unless something new was typed meanwhile.
- * Returns whether it did.
- */
-function restoreDraft(draft: string): boolean {
-  if (text.value.trim()) return false
-  editor.setText(draft)
-  return true
-}
-defineExpose({ restoreDraft, insert: editor.insert, focus: editor.focus })
+defineExpose({ insert: editor.insert, focus: editor.focus })
 </script>
 <template>
   <TooltipProvider>
@@ -155,7 +154,7 @@ defineExpose({ restoreDraft, insert: editor.insert, focus: editor.focus })
                   ? 'size-5 rounded-full disabled:bg-hover disabled:text-muted disabled:opacity-100 [[data-theme=light]_&]:disabled:bg-[#e4e4e7] [[data-theme=light]_&]:disabled:text-white'
                   : undefined
               "
-              :disabled="!text.trim()"
+              :disabled="!canSubmit"
             >
               <icon-lucide-arrow-up v-if="compact" class="size-3.5" />
               <icon-lucide-send v-else class="size-3.5" />

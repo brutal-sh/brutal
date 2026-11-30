@@ -16,7 +16,7 @@ import {
   withShaderPaints
 } from '@open-pencil/scene-graph/shaders'
 
-import { imagePaint, isDocumentAssetPath, type PenImages } from './images'
+import { imagePaint, type PenImages } from './images'
 import { GRADIENT_TYPES, gradientStops, gradientTransform } from './paints/gradient'
 import { projectMeshPoint } from './paints/mesh-point'
 import { penMeshPaintSchema, penShaderPaintSchema } from './schema'
@@ -142,14 +142,13 @@ function convertImagePaint(
   node: SceneNode | undefined,
   images: PenImages | undefined
 ): Fill | null {
-  const source = paint
-  const image = source.url ? images?.get(source.url) : undefined
-  if (!image && (!source.url || !isDocumentAssetPath(source.url))) return null
   const box = { width: node?.width ?? 0, height: node?.height ?? 0 }
+  const fill = imagePaint(paint, images, box, resolveNumber(paint.opacity, ctx, 1))
+  if (!fill) return null
   return {
-    ...imagePaint(source, image, box, resolveNumber(source.opacity, ctx, 1)),
-    visible: resolveBoolean(source.enabled, ctx),
-    blendMode: mapBlendMode(source.blendMode)
+    ...fill,
+    visible: resolveBoolean(paint.enabled, ctx),
+    blendMode: mapBlendMode(paint.blendMode)
   }
 }
 

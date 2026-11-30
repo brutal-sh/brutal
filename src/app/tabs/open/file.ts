@@ -3,9 +3,10 @@ import { filename } from 'pathe/utils'
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 
 import { documentAssetReader } from '@/app/document/io/assets'
-import { yieldToUI } from '@/app/document/io/browser'
+import { yieldToDocumentTask, yieldToUI } from '@/app/document/io/browser'
 import { WRITABLE_DOCUMENT_NAME } from '@/app/document/io/names'
 import { nativeArtworkFormat, openNativeArtwork } from '@/app/document/io/native-artwork'
+import { notifyUnavailablePenImages } from '@/app/document/io/pen-image-notices'
 import type { DocumentSourceIdentity } from '@/app/document/io/types'
 import { appIcons } from '@/app/editor/icons/provider'
 import type { EditorPreparationHandle as DocumentLoadSession } from '@/app/editor/preparation/types'
@@ -19,6 +20,7 @@ import { findTabByFileIdentity } from '@/app/tabs/open/identity'
 import { readFigForTab, showImportedGraph } from '@/app/tabs/open/imported'
 import { findRetainedRecovery, showRecoverySnapshot } from '@/app/tabs/open/recovery'
 import { failPreparation, reusableTabStore, releaseOpeningTab } from '@/app/tabs/open/session'
+import { isTauri } from '@/app/tauri/env'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 
@@ -116,9 +118,10 @@ async function readFileGraph(file: File, path: string | undefined, load: Documen
       mimeType: file.type || undefined,
       data,
       readAsset: documentAssetReader(path),
+      preserveMissingPenLibraries: Boolean(path && isTauri() && lowerName.endsWith('.pen')),
       signal: load.signal
     },
-    { icons: appIcons, yieldToHost: yieldToUI }
+    { icons: appIcons, yieldToHost: yieldToDocumentTask }
   )
   load.signal.throwIfAborted()
   return {
@@ -171,6 +174,7 @@ async function loadFileOpening(
       load
     )
     if (isFig && path) cacheFigCover(path, store)
+    if (sourceFormat === 'pen' && path && isTauri()) notifyUnavailablePenImages(imported)
     if (sourceFormat === 'pdf' || sourceFormat === 'ai') {
       toast.info(notificationMessages.get().pdfArtworkImported)
     }

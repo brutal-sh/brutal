@@ -2,11 +2,11 @@ import type { SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import { noteOfNode } from '@open-pencil/scene-graph/generated'
 import { canCreateInstance } from '@open-pencil/scene-graph/instances'
-import { cloneInstanceOverrideState } from '@open-pencil/scene-graph/instances/overrides'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { prepareSlotEdits } from '#core/editor/components/slots'
+import { recordEdit } from '#core/editor/history/edit'
 import { detachNoteInstance } from '#core/editor/notes/components'
 import type { EditorContext } from '#core/editor/types'
 
@@ -115,26 +115,11 @@ export function createComponentInstanceActions(ctx: EditorContext) {
     if (selectedNode?.type !== 'INSTANCE') return
     if (noteOfNode(selectedNode)) return detachNoteInstance(ctx, selectedNode)
 
-    const prevComponentId = selectedNode.componentId
-    const previousOverrides = cloneInstanceOverrideState(selectedNode.instanceOverrides)
-
-    ctx.graph.detachInstance(selectedNode.id)
-    ctx.setSelectedIds(new Set([selectedNode.id]))
-
-    ctx.undo.push({
-      label: 'Detach instance',
-      forward: () => {
-        ctx.graph.detachInstance(selectedNode.id)
-        ctx.requestRender()
-      },
-      inverse: () => {
-        ctx.graph.updateNode(selectedNode.id, {
-          type: 'INSTANCE',
-          componentId: prevComponentId,
-          instanceOverrides: cloneInstanceOverrideState(previousOverrides)
-        })
-      }
+    recordEdit(ctx, { label: 'Detach instance', preserveSelection: true }, () => {
+      ctx.graph.detachInstance(selectedNode.id)
     })
+    ctx.setSelectedIds(new Set([selectedNode.id]))
+    ctx.requestRender()
   }
 
   return { createInstanceFromComponent, detachInstance }

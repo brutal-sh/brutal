@@ -1,4 +1,5 @@
-import { computed, markRaw, ref, type Ref } from 'vue'
+import type { UIMessage } from 'ai'
+import { computed, markRaw, ref, shallowRef, type Ref, type ShallowRef } from 'vue'
 
 import { withTextAttachments } from '@/app/ai/attachment/text/context'
 import { appendSkillContext } from '@/app/ai/chat/context'
@@ -12,12 +13,14 @@ import type {
   SubmissionUndo
 } from '@/app/ai/chat/submission/types'
 import { invokedSkill } from '@/app/ai/skills/invoke'
+import type { EditorStore } from '@/app/editor/active-store'
 
 interface SubmissionContext {
   options: SubmissionOptions
   undone: SubmissionUndo
   preparing: Ref<boolean>
-  version: number
+  preview: ShallowRef<UIMessage | null>
+  active: AbortController | null
 }
 
 async function sendText(
@@ -49,17 +52,22 @@ function reportUnsent(context: SubmissionContext, submission: ChatSubmission): v
 async function prepareSend(
   context: SubmissionContext,
   submission: ChatSubmission,
-  version: number,
+  editor: EditorStore,
+  operation: AbortController,
   dispatch: () => void
-): Promise<boolean> {
+): Promise<void> {
   const { options, undone } = context
+  const isCurrent = () =>
+    context.active === operation && !operation.signal.aborted && options.getEditor() === editor
   const skill = await invokedSkill(submission.displayText)
+  if (!isCurrent()) return
   const chat = await options.ensureChat()
-  if (chat && version === context.version) options.chat.value = markRaw(chat)
-  if (!chat || version !== context.version) {
+  if (!isCurrent()) return
+  if (!chat) {
     reportUnsent(context, submission)
-    return false
+    return
   }
+  options.chat.value = markRaw(chat)
   const note = undone.note(submission.modelText, chat.messages)
   const message = {
     ...submission,
@@ -72,9 +80,13 @@ async function prepareSend(
   } else {
     await sendAttachments(
       {
-        editor: options.getEditor(),
+        editor,
+        signal: operation.signal,
+        preview: (message) => {
+          if (context.active === operation) context.preview.value = message
+        },
         withTurn: undone.withTurn,
-        isCurrent: () => version === context.version && options.chat.value === chat
+        isCurrent: () => isCurrent() && options.chat.value === chat
       },
       chat,
       message,
@@ -83,7 +95,6 @@ async function prepareSend(
   }
   const request = chat.messages.find((entry) => entry.role === 'user' && !previous.has(entry.id))
   if (request) undone.reported(chat, note.reports, request.id)
-  return true
 }
 
 async function submit(context: SubmissionContext, submission: ChatSubmission): Promise<boolean> {
@@ -93,22 +104,30 @@ async function submit(context: SubmissionContext, submission: ChatSubmission): P
     reportUnsent(context, submission)
     return false
   }
-  const version = ++context.version
+  const editor = options.getEditor()
+  const operation = new AbortController()
+  context.active = operation
   let sent = false
   const dispatch = () => {
     sent = true
+    context.preparing.value = false
   }
-  context.preparing.value = submission.images.length > 0
+  context.preparing.value = true
   options.clearFailure()
   try {
-    return await prepareSend(context, submission, version, dispatch)
+    await prepareSend(context, submission, editor, operation, dispatch)
   } catch (error) {
-    reportSubmissionError(options, error)
-    return sent
+    if (!operation.signal.aborted && options.getEditor() === editor) {
+      reportSubmissionError(options, error)
+    }
   } finally {
-    await options.flush?.().catch(() => undefined)
-    if (version === context.version) context.preparing.value = false
+    if (context.active === operation) {
+      context.active = null
+      context.preparing.value = false
+      if (options.getEditor() === editor) await options.flush?.().catch(() => undefined)
+    }
   }
+  return sent
 }
 
 function readyChat(context: SubmissionContext): ChatInstance | null {
@@ -122,15 +141,19 @@ export function createSubmissionLifecycle(options: SubmissionOptions, undone: Su
     options,
     undone,
     preparing: ref(false),
-    version: 0
+    preview: shallowRef(null),
+    active: null
   }
   return {
     busy: computed(() => context.preparing.value),
+    preview: computed(() => context.preview.value),
     submit: (submission: ChatSubmission) => submit(context, submission),
     readyChat: () => readyChat(context),
     cancel: () => {
-      context.version++
+      context.active?.abort()
+      context.active = null
       context.preparing.value = false
+      context.preview.value = null
     }
   }
 }

@@ -92,6 +92,7 @@ function applySelected() {
 <template>
   <AppCollapsible
     v-model:open="open"
+    :trigger-tab-index="0"
     :data-rule-id="group.ruleId"
     :data-menu-open="menuOpen ? '' : undefined"
     :ui="{
@@ -115,6 +116,7 @@ function applySelected() {
         v-if="group.fixes.length > 1 && !selecting"
         color="primary"
         size="xs"
+        tabindex="0"
         @click="emit('fixAll')"
       >
         {{
@@ -125,7 +127,7 @@ function applySelected() {
       </AppButton>
       <DropdownMenuRoot v-model:open="menuOpen" :modal="false">
         <DropdownMenuTrigger as-child>
-          <IconButton size="xs" :label="messages.ruleActions">
+          <IconButton size="xs" :label="messages.ruleActions" tabindex="0">
             <icon-lucide-ellipsis class="size-3.5" />
           </IconButton>
         </DropdownMenuTrigger>
@@ -143,22 +145,24 @@ function applySelected() {
     </template>
 
     <div v-if="canSelect || selecting" :class="styles.batchToolbar()">
-      <AppButton size="xs" :aria-pressed="selecting" @click="toggleSelection">
+      <AppButton size="xs" tabindex="0" :aria-pressed="selecting" @click="toggleSelection">
         {{ selecting ? messages.doneSelecting : messages.selectFindings }}
       </AppButton>
       <template v-if="selecting">
         <AppButton
           size="xs"
+          tabindex="0"
           :disabled="chosen.length === group.batchFindings.length"
           @click="selectAll"
         >
           {{ messages.selectAllFindings({ count: group.batchFindings.length }) }}
         </AppButton>
-        <AppButton v-if="chosen.length" size="xs" @click="selected.clear()">
+        <AppButton v-if="chosen.length" size="xs" tabindex="0" @click="selected.clear()">
           {{ messages.clearFindingSelection }}
         </AppButton>
         <AppButton
           size="xs"
+          tabindex="0"
           color="primary"
           variant="outline"
           :disabled="fixes.length === 0"
@@ -193,6 +197,7 @@ function applySelected() {
       v-if="hiddenCount > 0"
       color="primary"
       size="xs"
+      tabindex="0"
       :class="styles.more()"
       @click="emit('showMore')"
     >

@@ -94,6 +94,18 @@ export async function readCacheBytes(key: string): Promise<ArrayBuffer | null> {
   }
 }
 
+export async function readCacheModifiedAt(key: string): Promise<number | null> {
+  if (!isTauriRuntime()) return null
+
+  try {
+    const { BaseDirectory, stat } = await import('@tauri-apps/plugin-fs')
+    const { mtime } = await stat(cachePath(key), { baseDir: BaseDirectory.AppLocalData })
+    return mtime?.getTime() ?? null
+  } catch {
+    return null
+  }
+}
+
 export async function writeCacheBytes(key: string, value: ArrayBuffer): Promise<void> {
   if (!isTauriRuntime()) return
 

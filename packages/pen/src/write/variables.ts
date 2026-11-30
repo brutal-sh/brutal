@@ -9,7 +9,12 @@ import type {
   VariableCollection
 } from '@open-pencil/scene-graph'
 import { colorToHex8 } from '@open-pencil/scene-graph/color'
-import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
+import {
+  OPEN_PENCIL_PLUGIN_DATA,
+  hasPluginData,
+  readPluginData,
+  withoutPluginData
+} from '@open-pencil/scene-graph/plugin-data'
 import { SCRIPT_INPUT_BINDING_PREFIX, scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { paintBindingTarget } from '@open-pencil/scene-graph/variables'
 
@@ -42,7 +47,9 @@ function hasCollectionMetadata(collection: VariableCollection): boolean {
     collection.key ||
     collection.version ||
     collection.modeAttribute ||
-    collection.pluginData?.length ||
+    withoutPluginData(collection.pluginData ?? [], [
+      OPEN_PENCIL_PLUGIN_DATA.penLocalThemeCollection
+    ]).length ||
     collection.modes.some((mode) => mode.condition)
   )
 }
@@ -150,15 +157,63 @@ function registerLinkedNames(
   return result
 }
 
-/** Native collections become independent .pen theme axes; aliases remain variable references. */
-export function writeVariables(graph: SceneGraph, diagnostics: PenExportDiagnostic[]) {
+type ThemeMode = { name: string; condition: Record<string, string> }
+
+function authoredThemes(graph: SceneGraph, diagnostics: PenExportDiagnostic[]) {
   const themes: NonNullable<PenDocument['themes']> = {}
+  const collections = new Map<string, Map<string, ThemeMode>>()
+  const deferred = hasPluginData(
+    graph.getNode(graph.rootId)?.pluginData,
+    OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryImports
+  )
+  const field = OPEN_PENCIL_PLUGIN_DATA.penLocalThemeCollection
+  for (const collection of graph.variableCollections.values()) {
+    if (!hasPluginData(collection.pluginData, field)) continue
+    const source = readPluginData(collection.pluginData, field)
+    const valid =
+      source &&
+      collection.modes.length === Object.keys(source.modes).length &&
+      collection.modes.every(({ modeId }) => Object.hasOwn(source.modes, modeId)) &&
+      Object.hasOwn(source.modes, collection.defaultModeId) &&
+      !Object.keys(source.axes).some((axis) => Object.hasOwn(themes, axis))
+    if (!source || !valid) {
+      if (deferred || !source)
+        diagnostics.push({
+          path: `/variables/collections/${collection.id}`,
+          message:
+            'The original theme modes could not be restored. Reconnect the library before changing these modes.'
+        })
+      continue
+    }
+    const first = source.modes[collection.defaultModeId]
+    for (const [axis, choices] of Object.entries(source.axes)) {
+      const choice = first[axis]
+      themes[axis] =
+        choice === choices[0] || !choices.includes(choice)
+          ? choices
+          : [choice, ...choices.filter((value) => value !== choice)]
+    }
+    collections.set(
+      collection.id,
+      new Map(
+        collection.modes.map(({ modeId, name }) => [
+          modeId,
+          { name, condition: source.modes[modeId] }
+        ])
+      )
+    )
+  }
+  return { themes, collections }
+}
+
+/** Imported axes keep their conditions. Native collections without Pen source have one axis. */
+export function writeVariables(graph: SceneGraph, diagnostics: PenExportDiagnostic[]) {
+  const { themes, collections: axes } = authoredThemes(graph, diagnostics)
   const variables: NonNullable<PenDocument['variables']> = {}
   const linked = linkedCollections(graph, diagnostics)
   const names = registerLinkedNames(graph, diagnostics, linked)
-  const axes = new Map<string, { axis: string; modes: Map<string, string> }>()
   const usedNames = new Set(names.values())
-  const usedAxes = new Set<string>()
+  const usedAxes = new Set(Object.keys(themes))
   const problem = (path: string, message: string, nodeId?: string) =>
     diagnostics.push({ path, message, nodeId })
   const unique = (base: string, used: Set<string>) => {
@@ -170,6 +225,12 @@ export function writeVariables(graph: SceneGraph, diagnostics: PenExportDiagnost
   }
   for (const collection of graph.variableCollections.values()) {
     if (linked.has(collection.id)) continue
+    if (hasCollectionMetadata(collection))
+      problem(
+        `/variables/collections/${collection.id}`,
+        'Library, conditional, attribute or plugin metadata on variable collections is not supported.'
+      )
+    if (axes.has(collection.id)) continue
     const axis = unique(collection.name || 'Theme', usedAxes)
     const usedModes = new Set<string>()
     const ordered = [...collection.modes].sort(
@@ -178,15 +239,16 @@ export function writeVariables(graph: SceneGraph, diagnostics: PenExportDiagnost
         Number(a.modeId === collection.defaultModeId)
     )
     const modes = new Map(
-      ordered.map((mode) => [mode.modeId, unique(mode.name || 'Default', usedModes)])
+      ordered.map((mode) => {
+        const name = unique(mode.name || 'Default', usedModes)
+        return [
+          mode.modeId,
+          { name, condition: collection.modes.length > 1 ? { [axis]: name } : {} }
+        ]
+      })
     )
-    axes.set(collection.id, { axis, modes })
-    if (collection.modes.length > 1) themes[axis] = [...modes.values()]
-    if (hasCollectionMetadata(collection))
-      problem(
-        `/variables/collections/${collection.id}`,
-        'Library, conditional, attribute or plugin metadata on variable collections is not supported.'
-      )
+    axes.set(collection.id, modes)
+    if (modes.size > 1) themes[axis] = [...modes.values()].map(({ name }) => name)
   }
   for (const variable of graph.variables.values())
     if (!names.has(variable.id))
@@ -230,10 +292,10 @@ export function writeVariables(graph: SceneGraph, diagnostics: PenExportDiagnost
     variables[name] = {
       type,
       value:
-        axis.modes.size > 1
-          ? [...axis.modes].map(([id, mode]) => ({
+        axis.size > 1
+          ? [...axis].map(([id, { name: mode, condition }]) => ({
               value: value(variable.valuesByMode[id], `/variables/${name}/${mode}`),
-              theme: { [axis.axis]: mode }
+              theme: condition
             }))
           : value(variable.valuesByMode[collection.defaultModeId], `/variables/${name}`)
     }
@@ -252,10 +314,9 @@ export function writeVariables(graph: SceneGraph, diagnostics: PenExportDiagnost
         continue
       }
       const axis = axes.get(collectionId)
-      const mode = axis?.modes.get(modeId)
-      if (!axis || !mode)
-        problem(path, 'A theme override references a missing collection or mode.', nodeId)
-      else if (axis.modes.size > 1) result[axis.axis] = mode
+      const mode = axis?.get(modeId)
+      if (!mode) problem(path, 'A theme override references a missing collection or mode.', nodeId)
+      else Object.assign(result, mode.condition)
     }
     return result
   }

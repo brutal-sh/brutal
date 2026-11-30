@@ -4,6 +4,7 @@ import { expectDefined } from '#tests/helpers/assert'
 import { CanvasHelper } from '#tests/helpers/canvas'
 import { expect, test } from '#tests/helpers/chat/fixture'
 import { ChatHarness } from '#tests/helpers/chat/harness'
+import { testPath } from '#tests/helpers/paths'
 
 test('the chat composer slides out of the sidebar and keeps its draft and images', async ({
   page
@@ -115,7 +116,7 @@ test('the chat composer slides out of the sidebar and keeps its draft and images
   canvas.assertNoErrors()
 })
 
-test('live layer context follows selection into the floating composer and the submitted prompt', async ({
+test('live layer context follows selection and can be sent without a typed prompt', async ({
   page,
   configuredChat: chat
 }) => {
@@ -148,9 +149,15 @@ test('live layer context follows selection into the floating composer and the su
   await expect(chat.input).toHaveText('Review this layer')
   await page.evaluate(() => window.openPencil?.getStore?.()?.clearSelection())
   await expect(context).toHaveCount(0)
+  await expect(chat.input).toHaveText('Review this layer')
+  await chat.input.fill('')
+  await expect(chat.sendButton).toBeDisabled()
+
   await page.evaluate((id) => window.openPencil?.getStore?.()?.select([id]), nodes[1])
   await expect(context).toHaveText('Footer card')
+  await expect(chat.sendButton).toBeEnabled()
   await chat.sendButton.click()
+  await expect(chat.userMessage().locator('[data-slot="chat-reference"]')).toHaveText('Footer card')
   const sent = page.locator('html')
   await expect(sent).toHaveAttribute(
     'data-last-chat-request',
@@ -160,6 +167,112 @@ test('live layer context follows selection into the floating composer and the su
     'data-last-chat-request',
     new RegExp(encodeURIComponent(nodes[0]))
   )
+})
+
+test('switching documents keeps each composer draft and its own layer context', async ({
+  page,
+  configuredChat: chat
+}) => {
+  const canvas = new CanvasHelper(page)
+  const documentTabs = page.getByTestId('tabbar-tab')
+  const context = page.getByTestId('chat-selection-context')
+  await canvas.drawRect(220, 160, 100, 60)
+  await expect(context).toHaveText(/Rectangle/)
+  await chat.input.fill('Review the cover')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Add image or file' }).click()
+  await (
+    await chooser
+  ).setFiles({
+    name: 'cover-notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Cover notes')
+  })
+  const notes = page.getByText('cover-notes.txt', { exact: true })
+  await expect(notes).toBeVisible()
+
+  await page.getByTestId('tabbar-new').click()
+  await expect(documentTabs).toHaveCount(3)
+  await canvas.waitForInit()
+  await expect(context).toHaveCount(0)
+  await expect(chat.input).not.toContainText('Review the cover')
+  await expect(chat.sendButton).toBeDisabled()
+  await expect(notes).toHaveCount(0)
+  await canvas.drawEllipse(220, 160, 100, 60)
+  await expect(context).toHaveText(/Ellipse/)
+  await chat.input.fill('Review the badge')
+
+  await documentTabs.nth(1).click()
+  await expect(context).toHaveText(/Rectangle/)
+  await expect(chat.input).toHaveText('Review the cover')
+  await expect(notes).toBeVisible()
+
+  await documentTabs.nth(2).click()
+  await expect(context).toHaveText(/Ellipse/)
+  await expect(chat.input).toHaveText('Review the badge')
+  await expect(notes).toHaveCount(0)
+  await chat.sendButton.click()
+  await expect(chat.userMessage().locator('[data-slot="chat-reference"]')).toHaveText(/Ellipse/)
+  const sent = page.locator('html')
+  await expect(sent).toHaveAttribute('data-last-chat-request', /Review the badge.*Ellipse/s)
+  await expect(sent).not.toHaveAttribute('data-last-chat-request', /Review the cover|Rectangle/)
+})
+
+test('leaving a document during image preparation restores the unsent draft', async ({
+  page,
+  configuredChat: chat
+}) => {
+  const canvas = new CanvasHelper(page)
+  const tabs = page.getByTestId('tabbar-tab')
+  await page.getByTestId('tabbar-new').click()
+  await expect(tabs).toHaveCount(3)
+  await tabs.nth(1).click()
+  await canvas.waitForInit()
+  await canvas.drawRect(220, 160, 100, 60)
+  const context = page.getByTestId('chat-selection-context')
+  await expect(context).toHaveText(/Rectangle/)
+  const prompt = 'Review the cover image'
+  await chat.input.fill(prompt)
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: 'Add image or file' }).click()
+  await (await chooser).setFiles(testPath('fixtures/vectorize/pilot_avatar.png'))
+  const file = page.getByText('pilot_avatar.png', { exact: true })
+  await expect(file).toBeVisible()
+
+  const preparing = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const returned = Promise.withResolvers<undefined>()
+  await page.route('https://openrouter.ai/api/v1/chat/completions', async (route) => {
+    preparing.resolve(undefined)
+    await release.promise
+    try {
+      await route.fallback()
+    } finally {
+      returned.resolve(undefined)
+    }
+  })
+  try {
+    await chat.sendButton.click()
+    await preparing.promise
+    await expect(chat.userMessage()).toContainText(prompt)
+    await tabs.nth(2).click()
+    await expect(context).toHaveCount(0)
+    await expect(chat.userMessage()).toHaveCount(0)
+  } finally {
+    release.resolve(undefined)
+  }
+  await returned.promise
+  const sent = page.locator('html[data-last-chat-request]')
+  await expect(sent).toHaveCount(0)
+  await tabs.nth(1).click()
+  await expect(context).toHaveText(/Rectangle/)
+  await expect(chat.input).toHaveText(prompt)
+  await expect(file).toBeVisible()
+  await expect(chat.userMessage()).toHaveCount(0)
+
+  await chat.sendButton.click()
+  await expect(sent).toHaveAttribute('data-last-chat-request', /Review the cover image.*Rectangle/s)
+  await expect(page.getByTestId('chat-message-user')).toHaveCount(1)
 })
 
 test('the centered composer switches recent chats and reopens their transcript', async ({

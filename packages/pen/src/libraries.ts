@@ -16,6 +16,12 @@ import {
 } from './library-variables'
 import { createSceneNode, type Build } from './nodes'
 import type { PenDocument, PenNode, PenOverride } from './schema'
+import {
+  knownPenVariables,
+  renderablePenChildren,
+  unavailablePenContent,
+  type UnavailablePenContent
+} from './unavailable-library'
 
 export function penLibraryError(alias: string, message: string): PenImportError {
   return new PenImportError([
@@ -90,6 +96,8 @@ export interface PenLinkedLibraries {
   fonts: Record<string, DocumentFontDeclaration[]>
   definitions: PenNode[]
   variableSources: PenLibraryVariables[]
+  unavailable: ReadonlyMap<string, string>
+  unavailableContent?: UnavailablePenContent
 }
 
 /** Combine the scopes for validation and asset discovery without flattening their scene collections. */
@@ -97,13 +105,16 @@ export function withPenLibraries(design: PenDocument, linked: PenLinkedLibraries
   return {
     ...design,
     imports: undefined,
-    children: [...design.children, ...linked.definitions],
+    children: [
+      ...renderablePenChildren(design.children, linked.unavailableContent),
+      ...linked.definitions
+    ],
     themes: Object.fromEntries([
       ...Object.entries(design.themes ?? {}),
       ...linked.variableSources.flatMap((source) => Object.entries(source.themes ?? {}))
     ]),
     variables: Object.fromEntries([
-      ...Object.entries(design.variables ?? {}),
+      ...Object.entries(knownPenVariables(design, linked.unavailableContent) ?? {}),
       ...linked.variableSources.flatMap((source) => Object.entries(source.variables ?? {}))
     ])
   }
@@ -112,13 +123,15 @@ export function withPenLibraries(design: PenDocument, linked: PenLinkedLibraries
 /** Prepare externally owned definitions while keeping the source document and manifest intact. */
 export function linkPenLibraries(
   document: PenDocument,
-  libraries: ReadonlyMap<string, PenDocument>
+  libraries: ReadonlyMap<string, PenDocument>,
+  preserveMissing = false
 ): PenLinkedLibraries {
   const definitions: PenNode[] = []
   const variableSources: PenLibraryVariables[] = []
   const fontSources = new Map<string, DocumentFontDeclaration[]>()
   const sources = new Set<string>()
   const owners = new Set<string>()
+  const unavailable = new Map<string, string>()
   const ids = new Set<string>()
   for (const root of document.children) {
     visit(root, (node) => {
@@ -129,7 +142,12 @@ export function linkPenLibraries(
     if (!validUnqualifiedId(alias))
       throw penLibraryError(alias, 'The library alias cannot qualify source IDs.')
     const library = libraries.get(alias)
-    if (!library) throw penLibraryError(alias, `Could not read the linked library "${source}".`)
+    if (!library) {
+      if (!preserveMissing)
+        throw penLibraryError(alias, `Could not read the linked library "${source}".`)
+      unavailable.set(alias, source)
+      continue
+    }
     definitions.push(...qualifyComponents(alias, source, library))
     const fonts = parseDocumentFontDeclarations(library.fonts)
     if (fonts.success && fonts.output.length) fontSources.set(alias, fonts.output)
@@ -159,7 +177,13 @@ export function linkPenLibraries(
         throw penLibraryError(alias, `Could not find component "${node.ref}" in its source.`)
     })
   }
-  return { definitions, variableSources, fonts: Object.fromEntries(fontSources) }
+  return {
+    definitions,
+    variableSources,
+    fonts: Object.fromEntries(fontSources),
+    unavailable,
+    unavailableContent: unavailable.size ? unavailablePenContent(document, unavailable) : undefined
+  }
 }
 
 function assertNoScopeCollision(design: PenDocument, tokens: PenLibraryVariables): void {

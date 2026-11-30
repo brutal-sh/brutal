@@ -21,7 +21,12 @@ import { hasTransientPreviews, renderPageWithPreviews } from './transient-previe
 export function renderSceneToCanvas(
   r: Pick<
     SkiaRenderer,
-    'worldViewport' | 'viewportImageRendering' | 'renderNode' | 'nodePaths' | 'fontGraph'
+    | 'worldViewport'
+    | 'viewportImageRendering'
+    | 'renderNode'
+    | 'nodePaths'
+    | 'fontGraph'
+    | 'renderingIsolatedScene'
   >,
   canvas: Canvas,
   graph: SceneGraph,
@@ -32,6 +37,8 @@ export function renderSceneToCanvas(
   r.fontGraph = graph
   const prevViewport = r.worldViewport
   const previewMode = r.viewportImageRendering
+  const isolated = r.renderingIsolatedScene
+  r.renderingIsolatedScene = true
   r.viewportImageRendering = false
   r.worldViewport = { x: -1e9, y: -1e9, w: 2e9, h: 2e9 }
   try {
@@ -43,6 +50,7 @@ export function renderSceneToCanvas(
     r.fontGraph = previousGraph
     r.worldViewport = prevViewport
     r.viewportImageRendering = previewMode
+    r.renderingIsolatedScene = isolated
   }
 }
 

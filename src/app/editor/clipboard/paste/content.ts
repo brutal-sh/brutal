@@ -1,13 +1,16 @@
 import type { Editor } from '@open-pencil/core'
-import { PenClipboardError } from '@open-pencil/core/clipboard'
+import { hasPenClipboardHTML, PenClipboardError } from '@open-pencil/core/clipboard'
+import { IS_TAURI } from '@open-pencil/core/constants'
 import { isSVGMarkup } from '@open-pencil/core/io/formats/svg'
 import { detectMermaidDiagram } from '@open-pencil/mermaid'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { filesMessages } from '@open-pencil/vue/i18n'
 
+import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 
 import { matchingClipboardSnapshot } from '../memory'
+import { choosePenClipboardImages } from './pen-images'
 
 export async function pasteClipboardHTML(
   editor: Editor,
@@ -19,6 +22,31 @@ export async function pasteClipboardHTML(
   if (snapshot) await editor.pasteSnapshot(snapshot, cursorPos, options)
   else {
     try {
+      if (IS_TAURI && hasPenClipboardHTML(html)) {
+        const graph = editor.graph
+        const page = editor.state.currentPageId
+        const container = editor.state.enteredContainerId
+        const selection = new Set(editor.state.selectedIds)
+        const active = getActiveEditorStoreOrNull()
+        const { platform } = await import('@tauri-apps/plugin-os')
+        if (platform() === 'macos') {
+          const isCurrent = () =>
+            getActiveEditorStoreOrNull() === active &&
+            editor.graph === graph &&
+            editor.state.currentPageId === page &&
+            editor.state.enteredContainerId === container &&
+            editor.state.selectedIds.size === selection.size &&
+            [...selection].every((id) => editor.state.selectedIds.has(id)) &&
+            !editor.state.readOnly
+          options = {
+            ...options,
+            penClipboard: {
+              isCurrent,
+              resolveImages: (urls) => choosePenClipboardImages(urls, isCurrent)
+            }
+          }
+        }
+      }
       await editor.pasteFromHTML(html, cursorPos, options)
     } catch (error) {
       if (!(error instanceof PenClipboardError)) throw error

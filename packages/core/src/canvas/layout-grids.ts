@@ -108,6 +108,7 @@ function drawSquareGrid(
 }
 
 export function drawLayoutGrids(r: SkiaRenderer, canvas: Canvas, node: SceneNode): void {
+  if (r.capturingPostEffectArtwork) return
   for (const rawGrid of rawLayoutGrids(node)) {
     const grid = gridGeometry(rawGrid)
     if (!grid) continue

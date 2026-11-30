@@ -50,11 +50,12 @@ export function useUndoRecords(options: UndoRecordOptions) {
 
   /** Runs one message and keeps its reply's edits, so they can be reverted and marked when undone. */
   async function withTurn(chat: ChatInstance, send: () => Promise<void>): Promise<void> {
+    const editor = options.getEditor()
     const previous = lastAssistantId(chat)
     await send()
     const reply = lastAssistantId(chat)
     if (!reply || reply === previous) return
-    const undo = await recordReplyTurn(reply, options.getEditor())
+    const undo = await recordReplyTurn(reply, editor)
     if (!undo) return
     updateMessage(chat, reply, (message) => withUndo(message, undo))
   }

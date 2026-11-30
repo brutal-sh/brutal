@@ -15,13 +15,18 @@ const MAX_LIBRARIES = 16
 const MAX_LIBRARY_BYTES = 16 * 1024 * 1024
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024
 
+export type PenLibraryReadInput = Pick<
+  ReadDocumentInput,
+  'readAsset' | 'locatePenLibrary' | 'preserveMissingPenLibraries' | 'signal'
+>
+
 /** The host resolves a local path alongside the consumer. Never fetch a library over the network. */
 async function readPenLibraryFile(
   alias: string,
   source: string,
   readAsset: ReadDocumentInput['readAsset'],
   maxBytes = MAX_LIBRARY_BYTES
-): Promise<{ design: PenDocument; path: string; bytes: Uint8Array }> {
+): Promise<{ design: PenDocument; path: string; bytes: Uint8Array } | null> {
   let path: string
   try {
     path = decodeURIComponent(source)
@@ -38,7 +43,8 @@ async function readPenLibraryFile(
   const bytes = await Promise.resolve()
     .then(() => readAsset?.(path, { maxBytes }))
     .catch(() => null)
-  if (!bytes?.byteLength || bytes.byteLength > maxBytes)
+  if (!bytes) return null
+  if (bytes.byteLength > maxBytes)
     throw penLibraryError(
       alias,
       `Could not read linked library "${source}" within the file size limit.`
@@ -53,24 +59,42 @@ async function readPenLibraryFile(
 
 export async function readPenLibraries(
   design: PenDocument,
-  readAsset: ReadDocumentInput['readAsset']
-): Promise<PenLinkedLibraries | undefined> {
+  { readAsset, locatePenLibrary, preserveMissingPenLibraries, signal }: PenLibraryReadInput
+): Promise<{ linkedDesign: PenDocument; libraries?: PenLinkedLibraries }> {
   const imports = Object.entries(design.imports ?? {})
-  if (!imports.length) return undefined
+  if (!imports.length) return { linkedDesign: design }
   if (imports.length > MAX_LIBRARIES)
     throw penLibraryError(
       imports[MAX_LIBRARIES][0],
       `At most ${MAX_LIBRARIES} libraries can be opened at once.`
     )
   const libraries = new Map<string, PenDocument>()
+  const locations = { ...design.imports }
   let total = 0
   for (const [alias, source] of imports) {
+    signal?.throwIfAborted()
     const maxBytes = Math.min(MAX_LIBRARY_BYTES, MAX_TOTAL_BYTES - total)
-    const file = await readPenLibraryFile(alias, source, readAsset, maxBytes)
+    let file = await readPenLibraryFile(alias, source, readAsset, maxBytes)
+    if (!file && locatePenLibrary) {
+      const relocated = await locatePenLibrary({ alias, source })
+      signal?.throwIfAborted()
+      if (relocated) {
+        file = await readPenLibraryFile(alias, relocated, readAsset, maxBytes)
+        if (file || !preserveMissingPenLibraries) locations[alias] = relocated
+      }
+    }
+    if (!file) {
+      if (preserveMissingPenLibraries) continue
+      throw penLibraryError(alias, `Could not read the linked library "${locations[alias]}".`)
+    }
     total += file.bytes.byteLength
     libraries.set(alias, resolveLibraryAssets(alias, file.path, file.design).design)
   }
-  return linkPenLibraries(design, libraries)
+  const linkedDesign = { ...design, imports: locations }
+  return {
+    linkedDesign,
+    libraries: linkPenLibraries(linkedDesign, libraries, preserveMissingPenLibraries)
+  }
 }
 
 export interface RecoveredPenLibrary {
@@ -91,7 +115,9 @@ export async function recoverPenLibraries(
   for (const [alias, source] of Object.entries(imports).slice(0, MAX_LIBRARIES)) {
     try {
       const maxBytes = Math.min(MAX_LIBRARY_BYTES, MAX_TOTAL_BYTES - total)
-      const { design, path, bytes } = await readPenLibraryFile(alias, source, read, maxBytes)
+      const file = await readPenLibraryFile(alias, source, read, maxBytes)
+      if (!file) continue
+      const { design, path, bytes } = file
       const assets = resolveLibraryAssets(alias, path, design)
       linkPenLibraries({ imports: { [alias]: source }, children: [] }, new Map([[alias, design]]))
       total += bytes.byteLength

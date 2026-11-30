@@ -27,7 +27,7 @@ describe('.pen import compatibility', () => {
                 { type: 'mesh_gradient', columns: 7 },
                 { type: 'color', color: '#FFFFFF', blendMode: 'futureBurn' }
               ],
-              effect: { type: 'shader', url: './effect.glsl' }
+              effect: { type: 'shader' }
             }
           }
         }

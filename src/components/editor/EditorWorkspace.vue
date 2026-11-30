@@ -68,7 +68,7 @@ watch(
 )
 const { isMobile } = useViewportKind()
 const initialSidebarWidth = loadSidebarWidth()
-const inspectorPinned = ref(false)
+const inspectorVisibilityOverride = ref<boolean>()
 const inspectorCollapsed = ref(false)
 const browserOpen = ref(consumeHomeBrowserRequest(store))
 const browserSession: BrowserPreviewSession = {
@@ -167,19 +167,29 @@ async function toggleSidebar() {
   }
 }
 const { activeTab, advancedProperties } = useAIChat()
-const inspectorVisible = computed(
+const commenting = computed(() => store.state.activeTool === 'COMMENT')
+const historyOpen = computed(() => isVersionHistoryOpen(store))
+const autoShowInspector = computed(
   () =>
-    inspectorPinned.value ||
-    store.state.activeTool === 'COMMENT' ||
+    commenting.value ||
+    historyOpen.value ||
     advancedProperties.value ||
     store.state.selectedIds.size > 0 ||
     activeTab.value === 'code' ||
     activeTab.value === 'lint'
 )
+const inspectorVisible = computed(() => inspectorVisibilityOverride.value ?? autoShowInspector.value)
+function toggleInspector() {
+  const visible = !inspectorVisible.value
+  inspectorVisibilityOverride.value = visible === autoShowInspector.value ? undefined : visible
+}
+watch([activeTab, advancedProperties, commenting, historyOpen], () => {
+  if (inspectorVisibilityOverride.value === false) inspectorVisibilityOverride.value = undefined
+})
 const compactInspectorCollapsed = computed(
   () =>
     inspectorCollapsed.value &&
-    !isVersionHistoryOpen(store) &&
+    !historyOpen.value &&
     !advancedProperties.value &&
     (activeTab.value === 'design' || activeTab.value === 'ai') &&
     store.state.selectedIds.size > 0 &&
@@ -187,7 +197,8 @@ const compactInspectorCollapsed = computed(
     store.state.activeTool !== 'COMMENT'
 )
 function rememberLayout(layout: number[]) {
-  emit('headerWidth', layout.length === 3 ? (layout[0] ?? 0) + (layout[1] ?? 0) : 100)
+  // The sidebar is reported in pixels and the browser pane is reported as a percentage.
+  emit('headerWidth', 100 - (layout[2] ?? 0))
   if (layout.length === 2 && sidebar.value) saveSidebarWidth(sidebar.value.getSize())
 }
 const horizontalSplitterStyles = tv(splitterTheme)({ direction: 'horizontal' })
@@ -335,8 +346,8 @@ const { pending: roomPending } = useRoomActions()
               label="Toggle inspector"
               size="sm"
               :toggle="true"
-              :active="inspectorPinned"
-              @click="inspectorPinned = !inspectorPinned"
+              :active="inspectorVisible"
+              @click="toggleInspector"
             >
               <icon-lucide-panel-right class="size-4" />
             </IconButton>

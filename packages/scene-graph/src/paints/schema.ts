@@ -97,7 +97,8 @@ export const fillSchema = v.looseObject({
     v.object({
       hash: v.string(),
       url: v.string(),
-      pendingMode: v.optional(v.picklist(['cover', 'contain', 'stretch']))
+      pendingMode: v.optional(v.picklist(['cover', 'contain', 'stretch'])),
+      unavailable: v.optional(v.picklist(['invalid', 'missing']))
     })
   ),
   patternSpacing: v.optional(vectorSchema),

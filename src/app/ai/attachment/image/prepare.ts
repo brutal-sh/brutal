@@ -7,11 +7,20 @@ import type {
   PreparedImageAttachment
 } from '@/app/ai/attachment/image/types'
 import { IMAGE_ATTACHMENT_MEDIA_TYPES } from '@/app/ai/attachment/image/types'
-import { boundedImageScale } from '@/app/ai/tools/vision/inspect'
 
 const MAX_IMAGE_FILE_BYTES = 20 * 1024 * 1024
 const MAX_IMAGE_PIXELS = 40_000_000
 export const IMAGE_ATTACHMENT_MAX_EDGE = 1280
+
+export function boundedImageScale(
+  width: number,
+  height: number,
+  maxEdge = IMAGE_ATTACHMENT_MAX_EDGE
+): number {
+  const longestEdge = Math.max(width, height)
+  if (longestEdge <= 0) return 0
+  return Math.min(1, maxEdge / longestEdge)
+}
 
 export function isImageAttachmentMediaType(value: string): value is ImageAttachmentMediaType {
   return IMAGE_ATTACHMENT_MEDIA_TYPES.some((mediaType) => mediaType === value)

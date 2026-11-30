@@ -1,88 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 
-import type { CanvasKit } from 'canvaskit-wasm'
-
+import { getCanvasKit } from '@open-pencil/core/canvaskit'
 import { vectorNetworkToPath } from '@open-pencil/core/vector'
 import type { VectorNetwork } from '@open-pencil/scene-graph'
 
-import { asDouble } from '#tests/helpers/doubles'
-
-interface RecordedPath {
-  operations: string[]
-  fillType: number | null
-}
-
-function createCanvasKit() {
-  const paths: RecordedPath[] = []
-  class MockPath {
-    operations: string[] = []
-    fillType: number | null = null
-
-    constructor() {
-      paths.push(this)
-    }
-
-    moveTo(x: number, y: number): void {
-      this.operations.push(`M${x},${y}`)
-    }
-
-    lineTo(x: number, y: number): void {
-      this.operations.push(`L${x},${y}`)
-    }
-
-    cubicTo(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void {
-      this.operations.push(`C${x1},${y1},${x2},${y2},${x3},${y3}`)
-    }
-
-    close(): void {
-      this.operations.push('Z')
-    }
-
-    setFillType(value: number): void {
-      this.fillType = value
-    }
-  }
-
-  class MockPathBuilder {
-    operations: string[] = []
-    fillType: number | null = null
-
-    moveTo(x: number, y: number): void {
-      this.operations.push(`M${x},${y}`)
-    }
-
-    lineTo(x: number, y: number): void {
-      this.operations.push(`L${x},${y}`)
-    }
-
-    cubicTo(x1: number, y1: number, x2: number, y2: number, x3: number, y3: number): void {
-      this.operations.push(`C${x1},${y1},${x2},${y2},${x3},${y3}`)
-    }
-
-    close(): void {
-      this.operations.push('Z')
-    }
-
-    setFillType(value: number): void {
-      this.fillType = value
-    }
-
-    detachAndDelete(): MockPath {
-      const path = new MockPath()
-      path.operations = [...this.operations]
-      path.fillType = this.fillType
-      return path
-    }
-  }
-
-  return {
-    ck: asDouble<CanvasKit>({
-      PathBuilder: MockPathBuilder,
-      FillType: { Winding: 0, EvenOdd: 1 }
-    }),
-    paths
-  }
-}
+const ck = await getCanvasKit()
 
 function mixedNetwork(): VectorNetwork {
   return {
@@ -107,26 +29,52 @@ function mixedNetwork(): VectorNetwork {
 
 describe('vectorNetworkToPath', () => {
   test('preserves open segments alongside filled regions', () => {
-    const { ck, paths } = createCanvasKit()
-
-    const result = vectorNetworkToPath(ck, mixedNetwork())
-
-    expect(result).toHaveLength(2)
-    expect(paths[0]).toEqual({
-      operations: ['M0,0', 'L10,0', 'L10,10', 'L0,10', 'L0,0', 'Z'],
-      fillType: 0
-    })
-    expect(paths[1]).toEqual({ operations: ['M50,50', 'L90,50'], fillType: null })
+    const paths = vectorNetworkToPath(ck, mixedNetwork())
+    try {
+      expect(paths).toHaveLength(2)
+      expect(paths[0].toCmds()).toEqual(
+        new Float32Array([
+          ck.MOVE_VERB,
+          0,
+          0,
+          ck.LINE_VERB,
+          10,
+          0,
+          ck.LINE_VERB,
+          10,
+          10,
+          ck.LINE_VERB,
+          0,
+          10,
+          ck.LINE_VERB,
+          0,
+          0,
+          ck.CLOSE_VERB
+        ])
+      )
+      expect(paths[0].getFillType()).toBe(ck.FillType.Winding)
+      expect(paths[1].toCmds()).toEqual(
+        new Float32Array([ck.MOVE_VERB, 50, 50, ck.LINE_VERB, 90, 50])
+      )
+    } finally {
+      for (const path of paths) path.delete()
+    }
   })
 
-  test('does not duplicate segments shared by multiple region loops', () => {
-    const { ck, paths } = createCanvasKit()
+  test('does not duplicate open segments when region loops share their closed segments', () => {
     const network = mixedNetwork()
     network.regions.push({ windingRule: 'EVENODD', loops: [[0, 1, 2, 3]] })
 
-    const result = vectorNetworkToPath(ck, network)
-
-    expect(result).toHaveLength(3)
-    expect(paths.filter((path) => path.operations.includes('M50,50'))).toHaveLength(1)
+    const paths = vectorNetworkToPath(ck, network)
+    try {
+      expect(paths).toHaveLength(3)
+      expect(paths[1].toCmds()).toEqual(paths[0].toCmds())
+      expect(paths[1].getFillType()).toBe(ck.FillType.EvenOdd)
+      expect(paths[2].toCmds()).toEqual(
+        new Float32Array([ck.MOVE_VERB, 50, 50, ck.LINE_VERB, 90, 50])
+      )
+    } finally {
+      for (const path of paths) path.delete()
+    }
   })
 })

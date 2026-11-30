@@ -50,7 +50,9 @@ async function readLocalDocument(file: File, path: string | null, signal?: Abort
     {
       name: file.name,
       data: new Uint8Array(await file.arrayBuffer()),
-      readAsset: documentAssetReader(path ?? undefined)
+      readAsset: documentAssetReader(path ?? undefined),
+      preserveMissingPenLibraries: Boolean(path && file.name.toLowerCase().endsWith('.pen')),
+      signal
     },
     { icons: appIcons }
   )

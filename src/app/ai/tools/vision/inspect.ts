@@ -4,13 +4,13 @@ import * as v from 'valibot'
 
 import { computeContentBounds } from '@open-pencil/core/io/formats/raster'
 
+import { boundedImageScale } from '@/app/ai/attachment/image/prepare'
 import { createAIModelRuntime } from '@/app/ai/models'
 import { runtimeReasoningSettings } from '@/app/ai/models/reasoning/settings'
 import { runPageId } from '@/app/ai/reply/run'
 import type { VisionModelDependencies } from '@/app/ai/tools/vision/runtime'
 import type { EditorStore } from '@/app/editor/active-store'
 
-const DEFAULT_VISION_MAX_EDGE = 1280
 const MAX_VISION_MAX_EDGE = 4096
 const MAX_VISION_OUTPUT_TOKENS = 1200
 
@@ -27,16 +27,6 @@ export type VisualInspectionResult = {
 }
 
 export type VisualInspectionDependencies = VisionModelDependencies
-
-export function boundedImageScale(
-  width: number,
-  height: number,
-  maxEdge = DEFAULT_VISION_MAX_EDGE
-): number {
-  const longestEdge = Math.max(width, height)
-  if (longestEdge <= 0) return 0
-  return Math.min(1, maxEdge / longestEdge)
-}
 
 export async function inspectRenderedDesign(
   store: EditorStore,

@@ -49,6 +49,7 @@ import { offerUsageStatsPrompt, startSharing } from '@/app/telemetry'
 import ColorSpaceBanner from '@/components/canvas/ColorSpaceBanner.vue'
 import { CloudVersionDialog } from '@/components/cloud/integration'
 import CommandPalette from '@/components/commands/CommandPalette.vue'
+import PenLibraryRecoveryBanner from '@/components/document/PenLibraryRecoveryBanner.vue'
 import SnapshotExportDialog from '@/components/document/SnapshotExportDialog.vue'
 import EditorWorkspace from '@/components/editor/EditorWorkspace.vue'
 import FileApiBanner from '@/components/FileApiBanner.vue'
@@ -339,6 +340,7 @@ onUnmounted(() => {
         <FileApiBanner />
         <ColorSpaceBanner />
         <FontStatusBanner />
+        <PenLibraryRecoveryBanner />
       </div>
       <HomeWorkspace v-show="activeTab?.kind === 'home'" @new-document="createTab()" />
       <CloudVersionDialog />

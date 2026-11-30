@@ -7,11 +7,26 @@ import {
   type ShaderUniformValue
 } from '@open-pencil/scene-graph/shaders'
 
+export function openFragmentContext(canvas: HTMLCanvasElement, premultipliedAlpha: boolean) {
+  return canvas.getContext('webgl', {
+    alpha: true,
+    premultipliedAlpha,
+    preserveDrawingBuffer: true,
+    antialias: false
+  })
+}
+
 /** A detached WebGL player; GLSL is compiled as graphics, never evaluated as JavaScript. */
-export function createFragmentRenderer(shader: FragmentShader, logicalSize?: Size) {
+export function createFragmentRenderer(
+  shader: FragmentShader,
+  logicalSize?: Size,
+  objectPixels?: ImageData
+) {
   let gl: WebGLRenderingContext | null = null
+  let ownsContext = true
   let program: WebGLProgram | null = null
   let buffer: WebGLBuffer | null = null
+  let objectTexture: WebGLTexture | null = null
   let elapsed = 0
   let failure: string | null = null
   const controls = fragmentUniforms(shader.source)
@@ -29,12 +44,46 @@ export function createFragmentRenderer(shader: FragmentShader, logicalSize?: Siz
     return compiled
   }
 
+  function bindSampler(
+    context: WebGLRenderingContext,
+    location: WebGLUniformLocation,
+    value: ShaderUniformValue
+  ) {
+    if (value !== 'pencil:object') throw new Error('This shader texture source is not supported.')
+    if (!objectPixels) throw new Error('The pencil:object shader input requires a rendered layer.')
+    if (!objectTexture) {
+      objectTexture = context.createTexture()
+      context.activeTexture(context.TEXTURE0)
+      context.bindTexture(context.TEXTURE_2D, objectTexture)
+      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE)
+      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE)
+      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR)
+      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, context.LINEAR)
+      // ImageData starts at the top. GLSL's fragment and texture coordinates start at the bottom.
+      context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, true)
+      context.pixelStorei(context.UNPACK_COLORSPACE_CONVERSION_WEBGL, context.NONE)
+      context.texImage2D(
+        context.TEXTURE_2D,
+        0,
+        context.RGBA,
+        context.RGBA,
+        context.UNSIGNED_BYTE,
+        objectPixels
+      )
+      if (context.getError() !== context.NO_ERROR)
+        throw new Error('Could not upload the rendered layer to the shader.')
+    }
+    context.uniform1i(location, 0)
+  }
+
   function setUniform(control: FragmentUniform, value: ShaderUniformValue) {
     if (!gl || !program) return
     const location = gl.getUniformLocation(program, control.name)
     if (location === null) return
-    if (control.type === 'sampler2D')
-      throw new Error('Shader texture inputs are not supported yet.')
+    if (control.type === 'sampler2D') {
+      bindSampler(gl, location, value)
+      return
+    }
     let numbers: number[]
     if (control.color && typeof value === 'string') {
       const color = tryParseColor(value)
@@ -72,83 +121,98 @@ export function createFragmentRenderer(shader: FragmentShader, logicalSize?: Siz
 
   function dispose() {
     if (!gl) return
+    gl.useProgram(null)
+    if (objectTexture) gl.deleteTexture(objectTexture)
     if (buffer) gl.deleteBuffer(buffer)
     if (program) gl.deleteProgram(program)
-    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    if (ownsContext && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
     gl = null
     program = null
     buffer = null
+    objectTexture = null
+  }
+
+  function initialize(canvas: HTMLCanvasElement, sharedContext?: WebGLRenderingContext) {
+    if (!shader.source.trim()) throw new Error('Choose a shader source file.')
+    const context = sharedContext ?? openFragmentContext(canvas, objectPixels === undefined)
+    if (!context) throw new Error('WebGL is unavailable.')
+    ownsContext = !sharedContext
+    gl = context
+    let vertex: WebGLShader | null = null
+    let fragment: WebGLShader | null = null
+    try {
+      vertex = compile(
+        context,
+        context.VERTEX_SHADER,
+        'attribute vec2 position; void main(){gl_Position=vec4(position,0.0,1.0);}'
+      )
+      const source = shader.source
+        .replace(/^\s*#version\s+100[^\n]*(?:\n|$)/m, '')
+        .replace(/\bgl_FragCoord\b/g, '_openPenFragCoord()')
+      fragment = compile(
+        context,
+        context.FRAGMENT_SHADER,
+        'precision highp float;\nuniform vec2 _openPenScale;\nvec4 _openPenFragCoord(){return vec4(gl_FragCoord.xy/_openPenScale,gl_FragCoord.zw);}\n' +
+          source
+      )
+      program = context.createProgram()
+      context.attachShader(program, vertex)
+      context.attachShader(program, fragment)
+      context.linkProgram(program)
+      if (!context.getProgramParameter(program, context.LINK_STATUS))
+        throw new Error(context.getProgramInfoLog(program) || 'Shader linking failed.')
+      context.useProgram(program)
+      buffer = context.createBuffer()
+      context.bindBuffer(context.ARRAY_BUFFER, buffer)
+      context.bufferData(
+        context.ARRAY_BUFFER,
+        new Float32Array([-1, -1, 3, -1, -1, 3]),
+        context.STATIC_DRAW
+      )
+      const position = context.getAttribLocation(program, 'position')
+      context.enableVertexAttribArray(position)
+      context.vertexAttribPointer(position, 2, context.FLOAT, false, 0, 0)
+      const width = logicalSize?.width || canvas.width
+      const height = logicalSize?.height || canvas.height
+      context.uniform2f(
+        context.getUniformLocation(program, '_openPenScale'),
+        canvas.width / width,
+        canvas.height / height
+      )
+      bindUniforms(width, height)
+      context.viewport(0, 0, canvas.width, canvas.height)
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error)
+      dispose()
+      throw error
+    } finally {
+      if (vertex) context.deleteShader(vertex)
+      if (fragment) context.deleteShader(fragment)
+    }
+  }
+
+  function renderFrame({ deltaSeconds = 0 }: { deltaSeconds?: number; waitForGpu?: boolean } = {}) {
+    if (!gl || !program) return
+    elapsed += deltaSeconds
+    for (const control of controls) if (control.automatic === 'time') setUniform(control, elapsed)
+    gl.drawArrays(gl.TRIANGLES, 0, 3)
+    gl.flush()
   }
 
   return {
     async initialize(canvas: HTMLCanvasElement) {
-      if (!shader.source.trim()) throw new Error('Choose a shader source file.')
-      const context = canvas.getContext('webgl', {
-        alpha: true,
-        premultipliedAlpha: true,
-        preserveDrawingBuffer: true,
-        antialias: false
-      })
-      if (!context) throw new Error('WebGL is unavailable.')
-      gl = context
-      let vertex: WebGLShader | null = null
-      let fragment: WebGLShader | null = null
-      try {
-        vertex = compile(
-          context,
-          context.VERTEX_SHADER,
-          'attribute vec2 position; void main(){gl_Position=vec4(position,0.0,1.0);}'
-        )
-        const source = shader.source
-          .replace(/^\s*#version\s+100[^\n]*(?:\n|$)/m, '')
-          .replace(/\bgl_FragCoord\b/g, '_openPenFragCoord()')
-        fragment = compile(
-          context,
-          context.FRAGMENT_SHADER,
-          'precision highp float;\nuniform vec2 _openPenScale;\nvec4 _openPenFragCoord(){return vec4(gl_FragCoord.xy/_openPenScale,gl_FragCoord.zw);}\n' +
-            source
-        )
-        program = context.createProgram()
-        context.attachShader(program, vertex)
-        context.attachShader(program, fragment)
-        context.linkProgram(program)
-        if (!context.getProgramParameter(program, context.LINK_STATUS))
-          throw new Error(context.getProgramInfoLog(program) || 'Shader linking failed.')
-        context.useProgram(program)
-        buffer = context.createBuffer()
-        context.bindBuffer(context.ARRAY_BUFFER, buffer)
-        context.bufferData(
-          context.ARRAY_BUFFER,
-          new Float32Array([-1, -1, 3, -1, -1, 3]),
-          context.STATIC_DRAW
-        )
-        const position = context.getAttribLocation(program, 'position')
-        context.enableVertexAttribArray(position)
-        context.vertexAttribPointer(position, 2, context.FLOAT, false, 0, 0)
-        const width = logicalSize?.width || canvas.width
-        const height = logicalSize?.height || canvas.height
-        context.uniform2f(
-          context.getUniformLocation(program, '_openPenScale'),
-          canvas.width / width,
-          canvas.height / height
-        )
-        bindUniforms(width, height)
-        context.viewport(0, 0, canvas.width, canvas.height)
-      } catch (error) {
-        failure = error instanceof Error ? error.message : String(error)
-        dispose()
-        throw error
-      } finally {
-        if (vertex) context.deleteShader(vertex)
-        if (fragment) context.deleteShader(fragment)
-      }
+      initialize(canvas)
     },
-    async renderFrame({ deltaSeconds = 0 }: { deltaSeconds?: number; waitForGpu?: boolean } = {}) {
-      if (!gl || !program) return
-      elapsed += deltaSeconds
-      for (const control of controls) if (control.automatic === 'time') setUniform(control, elapsed)
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
-      gl.flush()
+    async renderFrame(options?: Parameters<typeof renderFrame>[0]) {
+      renderFrame(options)
+    },
+    drawStill(canvas: HTMLCanvasElement, sharedContext?: WebGLRenderingContext) {
+      initialize(canvas, sharedContext)
+      if (sharedContext) {
+        sharedContext.clearColor(0, 0, 0, 0)
+        sharedContext.clear(sharedContext.COLOR_BUFFER_BIT)
+      }
+      renderFrame()
     },
     getFailureReason: () => failure,
     dispose

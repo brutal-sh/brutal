@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDocumentVisibility, useTimeoutFn } from '@vueuse/core'
 import {
   ContextMenuPortal,
   ContextMenuRoot,
@@ -99,14 +100,14 @@ const drawnView = shallowRef<ViewportTransform | null>(null)
 
 // The tab's scene is presented only here once the canvas can draw, so waiting for it times out
 // only while it is shown and drawing, not while the renderer and its fonts download.
-let detachCanvas: (() => void) | null = null
-onUnmounted(() => detachCanvas?.())
+const detachCanvas = shallowRef<(() => void) | null>(null)
+onUnmounted(() => detachCanvas.value?.())
 function canvasReady() {
   store.markCanvasReady()
-  detachCanvas ??= store.preparationController.attachCanvas()
+  detachCanvas.value ??= store.preparationController.attachCanvas()
 }
 
-useCanvas(sceneCanvasRef, store, {
+const { renderNow: presentScene } = useCanvas(sceneCanvasRef, store, {
   layer: 'scene',
   onCanvasRelease: releaseEditorCanvas,
   onFrame: (view) => {
@@ -128,6 +129,36 @@ useCanvas(sceneCanvasRef, store, {
     store.state.canvasPresentation = colorSpace
   }
 })
+
+// A visible WebView can miss an animation callback while presenting a prepared document.
+// Let an attached scene draw once if its normal frame has not acknowledged the scene yet.
+const FIRST_PRESENTATION_FALLBACK_MS = 150
+const visibility = useDocumentVisibility()
+const pendingPresentation = computed(() => {
+  const preparation = store.state.preparation
+  return detachCanvas.value &&
+    isActivePane.value &&
+    visibility.value === 'visible' &&
+    preparation?.phase === 'preparing-render'
+    ? preparation.id
+    : null
+})
+const { start: schedulePresentation, stop: cancelPresentation } = useTimeoutFn(
+  () => {
+    if (pendingPresentation.value !== null) presentScene()
+  },
+  FIRST_PRESENTATION_FALLBACK_MS,
+  { immediate: false }
+)
+watch(
+  pendingPresentation,
+  (id) => {
+    cancelPresentation()
+    if (id !== null) schedulePresentation()
+  },
+  { immediate: true, flush: 'post' }
+)
+
 const {
   hitTestSectionTitle,
   hitTestComponentLabel,

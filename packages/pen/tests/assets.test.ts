@@ -5,6 +5,7 @@ import { toUint8Array } from 'js-base64'
 import {
   iconName,
   iconOptions,
+  inspectPenCompatibility,
   penAssets,
   parsePenDocument,
   type PenDocument,
@@ -50,6 +51,48 @@ describe('penAssets', () => {
       shaders: ['./stroke.glsl']
     })
   })
+  test('discovers linked shader effects and retains their order and uniforms before rendering', () => {
+    const shader = {
+      type: 'shader',
+      url: 'split.glsl',
+      uniforms: { split: 0.65, input: 'pencil:object' }
+    }
+    const blur = { type: 'blur', radius: 8 }
+    const doc = parsePenDocument(
+      JSON.stringify({
+        version: '2.25',
+        children: [
+          { id: 'stack', type: 'rectangle', effect: [shader, blur] },
+          { id: 'reverse', type: 'rectangle', effect: [blur, shader] },
+          {
+            id: 'nested',
+            type: 'frame',
+            children: [
+              { id: 'child', type: 'rectangle', effect: { ...shader, url: './child.glsl' } }
+            ]
+          },
+          {
+            id: 'external',
+            type: 'rectangle',
+            effect: [
+              { ...shader, url: 'https://example.com/remote.glsl' },
+              { ...shader, url: '../private.glsl' },
+              { ...shader, url: '/private.glsl' }
+            ]
+          },
+          { id: 'invalid', type: 'rectangle', effect: { ...shader, uniforms: { split: null } } }
+        ]
+      })
+    )
+    expect(doc.children.slice(0, 2).map((node) => node.effect)).toEqual([
+      [shader, blur],
+      [blur, shader]
+    ])
+    expect(penAssets(doc).shaders).toEqual(['split.glsl', './child.glsl'])
+    const validStacks = { ...doc, children: doc.children.slice(0, 2) }
+    expect(inspectPenCompatibility(validStacks)).toEqual([])
+  })
+
   test('lists icons with how they are drawn, images in the document folder, and data URLs', () => {
     const doc = parsePenDocument(
       JSON.stringify({

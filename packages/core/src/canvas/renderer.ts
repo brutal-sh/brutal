@@ -22,6 +22,7 @@ import { installRendererDomainMethods, type RendererDomainMethods } from './rend
 import { initializeRendererPaints } from './renderer/paints'
 import { rendererResourcesMethods } from './renderer/resources'
 import type { SceneBacking, SceneBackingBuild } from './renderer/retained-backing/types'
+import type { FragmentEffectRenderer } from './scene/post-effects'
 import type { SavedDecorationCache } from './text/decorations'
 import { createDerivedGlyphPathCache, createGlyphSilhouetteCache } from './text/derived'
 import { createEmojiImageCache } from './text/emoji'
@@ -58,6 +59,7 @@ export class SkiaRenderer {
   surface: Skia.Surface
   declare fillPaint: Skia.Paint
   diamondGradientEffect: Skia.RuntimeEffect | null = null
+  invalidImageEffect: Skia.RuntimeEffect | null = null
   pixelGridEffect: Skia.RuntimeEffect | null = null
   declare strokePaint: Skia.Paint
   declare selectionPaint: Skia.Paint
@@ -94,6 +96,9 @@ export class SkiaRenderer {
    */
   readonly liveImages = new Map<string, { image: Skia.Image; surface: Skia.Surface }>()
   viewportImageRendering = false
+  fragmentEffectRenderer: FragmentEffectRenderer | null = null
+  renderingIsolatedScene = false
+  capturingPostEffectArtwork = false
   imageMemoryGraph: SceneGraph | null = null
   imageMemoryPage: string | null = null
   onImagePreviewReady: (() => void) | null = null

@@ -9,7 +9,16 @@ import {
 import { defaultKeymap, history, historyKeymap, insertNewline } from '@codemirror/commands'
 import { EditorSelection, EditorState, Prec } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder, tooltips } from '@codemirror/view'
-import { getCurrentInstance, h, render, shallowRef, type Component, type ShallowRef } from 'vue'
+import {
+  getCurrentInstance,
+  h,
+  render,
+  shallowRef,
+  watch,
+  type Component,
+  type Ref,
+  type ShallowRef
+} from 'vue'
 
 import { useCodeMirror } from '@/components/code-editor/useCodeMirror'
 import { chatComposerTheme } from '@/theme/chat/composer'
@@ -38,6 +47,8 @@ function renderCompletionIcon(completion: Completion): Node | null {
 interface ChatEditorOptions {
   /** The text the field opens with. */
   initial?: string
+  /** Optional document-owned buffer for a composer that remounts when tabs change. */
+  text?: Ref<string>
   label: () => string
   placeholder: () => string
   editable: () => boolean
@@ -64,7 +75,7 @@ export function useChatEditor(
   host: Readonly<ShallowRef<HTMLDivElement | null>>,
   options: ChatEditorOptions
 ) {
-  const text = shallowRef(options.initial ?? '')
+  const text = options.text ?? shallowRef(options.initial ?? '')
   const appContext = getCurrentInstance()?.appContext ?? null
   const view = useCodeMirror(host, {
     doc: () => text.value,
@@ -139,6 +150,12 @@ export function useChatEditor(
       () => EditorView.contentAttributes.of(options.editable() ? {} : { 'aria-disabled': 'true' })
     ]
   })
+  // A canceled send can restore a draft after its document's composer has mounted again.
+  if (options.text) {
+    watch(text, (value) => {
+      if (view.value && view.value.state.doc.toString() !== value) setText(value)
+    })
+  }
 
   /** Replaces the whole message, leaving the caret at its end. */
   function setText(value: string) {

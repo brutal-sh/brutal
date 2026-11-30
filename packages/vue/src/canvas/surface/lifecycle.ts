@@ -20,6 +20,7 @@ import { createImagePreviewDecoder } from '#vue/canvas/surface/image-preview'
 import { useCanvasKitLoader } from '#vue/canvas/surface/kit-loader'
 import { createCanvasRenderLoop } from '#vue/canvas/surface/render-loop'
 import { useCanvasResizeObserver } from '#vue/canvas/surface/resize-observer'
+import { createFragmentEffectRenderer } from '#vue/canvas/surface/shader/effect'
 import { createShaderRasterizer } from '#vue/canvas/surface/shader/rasterizer'
 import type { UseCanvasOptions } from '#vue/canvas/surface/types'
 import { editorMessages } from '#vue/i18n/messages/editor'
@@ -57,6 +58,7 @@ export function createCanvasSurfaceManager({
   }
   let sceneBackingRenderTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
+  const fragmentEffects = createFragmentEffectRenderer()
 
   // The scene of an editing canvas shows an empty sticky note's placeholder, and every layer an
   // empty connector label's while it is typed into, as the overlays draw the text being edited,
@@ -146,6 +148,7 @@ export function createCanvasSurfaceManager({
 
     const glCtx = canvas.getContext('webgl2') ?? null
     state.renderer = new SkiaRenderer(ck, surface, glCtx)
+    state.renderer.fragmentEffectRenderer = fragmentEffects.draw
     configureRenderer(state.renderer)
     canvas.dataset.ready = '1'
 
@@ -267,6 +270,7 @@ export function createCanvasSurfaceManager({
     if (state.renderer) editor.removeCanvasRenderer(state.renderer)
     state.renderer?.destroy()
     state.renderer = null
+    fragmentEffects.destroy()
     releaseGLContext()
     if (canvas) options?.onCanvasRelease?.(canvas)
   }

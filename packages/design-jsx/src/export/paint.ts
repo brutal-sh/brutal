@@ -195,7 +195,7 @@ export function collectStrokeProps(node: SceneNode, props: JSXProp[]): void {
   }
 }
 
-const EFFECT_HELPERS: Record<Effect['type'], string> = {
+const EFFECT_HELPERS: Record<Exclude<Effect['type'], 'SHADER'>, string> = {
   DROP_SHADOW: 'dropShadow',
   INNER_SHADOW: 'innerShadow',
   LAYER_BLUR: 'layerBlur',
@@ -204,6 +204,7 @@ const EFFECT_HELPERS: Record<Effect['type'], string> = {
 }
 
 function effectValue(effect: Effect): HelperCall {
+  if (effect.type === 'SHADER') throw new Error('Design JSX cannot represent a shader effect.')
   const visible = effect.visible ? undefined : false
   if (effect.type === 'DROP_SHADOW' || effect.type === 'INNER_SHADOW') {
     return helperCall(

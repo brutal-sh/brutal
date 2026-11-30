@@ -194,6 +194,27 @@ function themeKey(theme: Theme, axes: Axis[]): string {
 
 type Source = Pick<PenDocument, 'themes' | 'variables'> & { alias?: string }
 
+function sourceThemeData(
+  doc: Source,
+  name: string,
+  modes: VariableCollectionMode[],
+  themes: Theme[]
+) {
+  if (doc.alias) {
+    return withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penLibraryCollection, {
+      alias: doc.alias,
+      name,
+      modes: Object.fromEntries(modes.map((mode, index) => [mode.name, themes[index]])),
+      defaultMode: modes[0].name
+    })
+  }
+  if (!doc.themes || !Object.keys(doc.themes).length) return undefined
+  return withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penLocalThemeCollection, {
+    axes: doc.themes,
+    modes: Object.fromEntries(modes.map((mode, index) => [mode.modeId, themes[index]]))
+  })
+}
+
 function addSourceCollection(graph: SceneGraph, doc: Source, ids: ReadonlyMap<string, string>) {
   const axes = themeAxes(doc)
   const themes = combinations(axes)
@@ -209,14 +230,7 @@ function addSourceCollection(graph: SceneGraph, doc: Source, ids: ReadonlyMap<st
   const collectionId = generateId()
   const fallbackName = doc.alias ? `${doc.alias}:Theme` : 'Theme'
   const name = axes.length === 1 ? axes[0][0] : fallbackName
-  const pluginData = doc.alias
-    ? withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penLibraryCollection, {
-        alias: doc.alias,
-        name,
-        modes: Object.fromEntries(modes.map((mode, index) => [mode.name, themes[index]])),
-        defaultMode: modes[0].name
-      })
-    : undefined
+  const pluginData = sourceThemeData(doc, name, modes, themes)
   graph.addCollection({
     id: collectionId,
     name,

@@ -1,10 +1,11 @@
+import { isEqual } from 'es-toolkit'
 import type { Ref } from 'vue'
 
-import type { Editor } from '@open-pencil/core'
+import { getNodeEditCapability, type Editor } from '@open-pencil/core'
 import type { Effect, SceneNode } from '@open-pencil/scene-graph'
-import { copyEffects } from '@open-pencil/scene-graph/copy'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 
+import { useNodePreview } from '#vue/controls/node-preview/use'
 import { useI18n } from '#vue/i18n/useI18n.js'
 
 type EffectType = Effect['type']
@@ -16,7 +17,8 @@ const EFFECT_LABELS: Record<string, string> = {
   INNER_SHADOW: panels.value.innerShadow,
   LAYER_BLUR: panels.value.layerBlur,
   BACKGROUND_BLUR: panels.value.backgroundBlur,
-  FOREGROUND_BLUR: panels.value.foregroundBlur
+  FOREGROUND_BLUR: panels.value.foregroundBlur,
+  SHADER: panels.value.shader
 }
 
 export const EFFECT_TYPES = Object.keys(EFFECT_LABELS) as EffectType[]
@@ -29,84 +31,122 @@ export function isShadow(type: string) {
   return type === 'DROP_SHADOW' || type === 'INNER_SHADOW'
 }
 
-export function createDefaultEffect(): Effect {
+export function createDefaultEffect(type: EffectType = 'DROP_SHADOW'): Effect {
   return {
-    type: 'DROP_SHADOW',
+    type,
+    ...(type === 'SHADER' && { shader: { url: '', source: '', uniforms: {} } }),
     color: { r: 0, g: 0, b: 0, a: 0.25 },
-    offset: { x: 0, y: 4 },
-    radius: 4,
+    offset: { x: 0, y: isShadow(type) ? 4 : 0 },
+    radius: type === 'SHADER' ? 0 : 4,
     spread: 0,
     visible: true
   }
 }
 
-export interface EffectEditSnapshot {
-  effects: Effect[]
-  effectStyleId: string | null
+export type EffectTarget = number | ReadonlyMap<string, number>
+
+function targetPositions(nodes: readonly SceneNode[], target: EffectTarget) {
+  const positions = new Map<string, number>()
+  for (const node of nodes) {
+    const index = typeof target === 'number' ? target : target.get(node.id)
+    if (index !== undefined && node.effects[index]) positions.set(node.id, index)
+  }
+  return positions
 }
 
-/** Effects scrubbed on every selected node, each committed from its own value before the scrub. */
-export function createEffectEditActions(
-  editor: Editor,
-  effectsBeforeScrub: Ref<Map<string, EffectEditSnapshot> | null>
-) {
-  function apply(nodes: readonly SceneNode[], index: number, changes: Partial<Effect>) {
-    for (const node of nodes) {
-      const effects = [...node.effects]
-      const current = effects.at(index)
-      if (!current) continue
-      effects[index] = { ...current, ...changes }
-      editor.updateNode(node.id, { effects })
-    }
-    editor.requestRender()
-  }
+/** Pin shared effect positions while the editor owns an uncommitted preview. */
+export function createEffectEditActions(editor: Editor) {
+  const preview = useNodePreview(editor)
+  let positions: ReadonlyMap<string, number> | undefined
 
-  function scrubEffect(nodes: readonly SceneNode[], index: number, changes: Partial<Effect>) {
-    if (nodes.length === 0) return
-    effectsBeforeScrub.value ??= new Map(
-      nodes.map((node) => [
-        node.id,
-        { effects: copyEffects(node.effects), effectStyleId: node.effectStyleId }
-      ])
-    )
-    apply(nodes, index, changes)
-  }
-
-  function commitEffect(nodes: readonly SceneNode[], index: number, changes: Partial<Effect>) {
-    if (nodes.length === 0) return
-    const previous = effectsBeforeScrub.value
-    effectsBeforeScrub.value = null
-    apply(nodes, index, changes)
-    if (!previous) return
-    editor.undo.runBatch('Change effect', () => {
-      for (const node of nodes) {
-        const before = previous.get(node.id)
-        if (!before) continue
-        editor.commitNodeUpdate(
-          node.id,
-          { effects: before.effects, effectStyleId: before.effectStyleId },
-          'Change effect'
-        )
-      }
+  function apply(targets: ReadonlyMap<string, number>, changes: Partial<Effect>) {
+    const changesEffect = [...targets].some(([id, index]) => {
+      const current = editor.getNode(id)?.effects[index]
+      return current && !isEqual(current, { ...current, ...changes })
     })
+    if (!changesEffect) return
+    preview.update(
+      [...targets.keys()],
+      (id) => {
+        const index = targets.get(id)
+        const effects = editor.getNode(id)?.effects
+        if (index === undefined || !effects?.[index]) return {}
+        return {
+          effects: effects.map((effect, at) => (at === index ? { ...effect, ...changes } : effect))
+        }
+      },
+      'Change effect'
+    )
   }
 
-  return { scrubEffect, commitEffect }
+  function scrubEffect(
+    nodes: readonly SceneNode[],
+    target: EffectTarget,
+    changes: Partial<Effect>
+  ) {
+    if (!nodes.length || editor.state.readOnly) return
+    for (const node of nodes) {
+      if (!getNodeEditCapability(editor.graph, node.id).editable) {
+        cancelEffect()
+        return
+      }
+    }
+    positions ??= targetPositions(nodes, target)
+    apply(positions, changes)
+  }
+
+  function finishEffect() {
+    positions = undefined
+    preview.commit()
+  }
+
+  function cancelEffect() {
+    positions = undefined
+    preview.cancel()
+  }
+
+  function commitEffect(
+    nodes: readonly SceneNode[],
+    target: EffectTarget,
+    changes: Partial<Effect>
+  ) {
+    scrubEffect(nodes, target, changes)
+    finishEffect()
+  }
+
+  return { scrubEffect, commitEffect, finishEffect, cancelEffect }
 }
 
-export function createEffectControlActions(expandedIndex: Ref<number | null>) {
+export function createEffectControlActions(
+  expandedIndex: Ref<number | null>,
+  documentBlurRadiusMode: () => Effect['blurRadiusMode']
+) {
   function updateType(
     patch: (index: number, changes: Partial<Effect>) => void,
     node: SceneNode | null,
     index: number,
-    type: EffectType
+    type: EffectType,
+    current = node?.effects.at(index)
   ) {
-    if (!node) return
-    const changes: Partial<Effect> = { type }
+    if (!current || current.type === type) return
+    const blurRadiusMode =
+      type !== 'SHADER' ? (current.blurRadiusMode ?? documentBlurRadiusMode()) : undefined
+    if (type === 'SHADER' || current.type === 'SHADER') {
+      const effect = createDefaultEffect(type)
+      patch(index, {
+        ...effect,
+        shader: effect.shader,
+        visible: current.visible,
+        blendMode: undefined,
+        blurRadiusMode
+      })
+      return
+    }
+    const changes: Partial<Effect> = { type, blurRadiusMode }
     if (!isShadow(type)) {
       changes.offset = { x: 0, y: 0 }
       changes.spread = 0
-    } else if (!isShadow(node.effects[index].type)) {
+    } else if (!isShadow(current.type)) {
       changes.offset = { x: 0, y: 4 }
       changes.spread = 0
     }

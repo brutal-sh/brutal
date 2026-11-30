@@ -33,12 +33,6 @@ export function useTokenActions(editor: Editor, copyName: (name: string) => stri
     })
   }
 
-  function remove(ids: readonly string[]) {
-    editor.undo.runBatch('Delete variables', () => {
-      for (const id of ids) editor.removeVariable(id)
-    })
-  }
-
   /** Moves a token among the rows on screen; rows a search or filter hides keep their places. */
   function reorder(
     collectionId: string,
@@ -66,5 +60,5 @@ export function useTokenActions(editor: Editor, copyName: (name: string) => stri
     if (resolved !== undefined) editor.updateVariableValue(id, modeId, structuredClone(resolved))
   }
 
-  return { duplicate, moveToGroup, remove, reorder, alias, detach }
+  return { duplicate, moveToGroup, remove: editor.removeVariables, reorder, alias, detach }
 }

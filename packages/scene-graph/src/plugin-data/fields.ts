@@ -17,7 +17,7 @@ import {
 import { fillSchema } from '../paints/schema'
 import type { Rect } from '../primitives'
 import { scriptDefinitionSchema } from '../scripts/schema'
-import { shaderPaintSchema } from '../shaders/schema'
+import { fragmentShaderSchema, shaderPaintSchema } from '../shaders/schema'
 import { nodeStatusSchema, statusWorkflowSchema } from '../statuses/schema'
 import {
   MODE_ATTRIBUTE_PATTERN,
@@ -197,6 +197,22 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
       strokes: v.array(v.nullable(v.object({ shader: shaderPaintSchema, image: v.string() })))
     })
   ),
+  shaderEffectSlots: jsonPluginDataField(
+    'shaderEffectSlots',
+    'format',
+    v.array(
+      v.object({
+        index: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+        shader: fragmentShaderSchema,
+        visible: v.boolean()
+      })
+    )
+  ),
+  penLayerBlurRadii: jsonPluginDataField(
+    'penLayerBlurRadii',
+    'format',
+    v.array(v.nullable(v.pipe(v.number(), v.finite(), v.minValue(0))))
+  ),
   meshPaints: jsonPluginDataField(
     'meshPaints',
     'format',
@@ -207,6 +223,7 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   ),
   paddingMode: textPluginDataField('paddingMode', 'bookkeeping', ['INDIVIDUAL']),
   mainAxisDistribution: textPluginDataField('mainAxisDistribution', 'content', ['SPACE_AROUND']),
+  mainAxisGapMode: textPluginDataField('mainAxisGapMode', 'content', ['MINIMUM']),
   /** Opaque source file identity retained when an imported .pen document is saved again. */
   penFileToken: jsonPluginDataField('penFileToken', 'format', v.string()),
   penLibraryImports: jsonPluginDataField(
@@ -214,12 +231,42 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
     'format',
     v.record(v.string(), v.string())
   ),
+  penMissingLibraryImports: jsonPluginDataField(
+    'penMissingLibraryImports',
+    'format',
+    v.record(v.string(), v.string())
+  ),
+  /** Authored layer held by a placeholder while a dependency is unavailable. */
+  penMissingLibraryReference: jsonPluginDataField(
+    'penMissingLibraryReference',
+    'format',
+    v.object({
+      alias: v.string(),
+      source: v.string(),
+      dependency: v.optional(v.literal('layer-values')),
+      reference: v.record(v.string(), v.unknown())
+    })
+  ),
+  penMissingLibraryVariables: jsonPluginDataField(
+    'penMissingLibraryVariables',
+    'format',
+    v.record(v.string(), v.unknown())
+  ),
   penLibraryLayerId: jsonPluginDataField('penLibraryLayerId', 'format', v.string()),
   penLibraryFontScope: jsonPluginDataField('penLibraryFontScope', 'format', v.string()),
   penLibraryFontDeclarations: jsonPluginDataField(
     'penLibraryFontDeclarations',
     'format',
     v.record(v.string(), documentFontDeclarationsSchema)
+  ),
+  /** The original Pen theme condition for each mode in an imported local collection. */
+  penLocalThemeCollection: jsonPluginDataField(
+    'penLocalThemeCollection',
+    'format',
+    v.object({
+      axes: v.record(v.string(), v.array(v.string())),
+      modes: v.record(v.string(), v.record(v.string(), v.string()))
+    })
   ),
   penLibraryCollection: jsonPluginDataField(
     'penLibraryCollection',

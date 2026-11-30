@@ -1,7 +1,8 @@
-import { isValid, toUint8Array } from 'js-base64'
+import { fromUint8Array, isValid, toUint8Array } from 'js-base64'
 import * as v from 'valibot'
 
 import { isDataURL, parsePenDocument, penAssets } from '@open-pencil/pen'
+import { imageMimeType, imageSize } from '@open-pencil/scene-graph/images'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 
 import { readPenDocumentGraph } from '#core/io/formats/pen/adapter'
@@ -35,8 +36,30 @@ export class PenClipboardError extends Error {
   }
 }
 
+type ResolvePenImages = (urls: readonly string[]) => Promise<ReadonlyMap<string, Uint8Array>>
+
+async function embedLinkedImages(
+  linkedImages: ReadonlyMap<string, ((embeddedURL: string) => void)[]>,
+  resolveImages: ResolvePenImages
+) {
+  const files = await resolveImages([...linkedImages.keys()])
+  let recovered = 0
+  for (const [url, apply] of linkedImages) {
+    const bytes = files.get(url)
+    if (!bytes || !imageSize(bytes)) continue
+    const embeddedURL = `data:${imageMimeType(bytes)};base64,${fromUint8Array(bytes)}`
+    for (const update of apply) update(embeddedURL)
+    recovered += apply.length
+  }
+  return recovered
+}
+
 /** Decode only the copied layers. Source paths in a clipboard payload provide no file access. */
-export async function readPenClipboard(html: string, context: IOContext) {
+export async function readPenClipboard(
+  html: string,
+  context: IOContext,
+  resolveImages?: ResolvePenImages
+) {
   if (html.length > MAX_CLIPBOARD_HTML)
     throw new PenClipboardError(
       'This Pen selection is too large to paste. Copy fewer layers or open the .pen file.'
@@ -56,14 +79,22 @@ export async function readPenClipboard(html: string, context: IOContext) {
         variables: remoteData.variables
       })
     )
-    const assets = penAssets(pen)
+    const linkedImages = new Map<string, ((embeddedURL: string) => void)[]>()
+    const assets = penAssets(pen, (url, replaceURL) => {
+      if (!resolveImages || !/^file:\/\//i.test(url)) return
+      const apply = linkedImages.get(url) ?? []
+      apply.push(replaceURL)
+      linkedImages.set(url, apply)
+    })
     if (assets.images.some((url) => !isDataURL(url)) || assets.shaders.length)
       throw new PenClipboardError(externalFilesMessage)
+    const recovered =
+      resolveImages && linkedImages.size ? await embedLinkedImages(linkedImages, resolveImages) : 0
     const graph = await readPenDocumentGraph(pen, {}, context)
     // The editor can load script sources when layers are inserted into an open document.
     for (const node of graph.getAllNodes())
       if (scriptOfNode(node)?.uri) throw new PenClipboardError(externalFilesMessage)
-    return { graph, unavailableImages: assets.unavailableImages }
+    return { graph, unavailableImages: assets.unavailableImages - recovered }
   } catch (error) {
     if (error instanceof PenClipboardError) throw error
     throw new PenClipboardError(

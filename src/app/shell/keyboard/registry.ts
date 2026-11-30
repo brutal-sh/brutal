@@ -3,7 +3,12 @@ import { createKeybindingsHandler } from 'tinykeys'
 import type { KeyBindingMap } from 'tinykeys'
 
 import { isCanvasTextInput } from '@open-pencil/vue/canvas/text-edit'
-import { editorCommandMetadata, type EditorCommandId } from '@open-pencil/vue/editor/commands'
+import { setTextAlignment } from '@open-pencil/vue/controls/typography'
+import {
+  editorCommandMetadata,
+  shortcutPlatform,
+  type EditorCommandId
+} from '@open-pencil/vue/editor/commands'
 
 import { isCloudBinding, openVersionDialog } from '@/app/cloud/integration'
 import { useComments } from '@/app/comments/use'
@@ -41,6 +46,7 @@ type ShortcutDefinition = {
   run: ShortcutAction
   shouldPreventDefault?: (event: KeyboardEvent) => boolean
   global?: boolean
+  canvasText?: boolean
   /** Whether the shortcut also works while a canvas previews. */
   preview?: boolean
 }
@@ -101,6 +107,12 @@ function siblingShortcut(
   }
 }
 
+const macTextAlignmentKeys = [
+  ['KeyL', 'LEFT'],
+  ['KeyT', 'CENTER'],
+  ['KeyR', 'RIGHT']
+] as const
+
 /**
  * Other shortcuts wait for open popovers to close, but undo and redo work while a fill, stroke,
  * or colour picker is open. Canvas text uses editor history; ordinary fields keep their own.
@@ -108,18 +120,22 @@ function siblingShortcut(
 function shouldIgnoreShortcut(
   event: KeyboardEvent,
   options: KeyboardShortcutOptions,
-  history = false
+  history: boolean,
+  allowCanvasText: boolean
 ) {
-  const documentHistory =
-    history && (isToggleInput(event.target) || isCanvasTextInput(document.activeElement))
+  const canvasText = (history || allowCanvasText) && isCanvasTextInput(document.activeElement)
+  const acceptsInput = canvasText || (history && isToggleInput(event.target))
   return (
     event.isComposing ||
     // The scrubbing field cancels on document capture, after this window listener.
     (event.code === 'Escape' && document.querySelector('[data-scrubbing]') !== null) ||
     isControlActivation(event) ||
     overlayHandlesKeyboard(event, history) ||
-    (!documentHistory && (isEditing(event) || options.inputFocused.value)) ||
-    (!history && options.store.state.editingTextId !== null && event.code !== 'Escape') ||
+    (!acceptsInput && (isEditing(event) || options.inputFocused.value)) ||
+    (!history &&
+      !canvasText &&
+      options.store.state.editingTextId !== null &&
+      event.code !== 'Escape') ||
     !!options.store.state.numberFieldFocused
   )
 }
@@ -167,6 +183,14 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
       'selection.distributeHorizontal',
       'selection.distributeVertical'
     ),
+    ...(shortcutPlatform() === 'mac'
+      ? macTextAlignmentKeys.map(([key, alignment]): ShortcutDefinition => ({
+          id: `text-align-${alignment.toLowerCase()}`,
+          keys: `Meta+Alt+${key}`,
+          canvasText: true,
+          run: ({ store }) => setTextAlignment(store, alignment)
+        }))
+      : []),
     {
       id: 'copy-properties',
       keys: '$mod+Alt+KeyC',
@@ -399,6 +423,11 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
       .filter((shortcut) => shortcut.id === 'edit.undo' || shortcut.id === 'edit.redo')
       .flatMap((shortcut) => [shortcut.keys].flat())
   )
+  const canvasTextKeys = new Set(
+    shortcuts
+      .filter((shortcut) => shortcut.canvasText)
+      .flatMap((shortcut) => [shortcut.keys].flat())
+  )
   bindToolShortcuts(bindings, runOptions(new KeyboardEvent('keydown')))
 
   for (const shortcut of shortcuts) {
@@ -413,7 +442,8 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
       Object.entries(bindings).map(([keys, handler]) => [
         keys,
         (event: KeyboardEvent) => {
-          if (shouldIgnoreShortcut(event, options, historyKeys.has(keys))) return
+          if (shouldIgnoreShortcut(event, options, historyKeys.has(keys), canvasTextKeys.has(keys)))
+            return
           if (options.store.state.play && !previewKeys.has(keys)) return
           handler(event)
         }

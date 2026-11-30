@@ -7,9 +7,13 @@ import { isTauri } from '@/app/tauri/env'
 import { readBoundedFile } from '@/app/tauri/files'
 
 /** Compile before replacing the current paint, keeping diagnostics beside the source field. */
-export async function validateFragmentSource(shader: FragmentShader) {
+export async function validateFragmentSource(shader: FragmentShader, objectInput = false) {
   if (shader.error) throw new Error(shader.error)
-  const renderer = createFragmentRenderer(shader)
+  const renderer = createFragmentRenderer(
+    shader,
+    undefined,
+    objectInput ? new ImageData(8, 8) : undefined
+  )
   try {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 8
