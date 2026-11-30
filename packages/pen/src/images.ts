@@ -1,6 +1,6 @@
 import type { Fill, ImageScaleMode, SceneGraph } from '@open-pencil/scene-graph'
 import { BLACK } from '@open-pencil/scene-graph/constants'
-import { coverImageTransform, computeImageHash, imageSize } from '@open-pencil/scene-graph/images'
+import { coverImageTransform, computeImageHash, imageHeader } from '@open-pencil/scene-graph/images'
 import type { Matrix, Size } from '@open-pencil/scene-graph/primitives'
 
 import type { PenImagePaint } from './schema'
@@ -32,6 +32,28 @@ export interface PenImages {
   shader(url: string): string | undefined
 }
 
+const PNG_SIGNATURE_LENGTH = 8
+const PNG_CHUNK_OVERHEAD = 12 // Length, type, and CRC.
+const PNG_IMAGE_DATA = 0x49444154 // IDAT
+const PNG_IMAGE_END = 0x49454e44 // IEND
+
+/** Once a PNG header is recognized, check that its image data and end fit in the file. */
+function hasCompletePNGChunks(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let hasImageData = false
+  let offset = PNG_SIGNATURE_LENGTH
+  while (offset + PNG_CHUNK_OVERHEAD <= bytes.byteLength) {
+    const length = view.getUint32(offset)
+    const type = view.getUint32(offset + 4)
+    const next = offset + PNG_CHUNK_OVERHEAD + length
+    if (next > bytes.byteLength) return false
+    if (type === PNG_IMAGE_END) return length === 0 && hasImageData
+    if (type === PNG_IMAGE_DATA && length > 0) hasImageData = true
+    offset = next
+  }
+  return false
+}
+
 /** Stores the images a host loaded, by the URLs paints name them with; others stay unpainted. */
 export function createImageStore(
   graph: SceneGraph,
@@ -41,8 +63,9 @@ export function createImageStore(
   const byURL = new Map<string, PenImage | undefined>()
   const store = (bytes: Uint8Array): PenImage | undefined => {
     // Keep an unreadable link unresolved so saving preserves its authored URL and crop.
-    const size = imageSize(bytes)
+    const size = imageHeader(bytes)
     if (!size || size.width <= 0 || size.height <= 0) return undefined
+    if (size.type === 'image/png' && !hasCompletePNGChunks(bytes)) return undefined
     const hash = computeImageHash(bytes)
     graph.images.set(hash, bytes)
     return { hash, size }

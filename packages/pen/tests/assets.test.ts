@@ -8,6 +8,7 @@ import {
   inspectPenCompatibility,
   penAssets,
   parsePenDocument,
+  writePenDocument,
   type PenDocument,
   type PenNode
 } from '@open-pencil/pen'
@@ -285,6 +286,24 @@ describe('parsePenFile — images', () => {
     expect(missing[0]).toMatchObject({ imageSource: { hash: '', url: './b.png' } })
     expect(missing[0]?.imageHash).toBeUndefined()
     expect(getNodeOrThrow(graph, 'loaded').fills[0]).toMatchObject({ type: 'IMAGE', opacity: 0.5 })
+  })
+
+  test.each([33, 48, -1])('saving keeps the link when a PNG is truncated at %i bytes', (end) => {
+    const url = './image.png'
+    const bytes = toUint8Array(PNG)
+    const original = { type: 'image' as const, url, mode: 'contain' as const }
+    const { graph, fill } = fillWith(original, bytes.subarray(0, end))
+    expect(fill).toMatchObject({
+      type: 'IMAGE',
+      imageSource: { url, unavailable: 'invalid' }
+    })
+    expect(fill.imageHash).toBeUndefined()
+    graph.updateNode('shape', { name: 'Kept edit' })
+
+    const saved = writePenDocument(graph)
+    expect(saved.children[0]).toMatchObject({ name: 'Kept edit', fill: [original] })
+    const reopened = parseDocument(saved.children, {}, { images: new Map([[url, bytes]]) })
+    expect(getNodeOrThrow(reopened, 'shape').fills[0]?.imageHash).toBeDefined()
   })
 })
 
