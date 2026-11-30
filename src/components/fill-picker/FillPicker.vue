@@ -2,9 +2,10 @@
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import type { FocusOutsideEvent, PointerDownOutsideEvent } from 'reka-ui'
 import { tv } from 'tailwind-variants'
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 
 import type { BlendMode, Fill } from '@open-pencil/scene-graph'
+import type { Size } from '@open-pencil/scene-graph/primitives'
 import {
   fragmentShaderOf,
   fragmentShaderPreset,
@@ -46,7 +47,8 @@ const {
   keepOpen,
   compact = false,
   shader = null,
-  layerSize = null
+  layerSize = null,
+  editCrop
 } = defineProps<{
   fill: Fill
   compact?: boolean
@@ -59,7 +61,8 @@ const {
   /** Whether a press outside the picker should leave it open, such as on a gradient handle. */
   keepOpen?: (event: PointerEvent) => boolean
   /** The one layer the paint is on, which an image crop starts by covering. */
-  layerSize?: { width: number; height: number } | null
+  layerSize?: Size | null
+  editCrop?: (image: Size, restoreFocus: () => void) => void
 }>()
 /** An image fill's swatch shows its image, covering the swatch as Fill would. */
 const image = useImageFill(() => (fill.type === 'IMAGE' ? fill.imageHash : undefined))
@@ -106,6 +109,24 @@ function keepOpenOnFocus(event: FocusOutsideEvent) {
     event.preventDefault()
 }
 
+const swatch = useTemplateRef<HTMLButtonElement>('swatch')
+let pendingCrop: Size | undefined
+
+function editCropOnCanvas(image: Size) {
+  if (!editCrop) return
+  pendingCrop = image
+  popupOpen.value = false
+  emit('openChange', false)
+}
+
+function restorePickerFocus(event: Event) {
+  const image = pendingCrop
+  pendingCrop = undefined
+  if (!image) return
+  event.preventDefault()
+  editCrop?.(image, () => swatch.value?.focus({ preventScroll: true }))
+}
+
 function closeFromEscape(event: KeyboardEvent) {
   event.preventDefault()
   event.stopPropagation()
@@ -119,6 +140,7 @@ function closeFromEscape(event: KeyboardEvent) {
     <PopoverRoot v-model:open="popupOpen" @update:open="emit('openChange', $event)">
       <PopoverTrigger as-child>
         <button
+          ref="swatch"
           type="button"
           :aria-label="label ?? panels.fill"
           data-test-id="fill-picker-swatch"
@@ -144,6 +166,7 @@ function closeFromEscape(event: KeyboardEvent) {
           @escape-key-down="closeFromEscape"
           @pointer-down-outside="keepOpenOnPress"
           @focus-outside="keepOpenOnFocus"
+          @close-auto-focus="restorePickerFocus"
         >
           <div
             class="flex items-center gap-2"
@@ -280,6 +303,8 @@ function closeFromEscape(event: KeyboardEvent) {
               v-else-if="root.category === 'IMAGE'"
               :fill="root.fill"
               :layer-size="layerSize"
+              :canvas-crop="Boolean(editCrop)"
+              @edit-crop="editCropOnCanvas"
               @update="emit('update', $event)"
             />
           </div>

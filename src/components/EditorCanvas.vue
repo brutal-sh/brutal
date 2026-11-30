@@ -56,6 +56,7 @@ import { floatingSurface } from '@/theme/overlay'
 
 import CanvasMenu from './canvas/CanvasMenu.vue'
 import EditorCanvasSurface from './canvas/EditorCanvasSurface.vue'
+import ImageCropOverlay from './canvas/image-crop/ImageCropOverlay.vue'
 import CanvasLabelEditor from './canvas/labels/CanvasLabelEditor.vue'
 import { canvasLabelPresentation } from './canvas/labels/presentation'
 import NumberField from './inputs/NumberField.vue'
@@ -342,6 +343,10 @@ const cursor = computed(() => {
           layer="overlays"
           :pane-id="paneId"
           :cursor="cursor"
+        />
+        <ImageCropOverlay
+          v-if="isActivePane && store.imageCrop.target.value"
+          :viewport="paneView"
         />
         <PlayIslands :view="paneView" :drawn="drawnView" :canvas="canvasRef" />
         <AppDropOverlay :visible="isDraggingOver" />

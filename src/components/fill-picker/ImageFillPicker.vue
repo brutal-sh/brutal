@@ -4,6 +4,7 @@ import { computed } from 'vue'
 
 import type { Fill, ImageScaleMode } from '@open-pencil/scene-graph'
 import { coverImageTransform } from '@open-pencil/scene-graph/images'
+import type { Size } from '@open-pencil/scene-graph/primitives'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import { useEditorStore } from '@/app/editor/active-store'
@@ -21,12 +22,17 @@ const IMAGE_SCALE_MODES: { value: ImageScaleMode; label: string }[] = [
   { value: 'TILE', label: 'Tile' }
 ]
 
-const { fill, layerSize = null } = defineProps<{
+const {
+  fill,
+  layerSize = null,
+  canvasCrop = false
+} = defineProps<{
   fill: Fill
   /** The layer the fill is on, which a new crop starts by covering, as Fill does. */
-  layerSize?: { width: number; height: number } | null
+  layerSize?: Size | null
+  canvasCrop?: boolean
 }>()
-const emit = defineEmits<{ update: [fill: Fill] }>()
+const emit = defineEmits<{ update: [fill: Fill]; editCrop: [image: Size] }>()
 
 const store = useEditorStore()
 const { panels } = useI18n()
@@ -67,6 +73,10 @@ const scaleMode = computed({
   get: () => fill.imageScaleMode ?? ('FILL' as ImageScaleMode),
   set: (mode: ImageScaleMode) => {
     if (mode === scaleMode.value) return
+    if (mode === 'CROP' && canvasCrop && imageSize.value) {
+      emit('editCrop', imageSize.value)
+      return
+    }
     const next: Fill = { ...fill, imageScaleMode: mode }
     if (mode === 'CROP') next.imageTransform = cropStart()
     emit('update', next)
@@ -100,6 +110,16 @@ function rotate() {
     >
       <template #leading><icon-lucide-image class="size-3" /></template>
       {{ fill.imageHash ? 'Replace' : 'Choose image' }}
+    </AppButton>
+    <AppButton
+      v-if="canvasCrop && imageSize && scaleMode === 'CROP'"
+      variant="outline"
+      class="w-full"
+      data-test-id="fill-picker-edit-crop"
+      @click="emit('editCrop', imageSize)"
+    >
+      <template #leading><icon-lucide-crop class="size-3" /></template>
+      {{ panels.cropImage }}
     </AppButton>
     <div class="flex items-center gap-1.5">
       <AppSelect

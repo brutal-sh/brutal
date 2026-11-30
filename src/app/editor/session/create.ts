@@ -17,6 +17,7 @@ import { resolveFigmaClipboardImages } from '@/app/editor/clipboard/figma-images
 import { bindClipboardNotifications } from '@/app/editor/clipboard/notifications'
 import { loadFont } from '@/app/editor/fonts'
 import { appIcons } from '@/app/editor/icons/provider'
+import { createImageCropSession } from '@/app/editor/image-crop/session'
 import { createRecentPages } from '@/app/editor/pages/recent'
 import { createCanvasPaneRegistry } from '@/app/editor/panes/registry'
 import { createEditorPreparationController } from '@/app/editor/preparation/controller'
@@ -146,10 +147,12 @@ function buildEditorStore(initialGraph?: SceneGraph) {
     modules.setViewportSize
   )
 
+  const imageCrop = createImageCropSession(editor)
   const store = {
     ...editor,
     state,
     chatDraft: createChatDraft(),
+    imageCrop,
     preparationController,
     canvasReady: canvasReadiness.promise,
     markCanvasReady: () => canvasReadiness.resolve(undefined),
@@ -177,7 +180,16 @@ function buildEditorStore(initialGraph?: SceneGraph) {
 
     // App-specific overrides and additions
     ...modules,
+    saveFigFile(beforeWrite?: () => void) {
+      imageCrop.finish(true)
+      return modules.saveFigFile(beforeWrite)
+    },
+    saveFigFileAs() {
+      imageCrop.finish(true)
+      return modules.saveFigFileAs()
+    },
     dispose() {
+      imageCrop.finish()
       stopColorSpaceSync()
       recentPages.dispose()
       disposeSelection()
