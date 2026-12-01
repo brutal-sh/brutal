@@ -188,6 +188,11 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   ),
   slideOrderBasis: textPluginDataField('brutal:slide-order-basis', 'format', ['document']),
   script: jsonPluginDataField('script', 'content', scriptDefinitionSchema),
+  canvasBrowserUrl: jsonPluginDataField(
+    'brutal:canvas-browser-url',
+    'content',
+    v.pipe(v.string(), v.maxLength(16384), v.url())
+  ),
   note: jsonPluginDataField('note', 'content', noteDefinitionSchema),
   shaderSlots: jsonPluginDataField(
     'shaderSlots',

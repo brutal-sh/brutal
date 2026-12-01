@@ -1,4 +1,5 @@
 //! An isolated child webview. Visited content has no app commands or plugin capabilities.
+pub mod canvas;
 mod capture;
 mod clear;
 pub mod exports;
@@ -11,7 +12,7 @@ mod raster;
 mod screenshot;
 mod viewport;
 
-use policy::{DockBounds, PREVIEW_LABEL, preview_url, require_editor};
+use policy::{DockBounds, PREVIEW_LABEL, require_editor};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
     LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl,

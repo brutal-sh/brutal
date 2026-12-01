@@ -2,6 +2,7 @@
 import { tv } from 'tailwind-variants'
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
 
+import { canPlaceCanvasBrowser } from '@/app/browser-preview/canvas-layers'
 import type { BrowserCaptureScope } from '@/app/browser-preview/capture'
 import {
   previewAddressLabel,
@@ -35,6 +36,7 @@ const emit = defineEmits<{
   suggestion: [url: string]
   action: [action: PreviewAction]
   external: [folder?: boolean]
+  place: []
   cycle: []
   clearPage: []
   import: []
@@ -171,6 +173,15 @@ defineExpose({ focusAddress })
     >
       <icon-lucide-minimize-2 v-if="codingMode" class="size-4" />
       <icon-lucide-maximize-2 v-else class="size-4" />
+    </IconButton>
+    <IconButton
+      v-if="!readOnly && status && canPlaceCanvasBrowser(status.url)"
+      label="Place browser on canvas"
+      size="sm"
+      :disabled="busy || status.loading"
+      @click="emit('place')"
+    >
+      <icon-lucide-square-plus class="size-3.5" />
     </IconButton>
     <BrowserPreviewMore
       :zoom="zoom"

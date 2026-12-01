@@ -3,6 +3,8 @@ use crate::network;
 macro_rules! app_commands {
     () => {
         tauri::generate_handler![
+            crate::network::browser::canvas::canvas_browser_sync,
+            crate::network::browser::canvas::canvas_browser_action,
             crate::network::browser::browser_preview_open,
             crate::network::browser::exports::authorize_browser_export,
             crate::network::browser::exports::browser_preview_open_export,

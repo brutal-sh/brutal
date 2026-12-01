@@ -54,6 +54,7 @@ import AppDropOverlay from '@/components/ui/feedback/AppDropOverlay.vue'
 import { motionStyles } from '@/theme/motion/styles'
 import { floatingSurface } from '@/theme/overlay'
 
+import CanvasBrowserLayers from './canvas/CanvasBrowserLayers.vue'
 import CanvasMenu from './canvas/CanvasMenu.vue'
 import EditorCanvasSurface from './canvas/EditorCanvasSurface.vue'
 import ImageCropOverlay from './canvas/image-crop/ImageCropOverlay.vue'
@@ -349,6 +350,11 @@ const cursor = computed(() => {
           :viewport="paneView"
         />
         <PlayIslands :view="paneView" :drawn="drawnView" :canvas="canvasRef" />
+        <CanvasBrowserLayers
+          v-if="isActivePane && paneView.play === null && canvasRef"
+          :canvas="canvasRef"
+          :view="paneView"
+        />
         <AppDropOverlay :visible="isDraggingOver" />
         <IssueMarkerTooltip :marker="hoveredIssueMarker" :canvas="canvasRef" />
         <StatusLabelMenu

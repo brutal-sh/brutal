@@ -1,0 +1,110 @@
+import { invoke } from '@tauri-apps/api/core'
+import { platform } from '@tauri-apps/plugin-os'
+
+import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
+import type { Rect } from '@open-pencil/scene-graph/primitives'
+
+import type { EditorStore } from '@/app/editor/active-store'
+import { IS_TAURI } from '@/constants'
+
+export const supportsCanvasBrowsers = IS_TAURI && platform() === 'macos'
+export const CANVAS_BROWSER_HEADER_HEIGHT = 32
+
+const INITIAL_BROWSER_SIZE = { width: 430, height: 332 }
+
+export function canPlaceCanvasBrowser(url: string): boolean {
+  if (!supportsCanvasBrowsers) return false
+  try {
+    const target = new URL(url)
+    return (
+      (target.protocol === 'http:' || target.protocol === 'https:') &&
+      !target.username &&
+      !target.password
+    )
+  } catch {
+    return false
+  }
+}
+
+export function placeCanvasBrowser(store: EditorStore, url: string, title: string) {
+  if (store.state.readOnly || !canPlaceCanvasBrowser(url)) return
+  const { panX, panY, zoom, currentPageId } = store.state
+  const { width, height } = INITIAL_BROWSER_SIZE
+  const canvas = store.renderer
+  const x = ((canvas?.viewportWidth ?? window.innerWidth) / 2 - panX) / zoom - width / 2
+  const y = ((canvas?.viewportHeight ?? window.innerHeight) / 2 - panY) / zoom - height / 2
+  const siblings = store.graph.getChildren(currentPageId)
+  let left = x
+  while (siblings.some((child) => child.x === left && child.y === y)) left += width + 24
+  const id = store.createShape('FRAME', left, y, width, height, currentPageId, title)
+  const node = store.graph.getNode(id)
+  if (!node) return
+  store.graph.updateNode(id, {
+    pluginData: withPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl, url)
+  })
+  store.select([id])
+  store.requestRender()
+}
+
+export interface CanvasBrowserPlacement {
+  bounds: Rect
+  viewport: Pick<Rect, 'width' | 'height'>
+}
+
+/** Use the fully visible rectangle at first so the native view never covers editor chrome. */
+export function canvasBrowserPlacement(
+  body: DOMRect,
+  canvas: DOMRect,
+  viewport: CanvasBrowserPlacement['viewport'],
+  obstacles: Rect[]
+): CanvasBrowserPlacement | null {
+  const { x, y, width, height } = body
+  if (
+    x < Math.max(0, canvas.left) ||
+    y < Math.max(0, canvas.top) ||
+    body.right > Math.min(window.innerWidth, canvas.right) ||
+    body.bottom > Math.min(window.innerHeight, canvas.bottom) ||
+    width < 1 ||
+    width > 1920 ||
+    height < 1 ||
+    height > 1200 ||
+    viewport.height < 1 ||
+    obstacles.some(
+      (obstacle) =>
+        x < canvas.x + obstacle.x + obstacle.width &&
+        x + width > canvas.x + obstacle.x &&
+        y < canvas.y + obstacle.y + obstacle.height &&
+        y + height > canvas.y + obstacle.y
+    )
+  )
+    return null
+  return { bounds: { x, y, width, height }, viewport }
+}
+
+type CanvasBrowserAction = 'back' | 'forward' | 'reload' | 'close'
+
+export function createCanvasBrowserSession(url: string) {
+  const session = crypto.randomUUID()
+  let queue: Promise<unknown> = Promise.resolve()
+  let disposed = false
+  function enqueue(command: string, input: Record<string, unknown>) {
+    const next = queue.then(() => invoke(command, { session, ...input }))
+    queue = next.catch(() => undefined)
+    return next
+  }
+
+  return {
+    sync(placement: CanvasBrowserPlacement | null) {
+      if (disposed) return Promise.resolve()
+      return enqueue('canvas_browser_sync', { url, placement })
+    },
+    action(action: Exclude<CanvasBrowserAction, 'close'>) {
+      if (disposed) return Promise.resolve()
+      return enqueue('canvas_browser_action', { action })
+    },
+    dispose() {
+      disposed = true
+      return enqueue('canvas_browser_action', { action: 'close' satisfies CanvasBrowserAction })
+    }
+  }
+}

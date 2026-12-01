@@ -3,6 +3,7 @@ import { useIntervalFn } from '@vueuse/core'
 import { tv } from 'tailwind-variants'
 import { computed, nextTick, onMounted, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 
+import { placeCanvasBrowser } from '@/app/browser-preview/canvas-layers'
 import type { BrowserCaptureScope } from '@/app/browser-preview/capture'
 import { confirmBrowserSiteClear } from '@/app/browser-preview/clear'
 import type { BrowserPreviewSession } from '@/app/browser-preview/context'
@@ -161,6 +162,12 @@ async function clearSiteData() {
     if (!disposed) error.value = reason instanceof Error ? reason.message : String(reason)
   }
 }
+function placeOnCanvas() {
+  const page = status.value
+  if (!page || busy.value || store.state.readOnly) return
+  placeCanvasBrowser(store, page.url, page.title)
+  open.value = false
+}
 async function openExternal(folder = false) {
   const url = status.value?.url
   if (!url) return
@@ -270,6 +277,7 @@ onScopeDispose(() => {
       @suggestion="openSuggestion"
       @action="preview.action"
       @external="openExternal"
+      @place="placeOnCanvas"
       @cycle="cycleDevice"
       @clear-page="closePage"
       @import="importPage"
