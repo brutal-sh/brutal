@@ -132,6 +132,7 @@ export function useCanvasBrowserDrag(
     try {
       const target = browserImportTarget(store, isCurrent, {
         point,
+        onPlaced: (ids) => store.canvasBrowsers.recordTextImport(drag.id, drag.session, url, ids),
         parent: () => {
           const hit = store.graph.hitTestDropTarget(
             point.x,

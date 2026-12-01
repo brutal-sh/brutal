@@ -4,6 +4,8 @@
 mod listener;
 #[cfg(target_os = "macos")]
 mod managed;
+#[cfg(target_os = "macos")]
+pub(crate) mod writeback;
 
 use std::{
     collections::HashMap,
@@ -60,6 +62,8 @@ struct PreviewEntry {
     preview: WorktreePreview,
     #[cfg(target_os = "macos")]
     owned: Option<OwnedPreview>,
+    #[cfg(target_os = "macos")]
+    review: Option<writeback::PendingReview>,
 }
 
 #[cfg(target_os = "macos")]
@@ -149,6 +153,8 @@ impl WorktreePreviews {
                 preview: preview.clone(),
                 #[cfg(target_os = "macos")]
                 owned: None,
+                #[cfg(target_os = "macos")]
+                review: None,
             },
         );
         Ok(preview)
@@ -167,6 +173,7 @@ impl WorktreePreviews {
                 preview.session.clone(),
                 PreviewEntry {
                     preview: preview.clone(),
+                    review: None,
                     owned: Some(OwnedPreview {
                         process,
                         startup: Some(Arc::clone(&ticket)),

@@ -119,6 +119,7 @@ export function createCanvasBrowserSession(url: string) {
   let queue: Promise<unknown> = Promise.resolve()
   let disposed = false
   let startingWorktree = false
+  let worktreeRoot: string | undefined
   let appliedPlacement: CanvasBrowserPlacement | null | undefined = null
   function enqueue<Result>(operation: () => Promise<Result>) {
     const next = queue.then(operation)
@@ -143,14 +144,21 @@ export function createCanvasBrowserSession(url: string) {
   }
 
   return {
+    get worktree() {
+      return !disposed && worktreeRoot ? { root: worktreeRoot, session } : undefined
+    },
     attachWorktree(root: string, script?: string) {
       return enqueue(async () => {
         if (disposed) throw new Error('The canvas browser closed.')
         startingWorktree = script !== undefined
         try {
-          await invoke('canvas_browser_attach_worktree', {
-            input: { session, worktreeRoot: root, endpoint: url, script }
-          })
+          const attached = await invoke<{ worktreeRoot: string }>(
+            'canvas_browser_attach_worktree',
+            {
+              input: { session, worktreeRoot: root, endpoint: url, script }
+            }
+          )
+          worktreeRoot = attached.worktreeRoot
         } finally {
           startingWorktree = false
         }

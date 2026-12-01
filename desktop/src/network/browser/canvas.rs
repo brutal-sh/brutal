@@ -10,10 +10,10 @@ use super::{
     picker::{self, PickerAction},
     policy::{preview_url, require_editor, DockBounds, CANVAS_BROWSER_PREFIX},
     popups, validate_bounds, viewport,
-    worktrees::{WorktreePreviewInput, WorktreePreviews},
+    worktrees::{WorktreePreview, WorktreePreviewInput, WorktreePreviews},
 };
 
-fn session_label(session: &str) -> Result<String, String> {
+pub(super) fn session_label(session: &str) -> Result<String, String> {
     if !valid_identifier(session) {
         return Err("Invalid canvas browser session.".into());
     }
@@ -67,7 +67,7 @@ pub async fn canvas_browser_attach_worktree(
     app: tauri::AppHandle,
     webview: Webview,
     input: WorktreePreviewInput,
-) -> Result<(), String> {
+) -> Result<WorktreePreview, String> {
     require_editor(webview.label())?;
     let label = session_label(&input.session)?;
     if !cfg!(target_os = "macos") {
@@ -80,7 +80,7 @@ pub async fn canvas_browser_attach_worktree(
     let previews = app.state::<WorktreePreviews>().inner().clone();
     let scope = app.fs_scope();
     let dev_url = app.config().build.dev_url.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let preview = tauri::async_runtime::spawn_blocking(move || {
         if !scope.is_allowed(&input.worktree_root) {
             return Err("Choose the worktree folder before attaching the preview.".into());
         }
@@ -92,7 +92,7 @@ pub async fn canvas_browser_attach_worktree(
         detach_worktree(&app, session).await?;
         return Err("Attach the worktree before opening the canvas browser.".into());
     }
-    Ok(())
+    Ok(preview)
 }
 
 #[derive(Deserialize)]

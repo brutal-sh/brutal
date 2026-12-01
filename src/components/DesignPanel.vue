@@ -18,6 +18,7 @@ import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { openVariablesDialog } from '@/app/editor/tokens/dialog'
+import WorktreeSourceChangeControl from '@/components/browser-preview/worktrees/WorktreeSourceChangeControl.vue'
 import { COMPONENT_TYPES } from '@/components/icons'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
@@ -225,7 +226,10 @@ const panelStyles = tv(designPanelTheme)
         >
       </div>
 
-      <TextContentSection v-if="node.type === 'TEXT'" :node-id="node.id" />
+      <template v-if="node.type === 'TEXT'">
+        <TextContentSection :node-id="node.id" />
+        <WorktreeSourceChangeControl :key="node.id" :node-id="node.id" />
+      </template>
       <StatusSection v-if="advanced" />
       <ComponentPropertiesSection v-if="node.type === 'INSTANCE' && !scriptOfNode(node)" />
       <VariantAuthoringSection
