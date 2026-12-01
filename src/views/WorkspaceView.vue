@@ -371,7 +371,8 @@ onUnmounted(() => {
         :style="{ width: `${floatingHeader ? headerWidth : 100}%` }"
       >
         <TabBar
-          class="pointer-events-auto max-w-[55%] shrink group-data-docked/header:max-w-full"
+          class="pointer-events-auto shrink"
+          :class="isMobile ? 'max-w-full' : 'max-w-[55%] group-data-docked/header:max-w-full'"
         />
         <div ref="headerActions" class="pointer-events-auto ml-auto shrink-0" />
       </div>
