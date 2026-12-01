@@ -9,7 +9,7 @@ use super::{
     capture, extract, page_url,
     picker::{self, PickerAction},
     policy::{preview_url, require_editor, DockBounds, CANVAS_BROWSER_PREFIX},
-    validate_bounds, viewport,
+    popups, validate_bounds, viewport,
     worktrees::{WorktreePreviewInput, WorktreePreviews},
 };
 
@@ -139,6 +139,11 @@ pub async fn canvas_browser_sync(
             target.clone()
         };
         let policy_origin = approved_origin.clone();
+        let navigation_app = app.clone();
+        let navigation_owner = label.clone();
+        #[cfg(target_os = "macos")]
+        let (popup_app, popup_owner, popup_origin) =
+            (app.clone(), label.clone(), approved_origin.clone());
         let builder = WebviewBuilder::new(label, WebviewUrl::External(initial))
             .incognito(true)
             .disable_drag_drop_handler()
@@ -146,7 +151,23 @@ pub async fn canvas_browser_sync(
                 canvas_browser_target(url.as_str(), dev_url.as_ref(), policy_origin.as_ref())
                     .is_ok()
             })
-            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+            .on_page_load(move |_, load| {
+                if matches!(load.event(), tauri::webview::PageLoadEvent::Started) {
+                    popups::dismiss(&navigation_app, &navigation_owner);
+                }
+            })
+            .on_new_window(move |_url, _features| {
+                #[cfg(target_os = "macos")]
+                return popups::offer(
+                    &popup_app,
+                    &popup_owner,
+                    _url,
+                    popup_origin.as_ref(),
+                    _features,
+                );
+                #[cfg(not(target_os = "macos"))]
+                tauri::webview::NewWindowResponse::Deny
+            })
             .on_download(|_, _| false)
             .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny);
         let child = webview
@@ -161,6 +182,7 @@ pub async fn canvas_browser_sync(
         {
             let approved_target = approved_origin.map(|_| target.clone());
             let attached = async {
+                popups::require_user_gesture(&child).await?;
                 canvas_navigation::attach(&child, &webview, &session, approved_target).await?;
                 canvas_input::attach(&child, &webview, &session).await?;
                 child.navigate(target).map_err(|error| error.to_string())
@@ -332,11 +354,13 @@ pub async fn canvas_browser_action(
     let label = session_label(&session)?;
     match (action, app.get_webview(&label)) {
         (CanvasBrowserAction::Close, view) => {
+            popups::close_owned(&app, &label);
             let close = if let Some(view) = view {
                 #[cfg(target_os = "macos")]
                 let _ = canvas_input::detach(&view).await;
                 let detached = viewport::detach(&view).await;
                 let closed = view.close().map_err(|error| error.to_string());
+                popups::close_owned(&app, &label);
                 detached.and(closed)
             } else {
                 Ok(())

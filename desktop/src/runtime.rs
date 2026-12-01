@@ -91,6 +91,13 @@ pub(crate) fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::
 
 pub(crate) fn on_event(_app: &tauri::AppHandle, event: tauri::RunEvent) {
     match event {
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == "main" => {
+            crate::network::browser::popups::close_all(_app);
+        }
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Exit => {
             _app.state::<crate::network::browser::worktrees::WorktreePreviews>()

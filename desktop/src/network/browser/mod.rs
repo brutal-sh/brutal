@@ -12,16 +12,17 @@ pub mod history;
 mod page_url;
 mod picker;
 pub mod policy;
+pub(crate) mod popups;
 mod raster;
 mod screenshot;
 mod viewport;
 pub(crate) mod worktrees;
 
-use policy::{DockBounds, PREVIEW_LABEL, require_editor};
+use policy::{require_editor, DockBounds, PREVIEW_LABEL};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
-    LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl,
     webview::{PageLoadEvent, WebviewBuilder},
+    LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl,
 };
 
 static NAVIGATION_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -105,10 +106,18 @@ pub async fn browser_preview_open(
     let dev_url = app.config().build.dev_url.clone();
     let target = exports::target(&url, dev_url.as_ref())?;
     let view = if let Some(view) = app.get_webview(PREVIEW_LABEL) {
+        popups::dismiss(&app, PREVIEW_LABEL);
         view.navigate(target.clone()).map_err(|e| e.to_string())?;
         view
     } else {
-        let builder = WebviewBuilder::new(PREVIEW_LABEL, WebviewUrl::External(target.clone()))
+        #[cfg(target_os = "macos")]
+        let initial = url::Url::parse("about:blank").map_err(|error| error.to_string())?;
+        #[cfg(not(target_os = "macos"))]
+        let initial = target.clone();
+        let navigation_app = app.clone();
+        #[cfg(target_os = "macos")]
+        let popup_app = app.clone();
+        let builder = WebviewBuilder::new(PREVIEW_LABEL, WebviewUrl::External(initial))
             .incognito(true)
             .disable_drag_drop_handler()
             .on_navigation(move |url| {
@@ -118,22 +127,35 @@ pub async fn browser_preview_open(
                 }
                 allowed
             })
-            .on_page_load(|view, payload| {
-                if matches!(payload.event(), PageLoadEvent::Finished) {
-                    history::completed(&view, payload.url());
-                }
+            .on_page_load(move |view, payload| match payload.event() {
+                PageLoadEvent::Started => popups::dismiss(&navigation_app, PREVIEW_LABEL),
+                PageLoadEvent::Finished => history::completed(&view, payload.url()),
             })
-            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+            .on_new_window(move |_url, _features| {
+                #[cfg(target_os = "macos")]
+                return popups::offer(&popup_app, PREVIEW_LABEL, _url, None, _features);
+                #[cfg(not(target_os = "macos"))]
+                tauri::webview::NewWindowResponse::Deny
+            })
             .on_download(|_, _| false)
             .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny);
-        webview
+        let child = webview
             .window()
             .add_child(
                 builder,
                 LogicalPosition::new(bounds.x, bounds.y),
                 LogicalSize::new(bounds.width, bounds.height),
             )
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
+        #[cfg(target_os = "macos")]
+        if let Err(error) = popups::require_user_gesture(&child)
+            .await
+            .and_then(|_| child.navigate(target.clone()).map_err(|e| e.to_string()))
+        {
+            let _ = child.close();
+            return Err(error);
+        }
+        child
     };
     viewport::set_bounds(&view, bounds, size).await?;
     viewport::visible(&view, true).await?;
@@ -245,9 +267,11 @@ pub async fn browser_preview_action(
         }
         PreviewAction::Focus => view.set_focus(),
         PreviewAction::Close => {
+            popups::close_owned(&app, PREVIEW_LABEL);
             NAVIGATION_GENERATION.fetch_add(1, Ordering::SeqCst);
             let detached = viewport::detach(&view).await;
             view.close().map_err(|e| e.to_string())?;
+            popups::close_owned(&app, PREVIEW_LABEL);
             detached?;
             webview.set_focus()
         }
@@ -327,7 +351,8 @@ pub async fn browser_preview_extract(
     if location.loading || location.url.as_ref() != Some(&target) {
         return Err("Wait for the page to finish loading, then import again.".into());
     }
-    let result = extract::page(&view, &request_id, selected.unwrap_or(false), &target, None).await?;
+    let result =
+        extract::page(&view, &request_id, selected.unwrap_or(false), &target, None).await?;
     let location = page_url::read(&view).await?;
     if NAVIGATION_GENERATION.load(Ordering::SeqCst) != generation
         || CAPTURE_GENERATION.load(Ordering::SeqCst) != cancellation

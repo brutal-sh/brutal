@@ -9,6 +9,7 @@ macro_rules! app_commands {
             crate::network::browser::canvas::canvas_browser_action,
             crate::network::browser::canvas::canvas_browser_drag,
             crate::network::browser::browser_preview_open,
+            crate::network::browser::popups::browser_popup_resolve,
             crate::network::browser::exports::authorize_browser_export,
             crate::network::browser::exports::browser_preview_open_export,
             crate::network::browser::browser_preview_status,

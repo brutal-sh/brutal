@@ -27,6 +27,7 @@ import { loadSidebarWidth, saveSidebarWidth, SIDEBAR_WIDTH } from '@/app/shell/l
 import { appMenuShortcut } from '@/app/shell/menu/shortcut'
 import type { Tab } from '@/app/tabs'
 import BrowserPreviewControl from '@/components/browser-preview/BrowserPreviewControl.vue'
+import BrowserPreviewPopupDialog from '@/components/browser-preview/BrowserPreviewPopupDialog.vue'
 import CanvasSplitRoot from '@/components/canvas/CanvasSplitRoot.vue'
 import CollabPanel from '@/components/collab-panel/CollabPanel.vue'
 import ActiveRoomOverlay from '@/components/collab-room/ActiveRoomOverlay.vue'
@@ -452,4 +453,5 @@ const { pending: roomPending } = useRoomActions()
   <VariablesDialog />
   <StatusesDialog />
   <CommentDeleteDialog />
+  <BrowserPreviewPopupDialog v-if="IS_TAURI" />
 </template>
