@@ -1,4 +1,4 @@
-import { computed, ref, shallowReactive } from 'vue'
+import { computed, ref, shallowReactive, shallowRef } from 'vue'
 
 import type { Editor } from '@open-pencil/core'
 import {
@@ -13,6 +13,7 @@ import type { CanvasBrowserEscape } from '@/app/browser-preview/schema'
 import {
   createCanvasBrowserSession,
   supportsCanvasBrowsers,
+  type CanvasBrowserPlacement,
   type CanvasBrowserSession,
   type CanvasBrowserStatus
 } from './layers'
@@ -24,6 +25,13 @@ type TextImport = {
   session: CanvasBrowserSession
   sourceURL: string
   before: string
+}
+
+export interface CanvasBrowserSidebar {
+  id: string
+  session: CanvasBrowserSession
+  isCurrent(): boolean
+  sync(placement: CanvasBrowserPlacement | null): Promise<unknown>
 }
 
 function createEntry(
@@ -91,6 +99,9 @@ function createEntry(
   return {
     url,
     session,
+    open() {
+      live.value = true
+    },
     invalidateDocumentHTML() {
       if (local) live.value = false
     },
@@ -154,6 +165,7 @@ export function createCanvasBrowserPool(editor: Editor) {
   const entries = new Map<string, ReturnType<typeof createEntry>>()
   const generation = ref(0)
   const presentedIds = ref<readonly string[]>([])
+  const sidebar = shallowRef<CanvasBrowserSidebar | null>(null)
   const textImports = shallowReactive(new Map<string, TextImport>())
   let cancelPicker: (() => boolean) | undefined
   let documentSource: (() => string | null) | undefined
@@ -164,7 +176,38 @@ export function createCanvasBrowserPool(editor: Editor) {
 
   const getDocumentSource = () => documentSource?.() ?? null
 
+  function closeSidebar() {
+    const current = sidebar.value
+    if (!current) return
+    void current.session
+      .preview('browser_preview_action', { action: 'cancelcapture' })
+      .catch((reason: unknown) => console.warn('[Browser sidebar]', reason))
+    void current.session
+      .sync(null)
+      .catch((reason: unknown) => console.warn('[Browser sidebar]', reason))
+    sidebar.value = null
+  }
+
+  function openSidebar(id: string) {
+    const entry = entries.get(id)
+    if (!entry || !supportsCanvasBrowsers) return false
+    if (sidebar.value?.id === id) return true
+    closeSidebar()
+    cancelPicker?.()
+    const binding: CanvasBrowserSidebar = {
+      id,
+      session: entry.session,
+      isCurrent: () => sidebar.value === binding,
+      sync: (placement) => (binding.isCurrent() ? entry.session.sync(placement) : Promise.resolve())
+    }
+    sidebar.value = binding
+    entry.open()
+    void binding.sync(null).catch((reason: unknown) => console.warn('[Browser sidebar]', reason))
+    return true
+  }
+
   function close(id: string) {
+    if (sidebar.value?.id === id) closeSidebar()
     textImports.delete(id)
     const entry = entries.get(id)
     if (!entry) return
@@ -199,6 +242,9 @@ export function createCanvasBrowserPool(editor: Editor) {
   return {
     generation,
     presentedIds,
+    sidebar,
+    openSidebar,
+    closeSidebar,
     recordTextImport(
       browserId: string,
       session: CanvasBrowserSession,

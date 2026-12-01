@@ -3,6 +3,8 @@ import * as v from 'valibot'
 
 import { imageHeader } from '@open-pencil/scene-graph/images'
 
+import type { CanvasBrowserPreviewCommand } from './canvas/layers'
+import type { CanvasBrowserSidebar } from './canvas/sessions'
 import { readBrowserCapture, type BrowserCapture, type BrowserCaptureScope } from './capture'
 import type { PreviewViewport } from './dock'
 import { chooseDocumentHTML, discardDocumentHTML } from './document-html'
@@ -14,7 +16,7 @@ import { captureBytes, previewStatusSchema } from './schema'
 import type { PreviewAction, PreviewPreset, PreviewStatus } from './schema'
 
 export interface BrowserPreviewNative {
-  open(url: string, preset: PreviewPreset): Promise<PreviewStatus>
+  open(url: string, preset: PreviewPreset): Promise<PreviewStatus | null>
   openDocumentHTML?(address: string): Promise<PreviewStatus | null>
   status(): Promise<PreviewStatus | null>
   action(action: PreviewAction): Promise<void>
@@ -40,7 +42,8 @@ export function createBrowserPreviewNative(
   viewport: () => PreviewViewport | null,
   callNative: typeof invoke = invoke,
   exportURL?: (input: string) => string | undefined,
-  documentSource?: () => string | null
+  documentSource?: () => string | null,
+  sidebar?: CanvasBrowserSidebar
 ) {
   let disposed = false
   let opened = false
@@ -53,9 +56,26 @@ export function createBrowserPreviewNative(
     pendingPreviewOperation = next
     return next
   }
+  const isCurrent = () => !disposed && (sidebar?.isCurrent() ?? true)
+  const isOpen = () => sidebar?.isCurrent() ?? opened
+  const previewCall = (command: CanvasBrowserPreviewCommand, input?: Record<string, unknown>) => {
+    if (!isCurrent()) return Promise.reject(new Error('The browser preview closed.'))
+    return sidebar ? sidebar.session.preview(command, input) : callNative(command, input)
+  }
+  async function currentStatus() {
+    return isOpen()
+      ? v.parse(v.nullable(previewStatusSchema), await previewCall('browser_preview_status'))
+      : null
+  }
+  async function navigateSidebar(url: string) {
+    if (!sidebar?.isCurrent() || disposed) throw new Error('The browser sidebar closed.')
+    requireBounds()
+    await sidebar.session.navigate(url)
+    return currentStatus()
+  }
   const requireBounds = () => {
     const result = nativePreviewViewport(viewport())
-    if (disposed || !result) throw new Error('The browser dock is not visible. Try again.')
+    if (!isCurrent() || !result) throw new Error('The browser dock is not visible. Try again.')
     return result
   }
   const discard = (requestId: string) =>
@@ -116,11 +136,14 @@ export function createBrowserPreviewNative(
     clearSiteData: (url) =>
       enqueue(async () => {
         requireBounds()
+        if (sidebar)
+          throw new Error('Return this browser to the canvas before opening a fresh page.')
         if (!opened) throw new Error('Open a page before clearing its data.')
         await callNative('browser_preview_clear_site_data', { url })
       }),
     open: (url) =>
       enqueue(async () => {
+        if (sidebar) return navigateSidebar(url)
         const status = v.parse(
           previewStatusSchema,
           await callNative('browser_preview_open', { url, ...requireBounds() })
@@ -129,28 +152,36 @@ export function createBrowserPreviewNative(
         activeDocumentHTML = undefined
         return status
       }),
-    openDocumentHTML,
-    status: async () =>
-      opened
-        ? v.parse(v.nullable(previewStatusSchema), await callNative('browser_preview_status'))
-        : null,
+    openDocumentHTML: sidebar ? (url) => enqueue(() => navigateSidebar(url)) : openDocumentHTML,
+    status: currentStatus,
     action: (action) => {
+      if (sidebar)
+        return enqueue(async () => {
+          if (!isCurrent()) return
+          if (action === 'close') throw new Error('Return this browser to the canvas.')
+          await sidebar.session.action(action)
+        })
       if (action === 'close') {
         revokeDocumentHTML()
         return enqueue(close)
       }
       return enqueue(() => callNative('browser_preview_action', { action }))
     },
-    resize: () => enqueue(() => callNative('browser_preview_resize', { ...requireBounds() })),
+    resize: () =>
+      enqueue(async () => {
+        const current = requireBounds()
+        if (sidebar) await sidebar.sync({ bounds: current.bounds, viewport: current.viewport })
+        else await callNative('browser_preview_resize', { ...current })
+      }),
     capture: (url, scope = 'visible') =>
       enqueue(async () => {
         requireBounds()
-        if (!opened) throw new Error('Open a page before capturing a screenshot.')
+        if (!isOpen()) throw new Error('Open a page before capturing a screenshot.')
         const requestId = crypto.randomUUID()
         capturing = true
         try {
           return readBrowserCapture(
-            await callNative('browser_preview_screenshot', {
+            await previewCall('browser_preview_screenshot', {
               url,
               requestId,
               scope
@@ -165,10 +196,10 @@ export function createBrowserPreviewNative(
     backdrop: (url) =>
       enqueue(async () => {
         // Editor overlays hide the native view before requesting their read-only frame.
-        if (disposed || !opened) throw new Error('Open a page before preparing its backdrop.')
+        if (!isOpen()) throw new Error('Open a page before preparing its backdrop.')
         capturing = true
         try {
-          const bytes = captureBytes(await callNative('browser_preview_backdrop', { url }))
+          const bytes = captureBytes(await previewCall('browser_preview_backdrop', { url }))
           const header = imageHeader(bytes)
           if (
             !header ||
@@ -186,7 +217,7 @@ export function createBrowserPreviewNative(
       enqueue(async () => {
         const requestId = crypto.randomUUID()
         return validateExtractedPage(
-          await callNative('browser_preview_extract', {
+          await previewCall('browser_preview_extract', {
             url,
             requestId,
             ...(selected ? { selected: true } : {})
@@ -200,10 +231,10 @@ export function createBrowserPreviewNative(
   const picker: BrowserPickerNative = (url, action, index) =>
     enqueue(async () => {
       requireBounds()
-      if (!opened) throw new Error('Open a page before selecting an element.')
+      if (!isOpen()) throw new Error('Open a page before selecting an element.')
       const requestId = crypto.randomUUID()
       return validateBrowserPicker(
-        await callNative('browser_preview_picker', {
+        await previewCall('browser_preview_picker', {
           url,
           requestId,
           action,
@@ -225,13 +256,15 @@ export function createBrowserPreviewNative(
     },
     syncBounds: () =>
       enqueue(async () => {
-        if (!disposed) {
-          const current = nativePreviewViewport(viewport())
-          await callNative('browser_preview_layout', current ? { ...current } : { bounds: null })
-        }
+        if (!isCurrent()) return
+        const current = nativePreviewViewport(viewport())
+        if (sidebar)
+          await sidebar.sync(current && { bounds: current.bounds, viewport: current.viewport })
+        else await callNative('browser_preview_layout', current ? { ...current } : { bounds: null })
       }),
     dispose: () => {
       disposed = true
+      if (sidebar) return Promise.resolve(null)
       const wasDocumentHTML = revokeDocumentHTML()
       // Cancellation bypasses the queue held by the in-flight tiled capture.
       if (capturing)
@@ -240,7 +273,9 @@ export function createBrowserPreviewNative(
         )
       return enqueue(async () => {
         try {
-          return wasDocumentHTML ? null : await native.status()
+          return wasDocumentHTML || !opened
+            ? null
+            : v.parse(v.nullable(previewStatusSchema), await callNative('browser_preview_status'))
         } finally {
           await close()
         }

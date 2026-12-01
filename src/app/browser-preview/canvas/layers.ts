@@ -116,7 +116,14 @@ export function canvasBrowserPlacement(
   return { bounds: { x, y, width, height }, viewport }
 }
 
-type CanvasBrowserAction = 'back' | 'forward' | 'reload' | 'close'
+type CanvasBrowserAction = 'back' | 'forward' | 'reload' | 'focus' | 'close'
+export type CanvasBrowserPreviewCommand =
+  | 'browser_preview_status'
+  | 'browser_preview_action'
+  | 'browser_preview_backdrop'
+  | 'browser_preview_screenshot'
+  | 'browser_preview_extract'
+  | 'browser_preview_picker'
 export type CanvasBrowserStatus = 'loading' | 'ready' | 'failed'
 
 export type CanvasBrowserSession = ReturnType<typeof createCanvasBrowserSession>
@@ -242,13 +249,17 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
       return enqueue(() => call('canvas_browser_action', { action }))
     },
     async location() {
-      if (disposed || localDocument) return undefined
+      if (disposed) return undefined
       const location = await call('canvas_browser_location', {})
       return typeof location === 'string' ? location : undefined
     },
     navigate(url: string) {
-      if (disposed || localDocument) return Promise.reject(new Error('This address is read-only.'))
+      if (disposed) return Promise.reject(new Error('The canvas browser closed.'))
       return enqueue(() => call('canvas_browser_navigate', { url }))
+    },
+    preview(command: CanvasBrowserPreviewCommand, input: Record<string, unknown> = {}) {
+      if (disposed) return Promise.reject(new Error('The canvas browser closed.'))
+      return call(command, input)
     },
     async listen(
       onStatus: (status: CanvasBrowserStatus) => void,

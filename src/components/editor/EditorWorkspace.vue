@@ -12,6 +12,7 @@ import { useI18n } from '@open-pencil/vue/i18n'
 import { useAIChat } from '@/app/ai/chat/use'
 import {
   openBrowserExportKey,
+  openCanvasBrowserSidebarKey,
   toggleBrowserPreviewKey,
   type BrowserPreviewSession
 } from '@/app/browser-preview/context'
@@ -73,7 +74,51 @@ const { isMobile } = useViewportKind()
 let sidebarWidth = loadSidebarWidth()
 const inspectorVisibilityOverride = ref<boolean>()
 const inspectorCollapsed = ref(false)
-const browserOpen = ref(consumeHomeBrowserRequest(store))
+const standaloneBrowserOpen = ref(consumeHomeBrowserRequest(store))
+const { sidebar: canvasBrowserSidebar } = store.canvasBrowsers
+const browserOpen = computed({
+  get: () => standaloneBrowserOpen.value || !!canvasBrowserSidebar.value,
+  set: (visible) => {
+    if (!visible && canvasBrowserSidebar.value) {
+      const { id } = canvasBrowserSidebar.value
+      store.canvasBrowsers.closeSidebar()
+      if (store.graph.getNode(id)?.parentId === store.state.currentPageId) store.select([id])
+      void nextTick(() => {
+        if (browserOpen.value) return
+        canvasHost.value
+          ?.querySelector<HTMLCanvasElement>('[data-test-id="canvas-element"]')
+          ?.focus({ preventScroll: true })
+      })
+    } else standaloneBrowserOpen.value = visible
+  }
+})
+function openStandaloneBrowser() {
+  store.canvasBrowsers.closeSidebar()
+  standaloneBrowserOpen.value = true
+}
+provide(openCanvasBrowserSidebarKey, (id) => {
+  if (
+    !isMobile.value &&
+    store.graph.getNode(id)?.parentId === store.state.currentPageId &&
+    store.canvasBrowsers.openSidebar(id)
+  ) {
+    standaloneBrowserOpen.value = false
+  }
+})
+watch(
+  [isMobile, () => store.state.currentPageId, () => store.state.showUI, () => store.state.play],
+  store.canvasBrowsers.closeSidebar,
+  { flush: 'sync' }
+)
+watch(
+  () => store.state.sceneVersion,
+  () => {
+    if (!canvasBrowserSidebar.value) return
+    const node = store.graph.getNode(canvasBrowserSidebar.value.id)
+    if (!node?.visible || node.parentId !== store.state.currentPageId)
+      store.canvasBrowsers.closeSidebar()
+  }
+)
 const browserSession: BrowserPreviewSession = {
   url: '',
   preset: browserViewportPreferences.value.preset,
@@ -91,6 +136,7 @@ const browserControl = useTemplateRef<InstanceType<typeof BrowserPreviewControl>
 let workspaceDisposed = false
 onScopeDispose(() => {
   workspaceDisposed = true
+  store.canvasBrowsers.closeSidebar()
   store.canvasBrowsers.presentedIds.value = []
 })
 provide(openBrowserExportKey, async (path) => {
@@ -98,8 +144,9 @@ provide(openBrowserExportKey, async (path) => {
   if (workspaceDisposed) return
   browserSession.exportURLs.add(url)
   browserSession.url = url
-  if (browserOpen.value) await browserControl.value?.openPage(url)
-  else browserOpen.value = true
+  const alreadyStandalone = standaloneBrowserOpen.value
+  openStandaloneBrowser()
+  if (alreadyStandalone) await browserControl.value?.openPage(url)
 })
 const canvasHost = useTemplateRef<HTMLElement>('canvasHost')
 const { width: canvasWidth } = useElementSize(canvasHost)
@@ -223,7 +270,10 @@ const { pending: roomPending } = useRoomActions()
 watch(
   () => store.state.showUI && store.state.play === null && !roomPending.value,
   (canPresentBrowsers) => {
-    if (!canPresentBrowsers) store.canvasBrowsers.presentedIds.value = []
+    if (!canPresentBrowsers) {
+      store.canvasBrowsers.closeSidebar()
+      store.canvasBrowsers.presentedIds.value = []
+    }
   }
 )
 </script>
@@ -307,7 +357,7 @@ watch(
           <EditorToolbar>
             <template #afterTool="{ tool }">
               <ToolbarButton v-if="tool === 'NOTE' && IS_TAURI" as-child>
-                <IconButton label="Browser" size="md" class="size-7" @click="browserOpen = true"
+                <IconButton label="Browser" size="md" class="size-7" @click="openStandaloneBrowser"
                   ><icon-lucide-globe class="size-4"
                 /></IconButton>
               </ToolbarButton>
@@ -384,7 +434,7 @@ watch(
               label="Browser preview"
               data-test-id="browser-preview-open"
               size="sm"
-              @click="browserOpen = true"
+              @click="openStandaloneBrowser"
             >
               <icon-lucide-globe class="size-4" />
             </IconButton>
@@ -416,10 +466,12 @@ watch(
           :disabled="codingMode || !browserTarget"
         >
           <BrowserPreviewControl
+            :key="canvasBrowserSidebar?.id ?? 'standalone-preview'"
             ref="browserControl"
             v-model:open="browserOpen"
             v-model:coding-mode="codingMode"
             :session="browserSession"
+            :canvas-browser="canvasBrowserSidebar ?? undefined"
             :class="
               codingMode
                 ? 'absolute top-[calc(var(--workspace-header-inset)+2px)] right-0 bottom-0 left-2 z-20 overflow-hidden rounded-[20px] border border-island-border'

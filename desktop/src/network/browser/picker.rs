@@ -43,6 +43,13 @@ pub(super) async fn update_scoped(
 }
 
 #[cfg(target_os = "macos")]
+pub(super) fn stop_sidebar(view: &tauri::Webview) -> Result<(), String> {
+    // The canvas drag picker lives in the isolated client world.
+    view.eval("window.__openPenElementPicker?.stop?.()")
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
 pub(super) fn cancel_canvas_drag(
     view: &objc2_web_kit::WKWebView,
     mtm: objc2::MainThreadMarker,

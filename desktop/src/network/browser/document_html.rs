@@ -216,6 +216,30 @@ impl DocumentHtml {
         let prefix = format!("/{}/document/", active.id);
         Some(format!("./{}", url.as_str().split_once(&prefix)?.1))
     }
+
+    pub(super) fn approved_target(&self, address: &str) -> Result<Url, String> {
+        let selection = self.active().ok_or(UNAVAILABLE)?;
+        let error = "Local HTML previews use the approved document folder.";
+        let relative = address
+            .trim()
+            .strip_prefix("./")
+            .filter(|value| !value.is_empty() && value.len() <= 4096)
+            .ok_or(error)?;
+        decode_path(relative.split(['?', '#']).next().unwrap_or_default())?;
+        let target = Url::parse(&format!(
+            "{SCHEME}://localhost/{}/document/{relative}",
+            selection.id
+        ))
+        .map_err(|_| error)?;
+        let resource = selection.resource(&target)?;
+        if !resource
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+        {
+            return Err("Choose an .html page.".into());
+        }
+        Ok(target)
+    }
 }
 
 impl CanvasDocumentHtml {

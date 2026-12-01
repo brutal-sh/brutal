@@ -172,6 +172,10 @@ mod platform {
         with_view(view, move |view, _| set_visibility(view, visible, true)).await
     }
 
+    pub(crate) async fn hidden(view: &tauri::Webview) -> Result<bool, String> {
+        with_view(view, |native, _| Ok(native.isHidden())).await
+    }
+
     pub(crate) async fn detach(view: &tauri::Webview) -> Result<(), String> {
         with_view(view, |view, _| {
             let Ok(wrapper) = host(view) else {
@@ -194,7 +198,7 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 pub(super) use platform::{
-    bounds, canvas_visibility, detach, navigate_history, set_bounds, visible, with_view,
+    bounds, canvas_visibility, detach, hidden, navigate_history, set_bounds, visible, with_view,
 };
 
 #[cfg(not(target_os = "macos"))]

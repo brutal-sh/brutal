@@ -26,6 +26,7 @@ export function presentBrowsers(store: EditorStore) {
     return true
   }
   if (store.state.play || store.state.preparation) return true
+  store.canvasBrowsers.closeSidebar()
   store.canvasBrowsers.cancelActivePicker()
   store.canvasBrowsers.presentedIds.value = browsers.map((node) => node.id)
   return true

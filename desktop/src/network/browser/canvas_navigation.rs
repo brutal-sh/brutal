@@ -34,6 +34,7 @@ struct NavigationState {
     original: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
     navigation: RefCell<Option<Retained<WKNavigation>>>,
     revision: Arc<AtomicU64>,
+    sidebar_revision: Arc<AtomicU64>,
     failed: RefCell<Option<Url>>,
     editor_dev_url: Option<Url>,
     approved_origin: Option<Origin>,
@@ -343,6 +344,7 @@ async fn install(
             original,
             navigation: RefCell::new(None),
             revision: Arc::default(),
+            sidebar_revision: Arc::default(),
             failed: RefCell::new(None),
             editor_dev_url,
             approved_origin,
@@ -378,6 +380,21 @@ impl SourcePage {
     }
 }
 
+pub(super) struct SidebarPage {
+    page: SourcePage,
+    sidebar: SourcePage,
+}
+
+impl SidebarPage {
+    pub(super) fn same_document(&self) -> bool {
+        self.page.is_current()
+    }
+
+    pub(super) fn is_current(&self) -> bool {
+        self.same_document() && self.sidebar.is_current()
+    }
+}
+
 fn delegate(native: &WKWebView) -> Option<&CanvasNavigation> {
     // The associated object is a CanvasNavigation and lives as long as this view.
     unsafe {
@@ -390,23 +407,51 @@ fn delegate(native: &WKWebView) -> Option<&CanvasNavigation> {
     }
 }
 
+fn review_revision(revision: &Arc<AtomicU64>) -> SourcePage {
+    SourcePage {
+        reviewed: revision.load(Ordering::SeqCst),
+        revision: revision.clone(),
+    }
+}
+
+fn review_page(native: &WKWebView, url: &str) -> Result<SourcePage, String> {
+    let delegate = delegate(native).ok_or("Reopen the attached preview.")?;
+    let current = unsafe { native.URL() }
+        .and_then(|url| url.absoluteString())
+        .and_then(|url| Url::parse(&url.to_string()).ok());
+    if unsafe { native.isLoading() } || current.as_ref().map(Url::as_str) != Some(url) {
+        return Err(
+            "The live preview changed. Return to the imported page and review again.".into(),
+        );
+    }
+    Ok(review_revision(&delegate.ivars().revision))
+}
+
 pub(super) async fn source_page(view: &Webview, url: String) -> Result<SourcePage, String> {
+    viewport::with_view(view, move |native, _| review_page(native, &url)).await
+}
+
+pub(super) async fn sidebar_page(view: &Webview, url: String) -> Result<SidebarPage, String> {
     viewport::with_view(view, move |native, _| {
+        let page = review_page(native, &url)?;
         let delegate = delegate(native).ok_or("Reopen the attached preview.")?;
-        let current = unsafe { native.URL() }
-            .and_then(|url| url.absoluteString())
-            .and_then(|url| Url::parse(&url.to_string()).ok());
-        if unsafe { native.isLoading() } || current.as_ref().map(Url::as_str) != Some(url.as_str())
-        {
-            return Err(
-                "The live preview changed. Return to the imported page and review again.".into(),
-            );
-        }
-        let revision = &delegate.ivars().revision;
-        Ok(SourcePage {
-            reviewed: revision.load(Ordering::SeqCst),
-            revision: revision.clone(),
+        Ok(SidebarPage {
+            page,
+            sidebar: review_revision(&delegate.ivars().sidebar_revision),
         })
+    })
+    .await
+}
+
+pub(super) async fn cancel_sidebar_operations(view: &Webview) -> Result<(), String> {
+    viewport::with_view(view, |native, _| {
+        if let Some(delegate) = delegate(native) {
+            delegate
+                .ivars()
+                .sidebar_revision
+                .fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(())
     })
     .await
 }

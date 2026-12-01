@@ -25,6 +25,7 @@ const { prepare, zoom } = defineProps<{
   fixed: boolean
   disabled: boolean
   pageAvailable: boolean
+  clearAvailable?: boolean
   worktreeAvailable?: boolean
   prepare: () => Promise<boolean>
 }>()
@@ -125,7 +126,10 @@ const menu = useMenuUI({
           >Reset Zoom to 100%</DropdownMenuItem
         >
         <DropdownMenuSeparator :class="menu.separator" />
-        <DropdownMenuItem :class="menu.item" :disabled="!pageAvailable" @select="emit('clear')"
+        <DropdownMenuItem
+          :class="menu.item"
+          :disabled="!pageAvailable || clearAvailable === false"
+          @select="emit('clear')"
           >Empty Cache and Reload</DropdownMenuItem
         >
         <DropdownMenuSeparator :class="menu.separator" />

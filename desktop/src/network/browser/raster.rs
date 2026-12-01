@@ -1,10 +1,7 @@
-use super::{
-    CAPTURE_GENERATION, NAVIGATION_GENERATION, capture, extract, page_url, picker, screenshot,
-};
+use super::{capture, extract, page_url, picker, screenshot, preview_scope::PreviewGeneration};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::Cursor;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 const SCRIPT: &str = include_str!("raster.js");
@@ -238,8 +235,7 @@ struct Session<'a> {
     view: &'a tauri::Webview,
     request_id: &'a str,
     url: &'a url::Url,
-    navigation: u64,
-    cancellation: u64,
+    generation: &'a PreviewGeneration,
     caller: &'a tokio::sync::oneshot::Sender<Result<Value, String>>,
 }
 
@@ -247,8 +243,7 @@ impl Session<'_> {
     async fn unchanged(&self) -> Result<(), String> {
         let location = page_url::read(self.view).await?;
         if self.caller.is_closed()
-            || NAVIGATION_GENERATION.load(Ordering::SeqCst) != self.navigation
-            || CAPTURE_GENERATION.load(Ordering::SeqCst) != self.cancellation
+            || !self.generation.is_current()
             || location.loading
             || location.url.as_ref() != Some(self.url)
         {
@@ -499,6 +494,7 @@ pub(super) async fn hydrate(
     request_id: &str,
     url: &url::Url,
     mut result: Value,
+    generation: PreviewGeneration,
 ) -> Result<Value, String> {
     let Some(regions) = result
         .as_object_mut()
@@ -523,8 +519,6 @@ pub(super) async fn hydrate(
         return Ok(result);
     }
     let lease = screenshot::acquire()?;
-    let navigation = NAVIGATION_GENERATION.load(Ordering::SeqCst);
-    let cancellation = CAPTURE_GENERATION.load(Ordering::SeqCst);
     let (sender, receiver) = tokio::sync::oneshot::channel();
     let (view, request_id, url) = (view.clone(), request_id.to_owned(), url.clone());
     // This worker owns cleanup even if the command future is dropped while a native capture is pending.
@@ -534,13 +528,12 @@ pub(super) async fn hydrate(
             view: &view,
             request_id: &request_id,
             url: &url,
-            navigation,
-            cancellation,
+            generation: &generation,
             caller: &sender,
         };
         let captured = collect(&session, targets, result).await;
         let restored = session.command("restore", None, None).await;
-        let picker_restored = if NAVIGATION_GENERATION.load(Ordering::SeqCst) == navigation {
+        let picker_restored = if generation.picker_is_current() {
             picker::stage(&view, false).await.map(|_| ())
         } else {
             Ok(())

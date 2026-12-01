@@ -9,6 +9,7 @@ import {
   supportsCanvasBrowsers,
   type CanvasBrowserSession
 } from '@/app/browser-preview/canvas/layers'
+import type { CanvasBrowserSidebar } from '@/app/browser-preview/canvas/sessions'
 import type { BrowserCaptureScope } from '@/app/browser-preview/capture'
 import { confirmBrowserSiteClear } from '@/app/browser-preview/clear'
 import type { BrowserPreviewSession } from '@/app/browser-preview/context'
@@ -41,7 +42,10 @@ import WorktreePreviewDialog from './worktrees/WorktreePreviewDialog.vue'
 
 const open = defineModel<boolean>('open', { default: false })
 const codingMode = defineModel<boolean>('codingMode', { default: false })
-const { session } = defineProps<{ session: BrowserPreviewSession }>()
+const { session, canvasBrowser } = defineProps<{
+  session: BrowserPreviewSession
+  canvasBrowser?: CanvasBrowserSidebar
+}>()
 const store = useEditorStore()
 const activeStore = useActiveEditorStoreRef()
 const surfaceView = useTemplateRef<InstanceType<typeof BrowserPreviewSurface>>('surfaceView')
@@ -76,12 +80,17 @@ const bridge = createBrowserPreviewNative(
   () => (hasPreviewOverlay() || heightDragging.value ? null : viewport.surfaceViewport()),
   undefined,
   allowedExport,
-  documentSource
+  documentSource,
+  canvasBrowser
 )
+const sidebarIsCurrent = () => open.value && (canvasBrowser?.isCurrent() ?? true)
 const preview = createBrowserPreviewController(
   bridge.native,
-  () => browserCaptureTarget(store),
-  () => browserImportTarget(store, () => open.value),
+  () => {
+    const target = browserCaptureTarget(store)
+    return { ...target, isCurrent: () => sidebarIsCurrent() && target.isCurrent() }
+  },
+  () => browserImportTarget(store, sidebarIsCurrent),
   allowedExport
 )
 const { address, preset, status, busy: actionBusy, error, notice } = preview
@@ -89,7 +98,7 @@ watch(
   [documentSource, store.canvasBrowsers.generation],
   () => {
     bridge.invalidateDocumentHTML()
-    if (preview.invalidateDocumentHTML()) session.url = ''
+    if (preview.invalidateDocumentHTML() && !canvasBrowser) session.url = ''
   },
   { flush: 'sync' }
 )
@@ -204,7 +213,7 @@ async function resetHeight() {
   syncSurface()
 }
 async function capture(scope?: BrowserCaptureScope) {
-  if (busy.value) return
+  if (busy.value || store.state.readOnly) return
   await preview.capture(scope ?? (picker.state.value?.pick ? 'selected' : 'visible'))
   if (notice.value && picker.state.value?.pick) await picker.stop()
 }
@@ -221,6 +230,10 @@ async function clearSiteData() {
   }
 }
 function placeOnCanvas() {
+  if (canvasBrowser) {
+    open.value = false
+    return
+  }
   const page = status.value
   if (!page || busy.value || store.state.readOnly) return
   placeCanvasBrowser(store, page.url, page.title)
@@ -320,7 +333,13 @@ watch(
 onMounted(async () => {
   syncSurface()
   await session.closing
-  if (disposed || !session.url) return
+  if (disposed) return
+  if (canvasBrowser) {
+    await preview.refresh()
+    if (!disposed && codingMode.value && status.value) await preview.action('focus')
+    return
+  }
+  if (!session.url) return
   address.value = session.url
   await navigate()
   if (!disposed && codingMode.value && status.value) await preview.action('focus')
@@ -330,6 +349,10 @@ onScopeDispose(() => {
   setWorktreeDialog(false)
   disposeSurface()
   preview.dispose()
+  if (canvasBrowser) {
+    void bridge.dispose()
+    return
+  }
   session.url =
     clearingPage || status.value?.documentRelative ? '' : (status.value?.url ?? session.url)
   session.closing = bridge
@@ -358,6 +381,7 @@ onScopeDispose(() => {
       v-model:coding-mode="codingMode"
       :busy="busy"
       :status="status"
+      :attached="!!canvasBrowser"
       :device="selectedDevice"
       :next-device="nextDevice"
       :selected="!!picker.state.value?.pick"
@@ -392,7 +416,7 @@ onScopeDispose(() => {
       @reset="resetHeight"
     >
       <BrowserPreviewLanding
-        v-if="!status"
+        v-if="!status && !canvasBrowser"
         :busy="busy"
         @navigate="openSuggestion"
         @focus-address="focusAddress"
@@ -403,7 +427,7 @@ onScopeDispose(() => {
     >
     <BrowserPreviewPickerStyles />
     <WorktreePreviewDialog
-      v-if="supportsCanvasBrowsers"
+      v-if="supportsCanvasBrowsers && !canvasBrowser"
       :open="worktreeDialog"
       :busy="worktreeBusy"
       :error="worktreeError"

@@ -17,12 +17,14 @@ mod page_url;
 mod picker;
 pub mod policy;
 pub(crate) mod popups;
+mod preview_scope;
 mod raster;
 mod screenshot;
 mod viewport;
 pub(crate) mod worktrees;
 
 use policy::{require_editor, DockBounds, PREVIEW_LABEL};
+use preview_scope::{existing, preview_operation, preview_view};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
     webview::{PageLoadEvent, WebviewBuilder},
@@ -62,13 +64,17 @@ async fn status(
     let Some(url) = location.url else {
         return Ok(None);
     };
+    let canvas = view.label().starts_with(policy::CANVAS_BROWSER_PREFIX);
     #[cfg(target_os = "macos")]
     let document_address = if url.scheme() == document_html::SCHEME {
-        let Some(address) = view
-            .app_handle()
-            .state::<document_html::DocumentHtml>()
-            .address(&url)
-        else {
+        let address = if canvas {
+            canvas::document_address(view, &url)
+        } else {
+            view.app_handle()
+                .state::<document_html::DocumentHtml>()
+                .address(&url)
+        };
+        let Some(address) = address else {
             return Ok(None);
         };
         Some(address)
@@ -78,6 +84,9 @@ async fn status(
     #[cfg(not(target_os = "macos"))]
     let document_address: Option<String> = None;
     let document_relative = document_address.is_some();
+    if canvas && !document_relative && !matches!(url.scheme(), "http" | "https") {
+        return Ok(None);
+    }
     Ok(Some(PreviewStatus {
         x: bounds.x,
         y: bounds.y,
@@ -96,11 +105,6 @@ async fn status(
         can_go_back: location.can_go_back,
         can_go_forward: location.can_go_forward,
     }))
-}
-
-fn existing(app: &tauri::AppHandle) -> Result<Webview, String> {
-    app.get_webview(PREVIEW_LABEL)
-        .ok_or_else(|| "Open a page in the preview first.".into())
 }
 
 fn validate_bounds(view: &Webview, bounds: &DockBounds) -> Result<(), String> {
@@ -255,9 +259,10 @@ async fn open_target(
 pub async fn browser_preview_status(
     app: tauri::AppHandle,
     webview: Webview,
+    session: Option<String>,
 ) -> Result<Option<PreviewStatus>, String> {
     require_editor(webview.label())?;
-    let Some(view) = app.get_webview(PREVIEW_LABEL) else {
+    let Some(view) = preview_view(&app, session.as_deref())? else {
         return Ok(None);
     };
     let location = page_url::read(&view).await?;
@@ -283,20 +288,18 @@ pub async fn browser_preview_picker(
     request_id: String,
     action: picker::PickerAction,
     index: Option<usize>,
+    session: Option<String>,
 ) -> Result<serde_json::Value, String> {
     require_editor(webview.label())?;
-    let target = exports::target(&url, app.config().build.dev_url.as_ref())?;
-    let view = existing(&app)?;
-    let generation = NAVIGATION_GENERATION.load(Ordering::SeqCst);
+    let (view, target, generation) = preview_operation(&app, session.as_deref(), &url).await?;
     let location = page_url::read(&view).await?;
-    if location.loading || location.url.as_ref() != Some(&target) {
+    if !generation.picker_is_current() || location.loading || location.url.as_ref() != Some(&target)
+    {
         return Err("Wait for the page to finish loading, then select an element.".into());
     }
     let result = picker::update(&view, &request_id, action, index).await?;
     let location = page_url::read(&view).await?;
-    if NAVIGATION_GENERATION.load(Ordering::SeqCst) != generation
-        || location.loading
-        || location.url.as_ref() != Some(&target)
+    if !generation.picker_is_current() || location.loading || location.url.as_ref() != Some(&target)
     {
         return Err("The browser page changed. Select the element again.".into());
     }
@@ -319,8 +322,22 @@ pub async fn browser_preview_action(
     app: tauri::AppHandle,
     webview: Webview,
     action: PreviewAction,
+    session: Option<String>,
 ) -> Result<(), String> {
     require_editor(webview.label())?;
+    if let Some(session) = session {
+        if !matches!(action, PreviewAction::CancelCapture) {
+            return Err("Use the canvas browser controls for this action.".into());
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(view) = preview_view(&app, Some(&session))? {
+            canvas_navigation::cancel_sidebar_operations(&view).await?;
+            picker::stop_sidebar(&view)?;
+        }
+        #[cfg(not(target_os = "macos"))]
+        canvas::session_label(&session)?;
+        return Ok(());
+    }
     if matches!(action, PreviewAction::CancelCapture) {
         CAPTURE_GENERATION.fetch_add(1, Ordering::SeqCst);
         return Ok(());
@@ -395,32 +412,29 @@ pub async fn browser_preview_backdrop(
     app: tauri::AppHandle,
     webview: Webview,
     url: String,
+    session: Option<String>,
 ) -> Result<tauri::ipc::Response, String> {
     require_editor(webview.label())?;
-    let target = exports::target(&url, app.config().build.dev_url.as_ref())?;
-    let view = existing(&app)?;
-    let navigation = NAVIGATION_GENERATION.load(Ordering::SeqCst);
-    let cancellation = CAPTURE_GENERATION.load(Ordering::SeqCst);
+    let (view, target, generation) = preview_operation(&app, session.as_deref(), &url).await?;
     let location = page_url::read(&view).await?;
-    if location.loading || location.url.as_ref() != Some(&target) {
+    if !generation.is_current() || location.loading || location.url.as_ref() != Some(&target) {
         return Err("Wait for the page to finish loading before opening this popup.".into());
     }
     // A popup frame must not change page animation/scroll state or hold closing behind a slow page.
     let bounds = viewport::bounds(&view)
         .await?
         .ok_or("The browser viewport is not ready.")?;
-    let bytes = tokio::time::timeout(
-        std::time::Duration::from_secs(1),
-        capture::backdrop(&view, bounds.width),
-    )
+    let bytes = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        #[cfg(target_os = "macos")]
+        if session.is_some() && viewport::hidden(&view).await? {
+            return capture::parked_backdrop(&view, bounds.width).await;
+        }
+        capture::backdrop(&view, bounds.width).await
+    })
     .await
     .map_err(|_| "The browser frame was not ready in time.")??;
     let location = page_url::read(&view).await?;
-    if NAVIGATION_GENERATION.load(Ordering::SeqCst) != navigation
-        || CAPTURE_GENERATION.load(Ordering::SeqCst) != cancellation
-        || location.loading
-        || location.url.as_ref() != Some(&target)
-    {
+    if !generation.is_current() || location.loading || location.url.as_ref() != Some(&target) {
         return Err("The browser page changed before its popup was ready.".into());
     }
     Ok(tauri::ipc::Response::new(bytes))
@@ -433,13 +447,11 @@ pub async fn browser_preview_screenshot(
     url: String,
     request_id: String,
     scope: screenshot::Scope,
+    session: Option<String>,
 ) -> Result<tauri::ipc::Response, String> {
     require_editor(webview.label())?;
-    let target = exports::target(&url, app.config().build.dev_url.as_ref())?;
-    let view = existing(&app)?;
-    let navigation = NAVIGATION_GENERATION.load(Ordering::SeqCst);
-    let cancellation = CAPTURE_GENERATION.load(Ordering::SeqCst);
-    screenshot::run(&view, &target, &request_id, scope, navigation, cancellation)
+    let (view, target, generation) = preview_operation(&app, session.as_deref(), &url).await?;
+    screenshot::run(&view, &target, &request_id, scope, &generation)
         .await
         .map(tauri::ipc::Response::new)
 }
@@ -451,28 +463,25 @@ pub async fn browser_preview_extract(
     url: String,
     request_id: String,
     selected: Option<bool>,
+    session: Option<String>,
 ) -> Result<serde_json::Value, String> {
     require_editor(webview.label())?;
-    let target = exports::target(&url, app.config().build.dev_url.as_ref())?;
-    let view = existing(&app)?;
-    let generation = NAVIGATION_GENERATION.load(Ordering::SeqCst);
-    let cancellation = CAPTURE_GENERATION.load(Ordering::SeqCst);
+    let (view, target, generation) = preview_operation(&app, session.as_deref(), &url).await?;
     let location = page_url::read(&view).await?;
-    if location.loading || location.url.as_ref() != Some(&target) {
+    if !generation.is_current() || location.loading || location.url.as_ref() != Some(&target) {
         return Err("Wait for the page to finish loading, then import again.".into());
     }
     let result =
         extract::page(&view, &request_id, selected.unwrap_or(false), &target, None).await?;
     let location = page_url::read(&view).await?;
-    if NAVIGATION_GENERATION.load(Ordering::SeqCst) != generation
-        || CAPTURE_GENERATION.load(Ordering::SeqCst) != cancellation
+    if !generation.is_current()
         || location.loading
         || location.url.as_ref() != Some(&target)
         || result.get("url").and_then(|url| url.as_str()) != Some(target.as_str())
     {
         return Err("The preview changed during extraction. Import again.".into());
     }
-    raster::hydrate(&view, &request_id, &target, result).await
+    raster::hydrate(&view, &request_id, &target, result, generation).await
 }
 
 #[tauri::command]

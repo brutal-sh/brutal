@@ -21,6 +21,7 @@ import BrowserPreviewPickerButton from './picker/BrowserPreviewPickerButton.vue'
 
 const { busy, status, device, nextDevice, selected, readOnly, zoom, prepare } = defineProps<{
   busy: boolean
+  attached?: boolean
   status: PreviewStatus | null
   device: PreviewPreset
   nextDevice: PreviewPreset
@@ -140,7 +141,7 @@ defineExpose({ focusAddress })
           <icon-lucide-tablet v-else class="size-3.5" />
         </IconButton>
         <IconButton
-          v-if="status"
+          v-if="status && !attached"
           label="Close this page"
           :class="ui.closePage()"
           :disabled="busy"
@@ -179,20 +180,22 @@ defineExpose({ focusAddress })
         <icon-lucide-maximize-2 v-else class="size-4" />
       </IconButton>
       <IconButton
-        v-if="!readOnly && status && canPlaceCanvasBrowser(status.url)"
-        label="Place browser on canvas"
+        v-if="attached || (!readOnly && status && canPlaceCanvasBrowser(status.url))"
+        :label="attached ? 'Return to canvas' : 'Place browser on canvas'"
         size="sm"
-        :disabled="busy || status.loading"
+        :disabled="!attached && (busy || status?.loading)"
         @click="emit('place')"
       >
-        <icon-lucide-square-plus class="size-3.5" />
+        <icon-lucide-panel-right-close v-if="attached" class="size-3.5" />
+        <icon-lucide-square-plus v-else class="size-3.5" />
       </IconButton>
       <BrowserPreviewMore
         :zoom="zoom"
         :fixed="device.value !== 'desktop'"
         :disabled="busy"
         :page-available="!!status && !status.loading && !status.documentRelative"
-        :worktree-available="supportsCanvasBrowsers && !readOnly"
+        :clear-available="!attached"
+        :worktree-available="supportsCanvasBrowsers && !readOnly && !attached"
         :prepare="prepare"
         @zoom="emit('zoom', $event)"
         @clear="emit('clear')"

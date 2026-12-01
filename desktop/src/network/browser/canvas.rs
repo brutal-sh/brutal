@@ -45,11 +45,23 @@ pub async fn canvas_browser_location(
     if location.loading {
         return Ok(None);
     }
-    // Keep virtual file grants and placeholder URLs inside the native preview.
-    Ok(location
-        .url
-        .filter(|url| matches!(url.scheme(), "http" | "https"))
-        .map(|url| url.to_string()))
+    let Some(url) = location.url else {
+        return Ok(None);
+    };
+    #[cfg(target_os = "macos")]
+    if url.scheme() == document_html::SCHEME {
+        return Ok(document_address(&view, &url));
+    }
+    // Keep placeholder and other internal URLs inside the native preview.
+    Ok(matches!(url.scheme(), "http" | "https").then(|| url.to_string()))
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn document_address(view: &Webview, url: &Url) -> Option<String> {
+    view.app_handle()
+        .state::<document_html::CanvasDocumentHtml>()
+        .get(view.label())?
+        .address(url)
 }
 
 #[tauri::command]
@@ -65,12 +77,14 @@ pub async fn canvas_browser_navigate(
         .get_webview(&label)
         .ok_or("The canvas browser closed.")?;
     #[cfg(target_os = "macos")]
-    if app
+    if let Some(owner) = app
         .state::<document_html::CanvasDocumentHtml>()
         .get(&label)
-        .is_some_and(|owner| owner.has_active())
+        .filter(|owner| owner.has_active())
     {
-        return Err("Local HTML previews use the approved document folder.".into());
+        return view
+            .navigate(owner.approved_target(&url)?)
+            .map_err(|error| error.to_string());
     }
     let approved_origin = worktree_origin(&app, &session)?;
     let target = canvas_browser_target(
@@ -81,7 +95,10 @@ pub async fn canvas_browser_navigate(
     view.navigate(target).map_err(|error| error.to_string())
 }
 
-fn worktree_origin(app: &tauri::AppHandle, session: &str) -> Result<Option<Origin>, String> {
+pub(super) fn worktree_origin(
+    app: &tauri::AppHandle,
+    session: &str,
+) -> Result<Option<Origin>, String> {
     app.state::<WorktreePreviews>()
         .get(session)?
         .map(|preview| {
@@ -344,6 +361,7 @@ pub async fn canvas_browser_frame(
 #[serde(rename_all = "lowercase")]
 pub enum CanvasBrowserAction {
     Close,
+    Focus,
     Back,
     Forward,
     Reload,
@@ -475,6 +493,8 @@ pub async fn canvas_browser_action(
             popups::close_owned(&app, &label);
             let close = if let Some(view) = view {
                 #[cfg(target_os = "macos")]
+                let _ = canvas_navigation::cancel_sidebar_operations(&view).await;
+                #[cfg(target_os = "macos")]
                 let _ = canvas_input::detach(&view).await;
                 let detached = viewport::detach(&view).await;
                 let closed = view.close().map_err(|error| error.to_string());
@@ -487,6 +507,7 @@ pub async fn canvas_browser_action(
             return close.and(released);
         }
         (_, None) => return Ok(()),
+        (CanvasBrowserAction::Focus, Some(view)) => view.set_focus(),
         (CanvasBrowserAction::Back, Some(view)) => view.eval("history.back()"),
         (CanvasBrowserAction::Forward, Some(view)) => view.eval("history.forward()"),
         (CanvasBrowserAction::Reload, Some(view)) => {

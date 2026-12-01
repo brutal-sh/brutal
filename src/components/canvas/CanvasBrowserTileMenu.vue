@@ -20,9 +20,11 @@ const { name, placed, failed, picking, pickerDisabled } = defineProps<{
   failed: boolean
   picking: boolean
   pickerDisabled: boolean
+  sidebarAvailable: boolean
 }>()
 const emit = defineEmits<{
   reveal: []
+  openSidebar: []
   navigate: [action: 'back' | 'forward' | 'reload']
   picker: [armed: boolean]
 }>()
@@ -51,6 +53,9 @@ function setOpen(value: boolean) {
     <DropdownMenuPortal>
       <DropdownMenuContent align="end" :side-offset="4" :class="menu.content">
         <DropdownMenuLabel :class="menu.label">{{ name }}</DropdownMenuLabel>
+        <DropdownMenuItem v-if="sidebarAvailable" :class="menu.item" @select="emit('openSidebar')">
+          Open in sidebar
+        </DropdownMenuItem>
         <template v-if="wasPlaced">
           <DropdownMenuCheckboxItem
             :class="menu.item"

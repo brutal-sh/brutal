@@ -30,7 +30,7 @@ let reading = false
 let disposed = false
 
 async function refreshLocation() {
-  if (reading || !placed || local.value || document.visibilityState !== 'visible') return
+  if (reading || !placed || document.visibilityState !== 'visible') return
   reading = true
   try {
     const current = await session.location()
@@ -47,7 +47,7 @@ const { pause, resume } = useIntervalFn(refreshLocation, 500, { immediate: false
 watch(
   () => placed,
   (visible) => {
-    if (visible && !local.value) {
+    if (visible) {
       void refreshLocation()
       resume()
     } else pause()

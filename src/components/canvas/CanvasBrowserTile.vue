@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { useElementBounding, useTimeoutFn } from '@vueuse/core'
-import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
+import { computed, inject, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import { isDocumentRelativeBrowserAddress } from '@open-pencil/scene-graph/plugin-data'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
+import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 
 import { canvasBrowserPlacement, placeLiveCanvasBrowser } from '@/app/browser-preview/canvas/layers'
 import { presentBrowsers } from '@/app/browser-preview/canvas/presentation'
@@ -13,6 +14,7 @@ import {
   CANVAS_BROWSER_MIN_WIDTH,
   revealCanvasBrowser
 } from '@/app/browser-preview/canvas/viewport'
+import { openCanvasBrowserSidebarKey } from '@/app/browser-preview/context'
 import { hasPreviewOverlay, previewDockViewport } from '@/app/browser-preview/dock'
 import type { CanvasBrowserEscape, PreviewPreset } from '@/app/browser-preview/schema'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
@@ -54,6 +56,11 @@ const store = useEditorStore()
 const activeStore = useActiveEditorStoreRef()
 const lease = store.canvasBrowsers.acquire(browser.id, browser.url)
 const { live, status, session, backdrop } = lease
+const openSidebar = inject(openCanvasBrowserSidebarKey, undefined)
+const { isMobile } = useViewportKind()
+const docked = computed(() => store.canvasBrowsers.sidebar.value?.id === browser.id)
+const ownsPlacement = () => lease.isCurrent() && !docked.value
+const canOpenSidebar = computed(() => !!openSidebar && !isMobile.value && !docked.value)
 const error = ref('')
 const failed = computed(() => status.value === 'failed')
 const placed = ref(false)
@@ -61,6 +68,7 @@ const attachingStill = ref(false)
 const canAttachStill = computed(
   () =>
     activeStore.value === store &&
+    !docked.value &&
     store.state.selectedIds.size === 1 &&
     store.state.selectedIds.has(browser.id) &&
     !isDocumentRelativeBrowserAddress(browser.url) &&
@@ -95,6 +103,10 @@ const style = computed(() => ({
   height: `${browser.height * view.zoom}px`
 }))
 function placementAfterReveal() {
+  if (docked.value) {
+    placed.value = false
+    return undefined
+  }
   if (presentationTarget) {
     const body = presentationBody.value
     if (
@@ -172,7 +184,10 @@ async function attachBrowserStill() {
 function handleBrowserEscape(event: CanvasBrowserEscape) {
   if (event.kind === 'picker-cancelled') {
     drag.cancelled(browser.id, event.token)
-  } else if (presentationTarget) {
+    return
+  }
+  if (docked.value) return
+  if (presentationTarget) {
     if (!presentationSuspended && placed.value) emit('stopPresentation')
   } else if (placed.value && !suspended && document.hasFocus() && !hasPreviewOverlay()) {
     canvas.focus({ preventScroll: true })
@@ -180,7 +195,7 @@ function handleBrowserEscape(event: CanvasBrowserEscape) {
 }
 
 function openLinkOnCanvas(url: string) {
-  if (placed.value && !suspended && lease.isCurrent() && !hasPreviewOverlay())
+  if ((docked.value || placed.value) && !suspended && lease.isCurrent() && !hasPreviewOverlay())
     placeLiveCanvasBrowser(store, url)
 }
 
@@ -195,9 +210,9 @@ function scheduleSync() {
       if (placement === undefined) return
       if (!placement) drag.stop(browser.id)
       if (placement) await lease.listen(handleBrowserEscape, openLinkOnCanvas)
-      if (!lease.isCurrent()) return
+      if (!ownsPlacement()) return
       await session.sync(placement)
-      if (lease.isCurrent() && revision === requested) {
+      if (ownsPlacement() && revision === requested) {
         const wasPlaced = placed.value
         placed.value = placement !== null
         error.value = ''
@@ -223,6 +238,7 @@ function scheduleSync() {
 watch(
   [
     live,
+    docked,
     () => suspended,
     () => chromeGeometry,
     style,
@@ -252,10 +268,10 @@ watch(
 )
 
 function refreshParkedStill() {
-  if (status.value !== 'ready') return
+  if (docked.value || status.value !== 'ready') return
   void backdrop
     .prepare(
-      () => lease.isCurrent() && !placed.value && status.value === 'ready',
+      () => lease.isCurrent() && !docked.value && !placed.value && status.value === 'ready',
       () => session.captureFrame(true)
     )
     .catch(() => undefined)
@@ -268,7 +284,11 @@ const still = useTimeoutFn(
     void backdrop
       .prepare(
         () =>
-          lease.isCurrent() && placed.value && revision === requested && status.value === 'ready'
+          lease.isCurrent() &&
+          !docked.value &&
+          placed.value &&
+          revision === requested &&
+          status.value === 'ready'
       )
       .catch(() => undefined)
   },
@@ -333,6 +353,12 @@ function bringBrowserIntoView() {
     next.zoom
   )
   return true
+}
+
+function openBrowserInSidebar() {
+  pickerAfterMenu = false
+  drag.stop(browser.id)
+  openSidebar?.(browser.id)
 }
 
 function toggleBrowser() {
@@ -402,9 +428,11 @@ onScopeDispose(() => {
         }}</span>
       </Tip>
       <CanvasBrowserTileMenu
-        v-if="compact && live"
+        v-if="compact && !docked && (live || canOpenSidebar)"
         :name="browser.name"
         :placed="placed"
+        :sidebar-available="canOpenSidebar"
+        @open-sidebar="openBrowserInSidebar"
         :failed="failed"
         :picking="drag.activeId.value === browser.id"
         :picker-disabled="readOnly || failed"
@@ -413,14 +441,14 @@ onScopeDispose(() => {
         @picker="setPickerFromMenu"
       />
       <IconButton
-        v-if="!compact && live && !placed && !suspended"
+        v-if="!compact && !docked && live && !placed && !suspended"
         label="Bring browser into view"
         size="sm"
         @click="bringBrowserIntoView"
       >
         <icon-lucide-scan class="size-3.5" />
       </IconButton>
-      <template v-if="!compact && live && placed">
+      <template v-if="!compact && !docked && live && placed">
         <IconButton
           label="Drag an element to the canvas"
           size="sm"
@@ -451,6 +479,15 @@ onScopeDispose(() => {
         </IconButton>
       </template>
       <IconButton
+        v-if="!compact && canOpenSidebar"
+        label="Open in sidebar"
+        size="sm"
+        @click="openBrowserInSidebar"
+      >
+        <icon-lucide-panel-right-open class="size-3.5" />
+      </IconButton>
+      <span v-if="docked" class="shrink-0 text-xs text-muted">In sidebar</span>
+      <IconButton
         v-if="canAttachStill"
         label="Attach browser still to Chat"
         size="sm"
@@ -460,7 +497,7 @@ onScopeDispose(() => {
         <icon-lucide-image-plus class="size-3.5" />
       </IconButton>
       <IconButton
-        v-if="compact"
+        v-if="compact && !docked"
         :label="live ? 'Pause' : 'Open browser'"
         class="shrink-0"
         @click="toggleBrowser"
@@ -469,7 +506,7 @@ onScopeDispose(() => {
         <icon-lucide-play v-else class="size-3.5" />
       </IconButton>
       <button
-        v-else
+        v-else-if="!docked"
         type="button"
         class="shrink-0 rounded px-2 py-0.5 text-xs hover:bg-accent"
         @click="toggleBrowser"

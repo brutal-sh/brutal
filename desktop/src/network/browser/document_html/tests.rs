@@ -53,6 +53,19 @@ fn canvas_owners_keep_relative_links_inside_each_approved_folder() {
         second.route
     );
     let detail = first.route.join("nested/detail.html").unwrap();
+    let owner = canvas.get("canvas-a").unwrap();
+    let detail_address = "./site/nested/detail.html?q=preview#marker";
+    let target = owner.approved_target(detail_address).unwrap();
+    assert_eq!(owner.address(&target).as_deref(), Some(detail_address));
+    assert_eq!(owner.navigation_owner(&target).as_deref(), Some(FIRST));
+    for outside in [
+        "./unselected/denied.html",
+        "./site/%2e%2e/unselected/denied.html",
+        "./site/asset.svg",
+        "http://127.0.0.1:63083/detail.html",
+    ] {
+        assert!(owner.approved_target(outside).is_err());
+    }
     let within_grant = detail.join("../local.html").unwrap();
     assert_eq!(
         first.resource(&within_grant).unwrap(),
@@ -71,6 +84,7 @@ fn canvas_owners_keep_relative_links_inside_each_approved_folder() {
     );
     canvas.close("canvas-a");
     assert!(canvas.target("canvas-a", FIRST, ADDRESS).is_err());
+    assert!(owner.approved_target(detail_address).is_err());
     assert!(first
         .grant
         .read(Path::new("local.html"), |_| true, |_| ())
