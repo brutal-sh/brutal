@@ -34,6 +34,39 @@ pub fn show_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
+pub fn fit_initial_main_window(app: &tauri::AppHandle) {
+    let Some(window) = app.get_window("main") else {
+        return;
+    };
+    let Ok(native) = window.ns_window() else {
+        return;
+    };
+    // Tauri's setup callback runs on the main thread and owns this live window.
+    let Some(native) = (unsafe { native.cast::<NSWindow>().as_ref() }) else {
+        return;
+    };
+    let Some(screen) = native.screen() else {
+        return;
+    };
+    let visible = screen.visibleFrame();
+    let mut frame = native.frame();
+    if frame.size.width <= visible.size.width && frame.size.height <= visible.size.height {
+        return;
+    }
+
+    frame.size.width = frame.size.width.min(visible.size.width);
+    frame.size.height = frame.size.height.min(visible.size.height);
+    frame.origin.x = frame.origin.x.clamp(
+        visible.origin.x,
+        visible.origin.x + (visible.size.width - frame.size.width),
+    );
+    frame.origin.y = frame.origin.y.clamp(
+        visible.origin.y,
+        visible.origin.y + (visible.size.height - frame.size.height),
+    );
+    native.setFrame_display(frame, true);
+}
+
 pub fn position_main_window_controls(app: &tauri::AppHandle) {
     static QUEUED: AtomicBool = AtomicBool::new(false);
     if QUEUED.swap(true, Ordering::Relaxed) {

@@ -3,7 +3,9 @@ use crate::menu::{install_app_menu, NativeMenuInputs};
 #[cfg(feature = "native-test")]
 use crate::system;
 #[cfg(target_os = "macos")]
-use crate::system::window::{position_main_window_controls, show_main_window};
+use crate::system::window::{
+    fit_initial_main_window, position_main_window_controls, show_main_window,
+};
 use tauri::{Emitter, Manager};
 
 pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
@@ -53,7 +55,10 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
 
 pub(crate) fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
-    position_main_window_controls(app.handle());
+    {
+        fit_initial_main_window(app.handle());
+        position_main_window_controls(app.handle());
+    }
 
     launch::queue_open_paths(app.handle(), args::startup_open_paths());
 
