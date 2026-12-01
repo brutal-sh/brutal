@@ -60,7 +60,7 @@ export function createBrowserPreviewController(
       run(state, () => capturePage(state, scope)),
     importPage: (selected = false, clipHeight?: number) =>
       run(state, () => importPage(state, selected, clipHeight)),
-    invalidateDocumentHtml: () => {
+    invalidateDocumentHTML: () => {
       if (!state.status.value?.documentRelative) return false
       state.revision++
       state.status.value = null
@@ -136,7 +136,7 @@ async function navigate(state: ControllerState) {
   if (address.startsWith('../'))
     throw new Error('Enter an HTML path beginning with ./ in this document’s folder.')
   const result = address.startsWith('./')
-    ? await state.native.openDocumentHtml?.(address)
+    ? await state.native.openDocumentHTML?.(address)
     : await state.native.open(
         previewURL(state.address.value, state.exportURL?.(state.address.value)),
         selectedPreset(state)

@@ -65,7 +65,7 @@ test('a document HTML address waits for consent and discards a late selection on
     expect(preview.status.value).toBeNull()
 
     document = '/owned/Second.pen'
-    bridge.invalidateDocumentHtml()
+    bridge.invalidateDocumentHTML()
     expect(commands[1]).toEqual({
       command: 'browser_preview_discard_document_html',
       args: { requestId: expect.any(String) }
