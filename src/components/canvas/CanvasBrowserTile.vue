@@ -224,9 +224,12 @@ function bringBrowserIntoView() {
     canvasOverlayObstacles(canvas)
   )
   if (!next) return false
+  // The dock can resize the active canvas before the renderer reports its new viewport.
+  const { clientWidth, clientHeight } = canvas
+  store.setViewportSize(clientWidth, clientHeight)
   store.centerOn(
-    (box.width / 2 - next.panX) / next.zoom,
-    (box.height / 2 - next.panY) / next.zoom,
+    (clientWidth / 2 - next.panX) / next.zoom,
+    (clientHeight / 2 - next.panY) / next.zoom,
     next.zoom
   )
   return true
