@@ -214,6 +214,41 @@ function penFilePluginData(
   return pluginData
 }
 
+function* createAuthoredPages(
+  build: Build,
+  version: PenDocument['version'],
+  authored: PenNode[]
+): Generator<void> {
+  const { graph } = build
+  if (version !== PEN_PAGED_VERSION) {
+    const page = graph.addPage('Page 1')
+    for (const child of authored) yield* createSceneNodeSteps(child, page.id, build)
+    return
+  }
+
+  for (const [index, sourcePage] of authored.entries()) {
+    if (graph.isEntityIdTaken(sourcePage.id))
+      throw new PenImportError([
+        {
+          code: 'unsupported-field',
+          path: `/children/${index}/id`,
+          message: 'Page ID conflicts with an existing entity.',
+          nodeId: sourcePage.id
+        }
+      ])
+    graph.createNodeWithId(sourcePage.id, 'CANVAS', graph.rootId, {
+      name: sourcePage.name ?? `Page ${index + 1}`,
+      width: 0,
+      height: 0
+    })
+  }
+  for (const sourcePage of authored) {
+    for (const child of sourcePage.children ?? []) {
+      yield* createSceneNodeSteps(child, sourcePage.id, build)
+    }
+  }
+}
+
 function* buildPenGraphSteps(
   graph: SceneGraph,
   source: PenDocument,
@@ -254,33 +289,7 @@ function* buildPenGraphSteps(
   }
   collectComponents(doc.children, build.components)
 
-  const authored = doc.children.slice(0, authoredCount)
-  if (doc.version === PEN_PAGED_VERSION) {
-    for (const [index, sourcePage] of authored.entries()) {
-      if (graph.isEntityIdTaken(sourcePage.id))
-        throw new PenImportError([
-          {
-            code: 'unsupported-field',
-            path: `/children/${index}/id`,
-            message: 'Page ID conflicts with an existing entity.',
-            nodeId: sourcePage.id
-          }
-        ])
-      graph.createNodeWithId(sourcePage.id, 'CANVAS', graph.rootId, {
-        name: sourcePage.name ?? `Page ${index + 1}`,
-        width: 0,
-        height: 0
-      })
-    }
-    for (const sourcePage of authored) {
-      for (const child of sourcePage.children ?? []) {
-        yield* createSceneNodeSteps(child, sourcePage.id, build)
-      }
-    }
-  } else {
-    const page = graph.addPage(doc.children[0]?.name ?? 'Page 1')
-    for (const child of authored) yield* createSceneNodeSteps(child, page.id, build)
-  }
+  yield* createAuthoredPages(build, doc.version, doc.children.slice(0, authoredCount))
   installLibraryDefinitions(build, doc.children.slice(authoredCount))
   installPenSlots(build)
   populateInstances(build)

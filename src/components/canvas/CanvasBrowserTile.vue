@@ -5,13 +5,16 @@ import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
+import { canvasBrowserPlacement } from '@/app/browser-preview/canvas-layers'
 import {
   CANVAS_BROWSER_HEADER_HEIGHT,
-  canvasBrowserPlacement
-} from '@/app/browser-preview/canvas-layers'
+  CANVAS_BROWSER_MIN_WIDTH,
+  revealCanvasBrowser
+} from '@/app/browser-preview/canvas-viewport'
 import { useEditorStore } from '@/app/editor/active-store'
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
 import IconButton from '@/components/ui/button/IconButton.vue'
+import Tip from '@/components/ui/overlay/Tip.vue'
 
 import type { useCanvasBrowserDrag } from './useCanvasBrowserDrag'
 
@@ -24,7 +27,8 @@ const { browser, canvas, view, suspended, chromeGeometry, drag, readOnly } = def
   drag: ReturnType<typeof useCanvasBrowserDrag>
   readOnly: boolean
 }>()
-const lease = useEditorStore().canvasBrowsers.acquire(browser.id, browser.url)
+const store = useEditorStore()
+const lease = store.canvasBrowsers.acquire(browser.id, browser.url)
 const { live, status, session, backdrop } = lease
 const error = ref('')
 const failed = computed(() => status.value === 'failed')
@@ -149,6 +153,34 @@ function navigate(action: 'back' | 'forward' | 'reload') {
   })
 }
 
+function bringBrowserIntoView() {
+  const box = canvas.getBoundingClientRect()
+  const x = Math.max(0, -box.left)
+  const y = Math.max(0, -box.top)
+  const next = revealCanvasBrowser(
+    browser,
+    view,
+    {
+      x,
+      y,
+      width: Math.min(window.innerWidth, box.right) - box.left - x,
+      height: Math.min(window.innerHeight, box.bottom) - box.top - y
+    },
+    canvasOverlayObstacles(canvas)
+  )
+  if (next)
+    store.centerOn(
+      (box.width / 2 - next.panX) / next.zoom,
+      (box.height / 2 - next.panY) / next.zoom,
+      next.zoom
+    )
+}
+
+function toggleBrowser() {
+  if (!live.value) bringBrowserIntoView()
+  live.value = !live.value
+}
+
 onScopeDispose(() => {
   disposed = true
   cancelAnimationFrame(frame)
@@ -160,7 +192,8 @@ onScopeDispose(() => {
 <template>
   <div
     v-if="
-      browser.width * view.zoom >= 120 && browser.height * view.zoom > CANVAS_BROWSER_HEADER_HEIGHT
+      browser.width * view.zoom >= CANVAS_BROWSER_MIN_WIDTH &&
+      browser.height * view.zoom > CANVAS_BROWSER_HEADER_HEIGHT
     "
     class="pointer-events-none absolute overflow-hidden rounded-md border border-island-border"
     :style="style"
@@ -169,7 +202,17 @@ onScopeDispose(() => {
       class="pointer-events-auto flex items-center gap-1 bg-panel px-2"
       :style="{ height: `${CANVAS_BROWSER_HEADER_HEIGHT}px` }"
     >
-      <span class="min-w-0 flex-1 truncate text-xs" :title="browser.url">{{ browser.name }}</span>
+      <Tip :label="browser.url">
+        <span class="min-w-0 flex-1 truncate text-xs">{{ browser.name }}</span>
+      </Tip>
+      <IconButton
+        v-if="live && !placed && !suspended"
+        label="Bring browser into view"
+        size="sm"
+        @click="bringBrowserIntoView"
+      >
+        <icon-lucide-scan class="size-3.5" />
+      </IconButton>
       <template v-if="live && placed">
         <IconButton
           label="Drag an element to the canvas"
@@ -203,7 +246,7 @@ onScopeDispose(() => {
       <button
         type="button"
         class="shrink-0 rounded px-2 py-0.5 text-xs hover:bg-accent"
-        @click="live = !live"
+        @click="toggleBrowser"
       >
         {{ live ? 'Pause' : 'Open browser' }}
       </button>

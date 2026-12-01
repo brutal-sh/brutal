@@ -32,10 +32,10 @@ const emit = defineEmits<{ zoom: [value: number]; clear: []; external: []; workt
 const open = ref(false)
 let revision = 0
 let disposed = false
-let worktreeRequested = false
+const worktreeRequested = ref(false)
 function openWorktreeAfterMenu(event: Event) {
-  if (!worktreeRequested) return
-  worktreeRequested = false
+  if (!worktreeRequested.value) return
+  worktreeRequested.value = false
   event.preventDefault()
   emit('worktree')
 }

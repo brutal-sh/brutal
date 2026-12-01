@@ -10,12 +10,12 @@ import type { Rect } from '@open-pencil/scene-graph/primitives'
 import type { EditorStore } from '@/app/editor/active-store'
 import { IS_TAURI } from '@/constants'
 
+import { MAX_BROWSER_VIEW_HEIGHT, MAX_BROWSER_VIEW_WIDTH } from './canvas-viewport'
 import { validateExtractedPage } from './dom/schema'
 import { browserPickerSchema } from './picker/schema'
 import { captureBytes } from './schema'
 
 export const supportsCanvasBrowsers = IS_TAURI && platform() === 'macos'
-export const CANVAS_BROWSER_HEADER_HEIGHT = 32
 
 const INITIAL_BROWSER_SIZE = { width: 430, height: 332 }
 const BROWSER_PLACEMENT_GAP = 24
@@ -82,9 +82,9 @@ export function canvasBrowserPlacement(
     body.right > Math.min(window.innerWidth, canvas.right) ||
     body.bottom > Math.min(window.innerHeight, canvas.bottom) ||
     width < 1 ||
-    width > 1920 ||
+    width > MAX_BROWSER_VIEW_WIDTH ||
     height < 1 ||
-    height > 1200 ||
+    height > MAX_BROWSER_VIEW_HEIGHT ||
     viewport.height < 1 ||
     obstacles.some(
       (obstacle) =>
