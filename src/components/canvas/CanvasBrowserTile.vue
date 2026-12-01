@@ -48,10 +48,11 @@ const style = computed(() => ({
   width: `${browser.width * view.zoom}px`,
   height: `${browser.height * view.zoom}px`
 }))
-function currentPlacement() {
-  if (!live.value || suspended || !body.value) return null
-  return canvasBrowserPlacement(
-    body.value.getBoundingClientRect(),
+function placementAfterReveal() {
+  const visibleBody = live.value && !suspended && !hasPreviewOverlay() ? body.value : null
+  if (!visibleBody) return null
+  const placement = canvasBrowserPlacement(
+    visibleBody.getBoundingClientRect(),
     canvas.getBoundingClientRect(),
     {
       width: browser.width,
@@ -59,6 +60,18 @@ function currentPlacement() {
     },
     canvasOverlayObstacles(canvas)
   )
+  if (
+    canvasBounds.width.value > 0 &&
+    canvasBounds.height.value > 0 &&
+    lease.takeInitialWorktreeReveal() &&
+    !placement &&
+    store.state.selectedIds.has(browser.id) &&
+    bringBrowserIntoView()
+  ) {
+    // Let the viewport watcher reschedule with the new canvas transform.
+    return undefined
+  }
+  return placement
 }
 
 let frame = 0
@@ -86,9 +99,10 @@ function scheduleSync() {
     frame = 0
     running = true
     const revision = requested
-    const placement = currentPlacement()
-    if (!placement) drag.stop(browser.id)
     try {
+      const placement = placementAfterReveal()
+      if (placement === undefined) return
+      if (!placement) drag.stop(browser.id)
       if (placement) await lease.listen(handleBrowserEscape, openLinkOnCanvas)
       if (!lease.isCurrent()) return
       await session.sync(placement)
@@ -209,17 +223,19 @@ function bringBrowserIntoView() {
     },
     canvasOverlayObstacles(canvas)
   )
-  if (next)
-    store.centerOn(
-      (box.width / 2 - next.panX) / next.zoom,
-      (box.height / 2 - next.panY) / next.zoom,
-      next.zoom
-    )
+  if (!next) return false
+  store.centerOn(
+    (box.width / 2 - next.panX) / next.zoom,
+    (box.height / 2 - next.panY) / next.zoom,
+    next.zoom
+  )
+  return true
 }
 
 function toggleBrowser() {
   pickerAfterMenu = false
   if (!live.value) bringBrowserIntoView()
+  lease.takeInitialWorktreeReveal()
   live.value = !live.value
 }
 

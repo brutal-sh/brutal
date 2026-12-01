@@ -36,6 +36,7 @@ function createEntry(
   const enabled = ref(!local && !!prepared)
   const status = ref<CanvasBrowserStatus>('loading')
   const backdrop = createBrowserBackdrop(native.captureFrame)
+  let initialWorktreeReveal = !!prepared?.worktree
   let owner: symbol | undefined
   let listening: ReturnType<typeof native.listen> | undefined
   let handlers: { escape: EscapeHandler; openLink: LinkHandler } | undefined
@@ -104,6 +105,11 @@ function createEntry(
         status,
         backdrop,
         isCurrent: () => owner === token,
+        takeInitialWorktreeReveal() {
+          if (owner !== token || !initialWorktreeReveal) return false
+          initialWorktreeReveal = false
+          return true
+        },
         listen(escape: EscapeHandler, openLink: LinkHandler) {
           if (owner !== token) return undefined
           handlers = { escape, openLink }
