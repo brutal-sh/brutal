@@ -102,21 +102,19 @@ defineExpose({ insert: editor.insert, focus: editor.focus })
           "
         >
           <template v-if="$slots.attachment" #attachment><slot name="attachment" /></template>
+          <template v-if="$slots.context" #context><slot name="context" /></template>
 
-          <div :class="compact && $slots.context && 'flex min-w-0 items-center gap-1'">
-            <slot name="context" />
-            <div
-              ref="host"
-              class="min-w-0 flex-1"
-              :class="
-                compact
-                  ? 'font-normal [--chat-editor-font-size:13px] [--chat-editor-min-height:42px] [--chat-editor-padding:10px_6px] [&_.cm-placeholder]:inline-block [&_.cm-placeholder]:max-w-full [&_.cm-placeholder]:truncate [&_.cm-placeholder]:align-top'
-                  : 'group-data-[docked=true]/agent:min-h-[72px]'
-              "
-              @copy.stop
-              @cut.stop
-            />
-          </div>
+          <div
+            ref="host"
+            class="min-w-0"
+            :class="
+              compact
+                ? 'font-normal [--chat-editor-font-size:13px] [--chat-editor-min-height:42px] [--chat-editor-padding:10px_6px] [&_.cm-placeholder]:inline-block [&_.cm-placeholder]:max-w-full [&_.cm-placeholder]:truncate [&_.cm-placeholder]:align-top'
+                : 'group-data-[docked=true]/agent:min-h-[72px]'
+            "
+            @copy.stop
+            @cut.stop
+          />
 
           <template #leading><slot name="leading" /></template>
 

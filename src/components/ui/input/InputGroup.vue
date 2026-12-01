@@ -30,6 +30,7 @@ const cls = computed(() => inputGroup({ size, disabled, compact }))
     data-slot="input-group"
     :data-size="size"
     :data-disabled="disabled || undefined"
+    :data-context="(compact && !!$slots.context) || undefined"
     :class="cls.root({ class: ui?.root })"
   >
     <div
@@ -42,7 +43,11 @@ const cls = computed(() => inputGroup({ size, disabled, compact }))
     <div v-if="compact" data-slot="input-group-leading" :class="cls.leading()">
       <slot name="leading" />
     </div>
+    <div v-if="compact && $slots.context" :class="cls.context()">
+      <slot name="context" />
+    </div>
     <div data-slot="input-group-control" :class="cls.control({ class: ui?.control })">
+      <slot v-if="!compact" name="context" />
       <slot />
     </div>
     <div data-slot="input-group-toolbar" :class="cls.toolbar({ class: ui?.toolbar })">
