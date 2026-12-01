@@ -1,5 +1,5 @@
 import type { EditorState } from '@open-pencil/core'
-import type { ExportAsset } from '@open-pencil/core/io'
+import type { ExportAsset, ReadDocumentInput } from '@open-pencil/core/io'
 
 import type { createNativeSource } from '@/app/document/io/source/native'
 import type { DocumentSourceAccess } from '@/app/document/io/types'
@@ -12,7 +12,8 @@ export type SaveActionsOptions = Omit<DocumentSourceAccess, 'getSavedVersion'> &
   version: () => number
   buildDocument: (
     format: DocumentSaveFormat,
-    path?: string
+    path?: string,
+    readExistingLinkedImage?: ReadDocumentInput['readAsset']
   ) => BuiltDocument | Promise<BuiltDocument>
   startWatchingFile: () => void
   nativeSource?: ReturnType<typeof createNativeSource>

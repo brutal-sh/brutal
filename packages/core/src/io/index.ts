@@ -42,6 +42,7 @@ export type {
   HTMLExportOptions,
   IOContext,
   FigWriteOptions,
+  PenWriteOptions,
   RasterExportOptions,
   SVGExportOptions,
   IOFormatSupport,

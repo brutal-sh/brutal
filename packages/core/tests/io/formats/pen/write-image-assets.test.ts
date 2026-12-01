@@ -7,6 +7,7 @@ import { parsePenDocument } from '@open-pencil/pen'
 
 import { penFormat } from '#core/io/formats/pen/adapter'
 import { IORegistry } from '#core/io/registry'
+import type { PenWriteOptions } from '#core/io/types'
 
 const png = toUint8Array(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADElEQVR4nGP8zwACAAYIAQFazwZIAAAAAElFTkSuQmCC'
@@ -64,4 +65,62 @@ test('Pen file output can carry image fills beside the document without changing
   expect(image.imageTransform).toEqual(original.imageTransform)
   expect(getNodeOrThrow(reopened, 'image-2').fills[0]?.imageSource?.url).toBe('./missing.png')
   expect((await io.writeDocument('pen', graph)).data).toContain('data:image/png;base64,')
+})
+
+test('Pen in-place output keeps matching authored links and copies missing or changed files', async () => {
+  const kept = './assets/original%20image.png'
+  const changed = './assets/changed.png'
+  const missing = './assets/missing.png'
+  const { graph } = await io.readDocument({
+    name: 'source.pen',
+    data: encode(
+      JSON.stringify({
+        version: '2.26',
+        children: [
+          {
+            type: 'page',
+            id: 'preserved-page',
+            name: 'Image sources',
+            children: [kept, kept, changed, missing].map((url, index) => ({
+              type: 'rectangle',
+              id: `image-${index}`,
+              width: 160,
+              height: 120,
+              fill: { type: 'image', url, mode: 'cover' }
+            }))
+          }
+        ]
+      })
+    ),
+    readAsset: async () => png
+  })
+
+  const different = png.map((byte, index) => (index === png.length - 1 ? byte ^ 1 : byte))
+  const reads: [string, number | undefined][] = []
+  const result = await io.writeDocument('pen', graph, {
+    imageAssets: 'external',
+    readExistingLinkedImage: async (path, options) => {
+      reads.push([path, options?.maxBytes])
+      if (path === './assets/original image.png') return png
+      return path === changed ? different : null
+    }
+  } satisfies PenWriteOptions)
+
+  expect(reads).toEqual([
+    ['./assets/original image.png', png.length],
+    [changed, png.length],
+    [missing, png.length]
+  ])
+  expect(result.assets).toHaveLength(1)
+  const asset = expectDefined(result.assets?.[0])
+  expect(asset.content).toEqual(png)
+  if (typeof result.data !== 'string') throw new Error('Expected editable Pen JSON')
+  const document = parsePenDocument(result.data)
+  expect(document.version).toBe('2.26')
+  expect(document.children[0]?.id).toBe('preserved-page')
+  expect(document.children[0]?.children?.map((node) => node.fill)).toEqual(
+    [kept, kept, `./${asset.path}`, `./${asset.path}`].map((url) => [
+      expect.objectContaining({ type: 'image', url, mode: 'cover' })
+    ])
+  )
 })

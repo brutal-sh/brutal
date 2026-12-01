@@ -18,7 +18,7 @@ import { projectMeshPoint } from '../paints/mesh-point'
 import type { PenGradientPaint, PenImagePaint, PenMeshPaint, PenPaint } from '../schema'
 
 export type PaintProblem = (path: string, message: string) => void
-export type ImageURL = (bytes: Uint8Array, mime: ImageMimeType) => string
+export type ImageURL = (bytes: Uint8Array, mime: ImageMimeType, linkedURL?: string) => string
 
 const inlineImageURL: ImageURL = (bytes, mime) => `data:${mime};base64,${fromUint8Array(bytes)}`
 
@@ -99,8 +99,10 @@ function image(
 ): PenImagePaint | null {
   const bytes = fill.imageHash ? graph.images.get(fill.imageHash) : undefined
   const header = bytes ? imageHeader(bytes) : null
-  const unresolved = !fill.imageHash && fill.imageSource?.hash === '' ? fill.imageSource : null
-  const url = bytes && header ? imageURL(bytes, header.type) : unresolved?.url
+  const source = fill.imageSource
+  const unresolved = !fill.imageHash && source?.hash === '' ? source : null
+  const linkedURL = source && source.hash === fill.imageHash ? source.url : undefined
+  const url = bytes && header ? imageURL(bytes, header.type, linkedURL) : unresolved?.url
   if (!url) {
     problem(
       `${path}/imageHash`,

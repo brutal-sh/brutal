@@ -91,6 +91,12 @@ export interface FigWriteOptions {
   documentName?: string
 }
 
+export interface PenWriteOptions {
+  imageAssets?: 'external'
+  /** Read existing assets beside the same document when saving it in place. */
+  readExistingLinkedImage?: ReadDocumentInput['readAsset']
+}
+
 export interface RasterExportOptions {
   scale?: number
   quality?: number

@@ -27,6 +27,7 @@ import type {
   ExportResult,
   IOContext,
   IOFormatAdapter,
+  PenWriteOptions,
   ReadDocumentInput
 } from '#core/io/types'
 import { layoutAuthoredNodes } from '#core/layout'
@@ -35,7 +36,7 @@ import { loadDocumentFonts } from '#core/text/font/document/load'
 import { prepareGraphFonts } from '#core/text/prepare'
 
 import { loadPenIcons } from './icons'
-import { readPenImageFile } from './image-files'
+import { keepExistingPenImageLinks, readPenImageFile } from './image-files'
 import { readPenLibraries, type PenLibraryReadInput } from './libraries'
 
 /**
@@ -203,15 +204,18 @@ function hasLegacyLine(node: PenOverride): boolean {
   )
 }
 
-function penExportResult(graph: SceneGraph, options?: unknown): ExportResult {
-  const externalImages =
-    !!options &&
-    typeof options === 'object' &&
-    'imageAssets' in options &&
-    options.imageAssets === 'external'
+async function penExportResult(graph: SceneGraph, options?: unknown): Promise<ExportResult> {
+  const config = options && typeof options === 'object' ? (options as PenWriteOptions) : undefined
+  const externalImages = config?.imageAssets === 'external'
+  const readExisting = config?.readExistingLinkedImage
+  const linkedImages =
+    externalImages && typeof readExisting === 'function'
+      ? await keepExistingPenImageLinks(graph, readExisting)
+      : undefined
   const assets = new Map<string, ExportAsset>()
   const paths = new WeakMap<Uint8Array, string>()
-  function imageURL(bytes: Uint8Array, mime: ImageMimeType) {
+  function imageURL(bytes: Uint8Array, mime: ImageMimeType, linkedURL?: string) {
+    if (linkedURL && linkedImages?.get(linkedURL)?.has(bytes)) return linkedURL
     const existing = paths.get(bytes)
     if (existing) return existing
     const path = `brutal-image-${computeImageHash(bytes)}.${mime.slice('image/'.length)}`

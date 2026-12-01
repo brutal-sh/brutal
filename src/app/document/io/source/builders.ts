@@ -1,5 +1,6 @@
 import { platform } from '@tauri-apps/plugin-os'
 
+import type { ReadDocumentInput } from '@open-pencil/core/io'
 import { exportFigFile } from '@open-pencil/core/io/formats/fig'
 
 import type { DocumentSaveFormat } from '@/app/document/io/save/format'
@@ -9,7 +10,11 @@ import type { RecoverySnapshotData } from '@/app/document/recovery/types'
 import { isTauri } from '@/app/tauri/env'
 
 export function createSourceBuilders({ io, editor, state, getRenderer }: DocumentSourceOptions) {
-  async function buildDocument(format: DocumentSaveFormat, path?: string): Promise<BuiltDocument> {
+  async function buildDocument(
+    format: DocumentSaveFormat,
+    path?: string,
+    readExistingLinkedImage?: ReadDocumentInput['readAsset']
+  ): Promise<BuiltDocument> {
     const renderer = getRenderer()
     const externalImages = format === 'pen' && path && isTauri() && platform() === 'macos'
     const result = await io.writeDocument(
@@ -18,7 +23,8 @@ export function createSourceBuilders({ io, editor, state, getRenderer }: Documen
       {
         thumbnailPageId: state.currentPageId,
         documentName: state.documentName,
-        imageAssets: externalImages ? 'external' : undefined
+        imageAssets: externalImages ? 'external' : undefined,
+        readExistingLinkedImage: externalImages ? readExistingLinkedImage : undefined
       },
       { canvasKit: renderer?.ck, renderer: renderer ?? undefined }
     )
