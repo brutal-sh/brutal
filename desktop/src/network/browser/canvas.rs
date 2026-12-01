@@ -4,7 +4,7 @@ use tauri_plugin_fs::FsExt;
 use url::{Origin, Url};
 
 #[cfg(target_os = "macos")]
-use super::canvas_navigation;
+use super::{canvas_input, canvas_navigation};
 use super::{
     capture, extract, page_url,
     picker::{self, PickerAction},
@@ -153,11 +153,14 @@ pub async fn canvas_browser_sync(
         #[cfg(target_os = "macos")]
         {
             let approved_target = approved_origin.map(|_| target.clone());
-            if let Err(error) =
-                canvas_navigation::attach(&child, &webview, &session, approved_target)
-                    .await
-                    .and_then(|_| child.navigate(target).map_err(|error| error.to_string()))
-            {
+            let attached = async {
+                canvas_navigation::attach(&child, &webview, &session, approved_target).await?;
+                canvas_input::attach(&child, &webview, &session).await?;
+                child.navigate(target).map_err(|error| error.to_string())
+            }
+            .await;
+            if let Err(error) = attached {
+                let _ = canvas_input::detach(&child).await;
                 let _ = child.close();
                 return Err(error);
             }
@@ -242,6 +245,10 @@ pub async fn canvas_browser_drag(
     let view = app
         .get_webview(&session_label(&session)?)
         .ok_or("Open the browser on the canvas first.")?;
+    #[cfg(target_os = "macos")]
+    if matches!(action, CanvasBrowserDragAction::Stop) {
+        canvas_input::drag(&view, &token, canvas_input::Drag::Clear).await?;
+    }
     let current = page_url::read(&view).await?;
     let url = current
         .url
@@ -252,9 +259,19 @@ pub async fn canvas_browser_drag(
         app.config().build.dev_url.as_ref(),
         worktree_origin(&app, &session)?.as_ref(),
     )?;
+    #[cfg(target_os = "macos")]
+    match action {
+        CanvasBrowserDragAction::Start => {
+            canvas_input::drag(&view, &token, canvas_input::Drag::Arm).await?;
+        }
+        CanvasBrowserDragAction::Extract => {
+            canvas_input::drag(&view, &token, canvas_input::Drag::Check).await?;
+        }
+        _ => {}
+    }
     let result = match action {
         CanvasBrowserDragAction::Extract => {
-            extract::page(&view, &request_id, true, &target, Some(&token)).await?
+            extract::page(&view, &request_id, true, &target, Some(&token)).await
         }
         action => {
             let picker_action = match action {
@@ -263,20 +280,38 @@ pub async fn canvas_browser_drag(
                 CanvasBrowserDragAction::Read => PickerAction::Read,
                 CanvasBrowserDragAction::Extract => unreachable!(),
             };
-            picker::update_scoped(&view, &request_id, picker_action, None, Some(&token)).await?
+            picker::update_scoped(&view, &request_id, picker_action, None, Some(&token)).await
         }
     };
-    let after = page_url::read(&view).await?;
-    if after.loading
-        || after.url.as_ref() != Some(&target)
-        || result.get("url").and_then(|value| value.as_str()) != Some(target.as_str())
-    {
-        return Err("The browser page changed during the drag. Try again.".into());
+    let checked = async {
+        let result = result?;
+        let after = page_url::read(&view).await?;
+        if after.loading
+            || after.url.as_ref() != Some(&target)
+            || result.get("url").and_then(|value| value.as_str()) != Some(target.as_str())
+        {
+            return Err("The browser page changed during the drag. Try again.".into());
+        }
+        #[cfg(target_os = "macos")]
+        match action {
+            CanvasBrowserDragAction::Start => {
+                canvas_input::drag(&view, &token, canvas_input::Drag::Check).await?;
+            }
+            CanvasBrowserDragAction::Extract => {
+                canvas_input::drag(&view, &token, canvas_input::Drag::Extracted).await?;
+            }
+            _ => {}
+        }
+        Ok(result)
     }
-    if matches!(action, CanvasBrowserDragAction::Extract) {
-        webview.set_focus().map_err(|error| error.to_string())?;
+    .await;
+    #[cfg(target_os = "macos")]
+    if checked.is_err() && matches!(action, CanvasBrowserDragAction::Start) {
+        let _ = canvas_input::drag(&view, &token, canvas_input::Drag::Clear).await;
+        let _ =
+            picker::update_scoped(&view, &request_id, PickerAction::Stop, None, Some(&token)).await;
     }
-    Ok(result)
+    checked
 }
 
 #[tauri::command]
@@ -291,6 +326,8 @@ pub async fn canvas_browser_action(
     match (action, app.get_webview(&label)) {
         (CanvasBrowserAction::Close, view) => {
             let close = if let Some(view) = view {
+                #[cfg(target_os = "macos")]
+                let _ = canvas_input::detach(&view).await;
                 let detached = viewport::detach(&view).await;
                 let closed = view.close().map_err(|error| error.to_string());
                 detached.and(closed)

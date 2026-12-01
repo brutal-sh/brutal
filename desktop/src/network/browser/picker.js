@@ -122,6 +122,14 @@ function controlPicker(command) {
       }
       releaseDraggable()
     }
+    const dragEnd = event => {
+      if (event.dataTransfer?.dropEffect === 'copy') pointerRelease(event)
+      else {
+        // A cancelled native drag can end outside the browser without a pointer release.
+        if (!drop) dragged = null
+        releaseDraggable()
+      }
+    }
     const click = event => {
       if (suspended || (!picking && !selected) || !valid(event.target)) return
       event.preventDefault()
@@ -157,7 +165,7 @@ function controlPicker(command) {
     window.addEventListener('pointerdown', pointerDown, true)
     window.addEventListener('pointerup', pointerRelease, true)
     window.addEventListener('dragstart', dragStart, true)
-    window.addEventListener('dragend', pointerRelease, true)
+    window.addEventListener('dragend', dragEnd, true)
     window.addEventListener('scroll', draw, true)
     window.addEventListener('resize', draw)
     picker = {
@@ -171,6 +179,9 @@ function controlPicker(command) {
       draggedRoot(token) {
         return dragScope?.token === token && dragScope.url === location.href &&
           dragged?.started && valid(dragged.target) ? dragged.target : null
+      },
+      cancelDrag(token) {
+        if (dragScope?.token === token) this.stop()
       },
       selectIndex(index) { select(ancestors()[index]) },
       root() {
@@ -206,7 +217,7 @@ function controlPicker(command) {
         window.removeEventListener('pointerdown', pointerDown, true)
         window.removeEventListener('pointerup', pointerRelease, true)
         window.removeEventListener('dragstart', dragStart, true)
-        window.removeEventListener('dragend', pointerRelease, true)
+        window.removeEventListener('dragend', dragEnd, true)
         releaseDraggable()
         window.removeEventListener('scroll', draw, true)
         window.removeEventListener('resize', draw)
@@ -218,7 +229,15 @@ function controlPicker(command) {
     window[key] = picker
     draw()
   }
-  if (command.action === 'stop') { picker?.stop(); picker = null }
+  if (command.action === 'stop') {
+    if (command.dragToken) {
+      picker?.cancelDrag(command.dragToken)
+      picker = window[key]
+    } else {
+      picker?.stop()
+      picker = null
+    }
+  }
   else if (command.action === 'start') picker.start(command.dragToken)
   else if (command.action === 'select') picker?.selectIndex(command.index)
   else if (command.action === 'suspend') picker?.stage(true)

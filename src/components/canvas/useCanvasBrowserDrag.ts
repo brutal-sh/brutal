@@ -26,9 +26,14 @@ export function useCanvasBrowserDrag(
 
   function stop(id?: string) {
     const drag = active.value
-    if (!drag || (id && drag.id !== id)) return
+    if (!drag || (id && drag.id !== id)) return false
     active.value = null
     void drag.session.drag(drag.token, 'stop').catch(() => undefined)
+    return true
+  }
+
+  function cancelled(id: string, token: string) {
+    if (active.value?.id === id && active.value.token === token) active.value = null
   }
 
   function report(error: unknown) {
@@ -52,32 +57,29 @@ export function useCanvasBrowserDrag(
   }
 
   const { pause, resume } = useIntervalFn(
-    () => {
+    async () => {
       const drag = active.value
       if (!drag?.url || drag.importing || reading) return
       reading = true
-      void drag.session
-        .drag(drag.token, 'read')
-        .then((state) => {
-          if (active.value !== drag) return
-          if (!state.picking || state.url !== drag.url) {
-            stop(drag.id)
-          } else if (state.drop && drag.url) {
-            // A native child can receive the actual mouse release outside its viewport.
-            const bounds = drag.bounds()
-            if (!bounds) return
-            const { drop } = state
-            const x = bounds.left + (drop.x * bounds.width) / drop.viewportWidth
-            const y = bounds.top + (drop.y * bounds.height) / drop.viewportHeight
-            if (document.elementFromPoint(x, y) === canvas) void place(drag, drag.url, x, y)
-          }
-        })
-        .catch(() => {
-          if (active.value === drag) stop(drag.id)
-        })
-        .finally(() => {
-          reading = false
-        })
+      try {
+        const state = await drag.session.drag(drag.token, 'read')
+        if (active.value !== drag) return
+        if (!state.picking || state.url !== drag.url) {
+          stop(drag.id)
+          return
+        }
+        // A native child can receive the actual mouse release outside its viewport.
+        const bounds = drag.bounds()
+        const { drop } = state
+        if (!bounds || !drop) return
+        const x = bounds.left + (drop.x * bounds.width) / drop.viewportWidth
+        const y = bounds.top + (drop.y * bounds.height) / drop.viewportHeight
+        if (document.elementFromPoint(x, y) === canvas) void place(drag, drag.url, x, y)
+      } catch {
+        if (active.value === drag) stop(drag.id)
+      } finally {
+        reading = false
+      }
     },
     400,
     { immediate: false }
@@ -151,10 +153,7 @@ export function useCanvasBrowserDrag(
     }
   }
 
-  useEventListener(window, 'keydown', (event) => {
-    if (event.key === 'Escape') stop()
-  })
-
+  onScopeDispose(store.canvasBrowsers.registerPickerCancel(stop))
   onScopeDispose(() => stop())
-  return { activeId: computed(() => active.value?.id), toggle, stop }
+  return { activeId: computed(() => active.value?.id), toggle, stop, cancelled }
 }

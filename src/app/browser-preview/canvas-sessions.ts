@@ -10,6 +10,9 @@ import {
   type CanvasBrowserSession,
   type CanvasBrowserStatus
 } from './canvas-layers'
+import type { CanvasBrowserEscape } from './schema'
+
+type EscapeHandler = (event: CanvasBrowserEscape) => void
 
 function createEntry(url: string, prepared?: CanvasBrowserSession) {
   const session = prepared ?? createCanvasBrowserSession(url)
@@ -17,24 +20,31 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
   const status = ref<CanvasBrowserStatus>('loading')
   const backdrop = createBrowserBackdrop(session.captureFrame)
   let owner: symbol | undefined
-  let listening: ReturnType<typeof session.onStatus> | undefined
+  let listening: ReturnType<typeof session.listen> | undefined
+  let onEscape: EscapeHandler | undefined
 
   return {
     url,
     acquire() {
       const token = Symbol('canvas browser owner')
       owner = token
+      onEscape = undefined
       return {
         session,
         live,
         status,
         backdrop,
         isCurrent: () => owner === token,
-        listen() {
+        listen(handleEscape: EscapeHandler) {
+          if (owner !== token) return
+          onEscape = handleEscape
           listening ??= session
-            .onStatus((next) => {
-              status.value = next
-            })
+            .listen(
+              (next) => {
+                status.value = next
+              },
+              (event) => onEscape?.(event)
+            )
             .catch((reason: unknown) => {
               listening = undefined
               throw reason
@@ -44,6 +54,7 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
         release() {
           if (owner !== token) return
           owner = undefined
+          onEscape = undefined
           void session
             .sync(null)
             .catch((reason: unknown) => console.warn('[Canvas browser]', reason))
@@ -52,6 +63,7 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
     },
     dispose() {
       owner = undefined
+      onEscape = undefined
       backdrop.dispose()
       void listening?.then((unlisten) => unlisten()).catch(() => undefined)
       void session.dispose().catch((reason: unknown) => console.warn('[Canvas browser]', reason))
@@ -63,6 +75,7 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
 export function createCanvasBrowserPool(editor: Editor) {
   const entries = new Map<string, ReturnType<typeof createEntry>>()
   const generation = ref(0)
+  let cancelPicker: (() => boolean) | undefined
 
   function close(id: string) {
     const entry = entries.get(id)
@@ -92,6 +105,15 @@ export function createCanvasBrowserPool(editor: Editor) {
 
   return {
     generation,
+    registerPickerCancel(cancel: () => boolean) {
+      cancelPicker = cancel
+      return () => {
+        if (cancelPicker === cancel) cancelPicker = undefined
+      }
+    },
+    cancelActivePicker() {
+      return cancelPicker?.() ?? false
+    },
     adopt(id: string, url: string, session: CanvasBrowserSession) {
       close(id)
       entries.set(id, createEntry(url, session))
@@ -105,6 +127,7 @@ export function createCanvasBrowserPool(editor: Editor) {
       return entry.acquire()
     },
     dispose() {
+      cancelPicker = undefined
       for (const stop of subscriptions) stop()
       reset()
     }

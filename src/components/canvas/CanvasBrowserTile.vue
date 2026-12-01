@@ -11,6 +11,8 @@ import {
   CANVAS_BROWSER_MIN_WIDTH,
   revealCanvasBrowser
 } from '@/app/browser-preview/canvas-viewport'
+import { hasPreviewOverlay } from '@/app/browser-preview/dock'
+import type { CanvasBrowserEscape } from '@/app/browser-preview/schema'
 import { useEditorStore } from '@/app/editor/active-store'
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
 import IconButton from '@/components/ui/button/IconButton.vue'
@@ -60,6 +62,14 @@ let requested = 0
 let running = false
 let disposed = false
 
+function handleBrowserEscape(event: CanvasBrowserEscape) {
+  if (event.kind === 'picker-cancelled') {
+    drag.cancelled(browser.id, event.token)
+  } else if (placed.value && !suspended && document.hasFocus() && !hasPreviewOverlay()) {
+    canvas.focus({ preventScroll: true })
+  }
+}
+
 function scheduleSync() {
   if (disposed || running || frame) return
   frame = requestAnimationFrame(async () => {
@@ -69,7 +79,7 @@ function scheduleSync() {
     const placement = currentPlacement()
     if (!placement) drag.stop(browser.id)
     try {
-      if (placement) await lease.listen()
+      if (placement) await lease.listen(handleBrowserEscape)
       if (!lease.isCurrent()) return
       await session.sync(placement)
       if (lease.isCurrent() && revision === requested) {

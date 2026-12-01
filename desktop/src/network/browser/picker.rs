@@ -42,6 +42,28 @@ pub(super) async fn update_scoped(
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn cancel_canvas_drag(
+    view: &objc2_web_kit::WKWebView,
+    mtm: objc2::MainThreadMarker,
+    token: &str,
+) {
+    use objc2_foundation::NSString;
+    use objc2_web_kit::WKContentWorld;
+
+    let token = serde_json::Value::String(token.to_owned());
+    let script = format!("window.__openPenElementPicker?.cancelDrag({token})");
+    // The guest cannot change the picker in WebKit's isolated world.
+    unsafe {
+        view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(&script),
+            None,
+            &WKContentWorld::defaultClientWorld(mtm),
+            None,
+        );
+    }
+}
+
 pub(super) async fn stage(
     view: &tauri::Webview,
     hidden: bool,

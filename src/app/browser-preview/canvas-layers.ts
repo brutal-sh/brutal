@@ -13,7 +13,7 @@ import { IS_TAURI } from '@/constants'
 import { MAX_BROWSER_VIEW_HEIGHT, MAX_BROWSER_VIEW_WIDTH } from './canvas-viewport'
 import { validateExtractedPage } from './dom/schema'
 import { browserPickerSchema } from './picker/schema'
-import { captureBytes } from './schema'
+import { canvasBrowserEscapeSchema, captureBytes, type CanvasBrowserEscape } from './schema'
 
 export const supportsCanvasBrowsers = IS_TAURI && platform() === 'macos'
 
@@ -158,12 +158,35 @@ export function createCanvasBrowserSession(url: string) {
       if (disposed) return Promise.resolve()
       return enqueue(() => call('canvas_browser_action', { action }))
     },
-    onStatus(callback: (status: CanvasBrowserStatus) => void): Promise<UnlistenFn> {
-      return listen<unknown>(`canvas-browser-status:${session}`, ({ payload }) => {
-        if (!disposed && (payload === 'loading' || payload === 'ready' || payload === 'failed')) {
-          callback(payload)
+    async listen(
+      onStatus: (status: CanvasBrowserStatus) => void,
+      onEscape: (event: CanvasBrowserEscape) => void
+    ): Promise<UnlistenFn> {
+      const stopStatus = await listen<unknown>(
+        `canvas-browser-status:${session}`,
+        ({ payload }) => {
+          if (!disposed && (payload === 'loading' || payload === 'ready' || payload === 'failed')) {
+            onStatus(payload)
+          }
         }
-      })
+      )
+      try {
+        const stopEscape = await listen<unknown>(
+          `canvas-browser-escape:${session}`,
+          ({ payload }) => {
+            if (disposed) return
+            const result = v.safeParse(canvasBrowserEscapeSchema, payload)
+            if (result.success) onEscape(result.output)
+          }
+        )
+        return () => {
+          stopEscape()
+          stopStatus()
+        }
+      } catch (reason) {
+        stopStatus()
+        throw reason
+      }
     },
     async captureFrame(parked = false) {
       if (disposed) throw new Error('The canvas browser closed.')

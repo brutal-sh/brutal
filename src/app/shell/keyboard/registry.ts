@@ -404,7 +404,9 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
     {
       id: 'escape',
       keys: 'Escape',
-      run: ({ actions }) => actions.escapeOrDeselect(),
+      run: ({ actions, keyEvent }) => {
+        if (!keyEvent.repeat) actions.escapeOrDeselect()
+      },
       preview: true
     },
     siblingShortcut('selection.selectNextSibling'),

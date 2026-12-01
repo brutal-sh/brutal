@@ -92,6 +92,7 @@ define_class!(
 
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn started(&self, view: &WKWebView, navigation: Option<&WKNavigation>) {
+        super::canvas_input::navigation_started(view);
             *self.ivars().navigation.borrow_mut() = navigation.map(|nav| nav.retain());
             self.ivars().failed.borrow_mut().take();
             (self.ivars().report)("loading");
