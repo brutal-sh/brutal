@@ -1,7 +1,7 @@
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2_app_kit::{NSButton, NSView, NSWindow, NSWindowButton, NSWindowStyleMask};
-use objc2_foundation::{NSNotificationCenter, NSPoint, NSRect};
+use objc2_foundation::{NSNotificationCenter, NSPoint, NSRect, NSSize};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
@@ -78,15 +78,20 @@ fn fit_main_window(app: &tauri::AppHandle) {
     }
 
     let current = native.frame();
-    let fitted = frame_in_visible_bounds(current, visible);
+    let fitted = frame_in_visible_bounds(current, visible, native.minSize());
     if fitted != current {
         native.setFrame_display(fitted, true);
     }
 }
 
-fn frame_in_visible_bounds(mut frame: NSRect, visible: NSRect) -> NSRect {
-    frame.size.width = frame.size.width.min(visible.size.width);
-    frame.size.height = frame.size.height.min(visible.size.height);
+fn frame_in_visible_bounds(mut frame: NSRect, visible: NSRect, minimum: NSSize) -> NSRect {
+    // Fit temporarily smaller desktops and restore the minimum when the space returns.
+    frame.size.width = frame.size.width.max(minimum.width).min(visible.size.width);
+    frame.size.height = frame
+        .size
+        .height
+        .max(minimum.height)
+        .min(visible.size.height);
     frame.origin.x = frame.origin.x.clamp(
         visible.origin.x,
         visible.origin.x + (visible.size.width - frame.size.width),
@@ -220,19 +225,31 @@ fn watch_title_bar(app: &tauri::AppHandle, close: &NSButton, container: &NSView)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use objc2_foundation::NSSize;
-
     #[test]
     fn fits_a_window_after_the_display_shrinks() {
         let visible = NSRect::new(NSPoint::new(-768.0, 40.0), NSSize::new(768.0, 520.0));
         let oversized = NSRect::new(NSPoint::new(-1024.0, 0.0), NSSize::new(1024.0, 768.0));
-        assert_eq!(frame_in_visible_bounds(oversized, visible), visible);
+        let minimum = NSSize::new(560.0, 400.0);
+        assert_eq!(
+            frame_in_visible_bounds(oversized, visible, minimum),
+            visible
+        );
 
-        let fitting = NSRect::new(NSPoint::new(-690.0, 56.0), NSSize::new(560.0, 400.0));
-        assert_eq!(frame_in_visible_bounds(fitting, visible), fitting);
+        let fitting = NSRect::new(NSPoint::new(-690.0, 56.0), minimum);
+        assert_eq!(frame_in_visible_bounds(fitting, visible, minimum), fitting);
 
         let outside = NSRect::new(NSPoint::new(-130.0, 340.0), fitting.size);
         let moved = NSRect::new(NSPoint::new(-560.0, 160.0), fitting.size);
-        assert_eq!(frame_in_visible_bounds(outside, visible), moved);
+        assert_eq!(frame_in_visible_bounds(outside, visible, minimum), moved);
+
+        let tiny_display = NSRect::new(fitting.origin, NSSize::new(520.0, 360.0));
+        assert_eq!(
+            frame_in_visible_bounds(fitting, tiny_display, minimum),
+            tiny_display
+        );
+        assert_eq!(
+            frame_in_visible_bounds(tiny_display, visible, minimum),
+            fitting
+        );
     }
 }

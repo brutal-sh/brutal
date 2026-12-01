@@ -12,6 +12,8 @@
         "title": "Brutal Native Test",
         "width": 1280,
         "height": 800,
+        "minWidth": 560,
+        "minHeight": 400,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "dragDropEnabled": false

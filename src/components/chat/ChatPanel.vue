@@ -62,10 +62,12 @@ import { motionTransitions } from '@/theme/motion/transitions'
 
 const {
   docked = false,
+  inDrawer = false,
   activePanel = 'chat',
   composerTarget = null
 } = defineProps<{
   docked?: boolean
+  inDrawer?: boolean
   activePanel?: string
   composerTarget?: HTMLElement | null
 }>()
@@ -585,7 +587,19 @@ function handleStop() {
           <p v-if="history.storageError.value" role="alert" class="px-3 py-2 text-xs text-error">
             {{ ai.chatStorageFailed }}
           </p>
-          <ChatProviderSetup v-if="!docked && !isConfigured" />
+          <ChatProviderSetup
+            v-if="!docked && !isConfigured"
+            :size="inDrawer ? 'compact' : undefined"
+            :ui="
+              inDrawer
+                ? {
+                    root: 'items-start overflow-y-auto py-1',
+                    icon: 'hidden',
+                    action: 'mt-1'
+                  }
+                : undefined
+            "
+          />
 
           <template v-if="isConfigured || messages.length">
             <p
@@ -670,10 +684,11 @@ function handleStop() {
         v-show="!composerTarget || !parallel"
         ref="composer"
         data-test-id="chat-composer-dock"
+        :data-in-drawer="inDrawer || undefined"
         :data-docked="docked || undefined"
         :data-canvas-obstacle="composerTarget ? '' : undefined"
         :data-editor-input-surface="composerTarget ? '' : undefined"
-        class="group/agent flex min-w-0 shrink-0 flex-col select-text"
+        class="group/agent flex min-w-0 shrink-0 flex-col select-text data-[in-drawer]:max-h-full"
         :class="
           composerTarget
             ? '@container/composer pointer-events-auto w-full max-w-[624px] rounded-[24px] border border-island-border bg-panel-secondary p-[3px] shadow-[0_4px_16px_#0000000d] [[data-theme=light]_&]:bg-[#f6f6f6] [[data-theme=light]_&]:[--color-island-border:#e4e4e7] [[data-theme=light]_&]:[--color-muted:#71717a] [[data-theme=light]_&]:[--chat-placeholder:#808080]'

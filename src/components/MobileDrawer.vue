@@ -199,7 +199,7 @@ const drawerTransition = useMotionTransition({
 
         <TabsContent value="ai" class="mt-0 h-full data-[state=inactive]:hidden">
           <div data-test-id="mobile-drawer-ai" class="flex h-full flex-col">
-            <ChatPanel />
+            <ChatPanel in-drawer />
           </div>
         </TabsContent>
       </div>
