@@ -188,7 +188,7 @@ const isAgentProvider = computed(
         <div
           data-test-id="chat-selection-context"
           class="flex min-w-0 items-center gap-1"
-          :class="compact ? 'max-w-[55%] shrink-0' : 'mx-2.5 mt-2'"
+          :class="compact ? 'max-w-[35%] shrink-0' : 'mx-2.5 mt-2'"
         >
           <span
             v-for="node in selectedNodes.slice(0, compact ? 1 : 2)"

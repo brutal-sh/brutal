@@ -110,7 +110,7 @@ defineExpose({ insert: editor.insert, focus: editor.focus })
               class="min-w-0 flex-1"
               :class="
                 compact
-                  ? 'font-normal [--chat-editor-font-size:13px] [--chat-editor-min-height:42px] [--chat-editor-padding:10px_6px]'
+                  ? 'font-normal [--chat-editor-font-size:13px] [--chat-editor-min-height:42px] [--chat-editor-padding:10px_6px] [&_.cm-placeholder]:inline-block [&_.cm-placeholder]:max-w-full [&_.cm-placeholder]:truncate [&_.cm-placeholder]:align-top'
                   : 'group-data-[docked=true]/agent:min-h-[72px]'
               "
               @copy.stop
