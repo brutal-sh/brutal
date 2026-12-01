@@ -13,6 +13,12 @@ macro_rules! app_commands {
             #[cfg(target_os = "macos")]
             crate::network::browser::worktrees::writeback::finish_worktree_source_change,
             crate::network::browser::browser_preview_open,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::document_html::browser_preview_choose_document_html,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::document_html::browser_preview_open_document_html,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::document_html::browser_preview_discard_document_html,
             crate::network::browser::popups::browser_popup_resolve,
             crate::network::browser::exports::authorize_browser_export,
             crate::network::browser::exports::browser_preview_open_export,

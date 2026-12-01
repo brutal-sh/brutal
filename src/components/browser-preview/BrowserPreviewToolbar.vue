@@ -77,7 +77,9 @@ defineExpose({ focusAddress })
 <template>
   <div role="toolbar" aria-label="Browser View controls" :class="ui.toolbar()">
     <div :class="ui.navigation()">
-      <BrowserPreviewPickerButton :disabled="busy || !status || status.loading" />
+      <BrowserPreviewPickerButton
+        :disabled="busy || !status || status.loading || !!status.documentRelative"
+      />
       <IconButton
         label="Back"
         size="sm"
@@ -107,7 +109,7 @@ defineExpose({ focusAddress })
         v-model="displayedAddress"
         aria-label="Web address"
         type="url"
-        placeholder="Enter a URL"
+        :placeholder="supportsCanvasBrowsers ? 'Enter a URL or ./page.html' : 'Enter a URL'"
         :class="ui.input()"
         :disabled="busy"
         @focus="selectAddress"
@@ -151,7 +153,7 @@ defineExpose({ focusAddress })
       :label="selected ? 'Import the selection as nodes (Enter)' : 'Import editable page'"
       :class="ui.importButton()"
       size="sm"
-      :disabled="busy || !status || status.loading || readOnly"
+      :disabled="busy || !status || status.loading || readOnly || !!status.documentRelative"
       @click="emit('import')"
       ><icon-lucide-code-xml :class="ui.importGlyph()" /><span :class="ui.importLabel()"
         >Import</span
@@ -188,7 +190,7 @@ defineExpose({ focusAddress })
       :zoom="zoom"
       :fixed="device.value !== 'desktop'"
       :disabled="busy"
-      :page-available="!!status && !status.loading"
+      :page-available="!!status && !status.loading && !status.documentRelative"
       :worktree-available="supportsCanvasBrowsers && !readOnly"
       :prepare="prepare"
       @zoom="emit('zoom', $event)"

@@ -51,6 +51,18 @@ mod platform {
             .map_err(|_| "The browser closed before its layout was ready.".to_owned())?
     }
 
+    pub(crate) async fn navigate_history(view: &tauri::Webview, back: bool) -> Result<(), String> {
+        with_view(view, move |view, _| {
+            if back {
+                let _ = unsafe { view.goBack() };
+            } else {
+                let _ = unsafe { view.goForward() };
+            }
+            Ok(())
+        })
+        .await
+    }
+
     fn host(view: &WKWebView) -> Result<Retained<NSView>, String> {
         // The retained parent stays alive throughout this main-thread operation.
         let parent = unsafe { view.superview() }.ok_or("The browser dock closed.")?;
@@ -181,7 +193,9 @@ mod platform {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) use platform::{bounds, canvas_visibility, detach, set_bounds, visible, with_view};
+pub(super) use platform::{
+    bounds, canvas_visibility, detach, navigate_history, set_bounds, visible, with_view,
+};
 
 #[cfg(not(target_os = "macos"))]
 pub(super) async fn set_bounds(
