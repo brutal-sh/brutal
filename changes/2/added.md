@@ -5,3 +5,4 @@
 - Choose Later to tuck an available update into a notification that reopens the same update without checking again.
 - Keep the chat composer at the bottom of the canvas when the workspace sidebar is collapsed, with shortcuts to recent conversations and a new chat.
 - Reorder slides independently of the canvas layers and save the order in .brut and .pen documents for presentations and PDF export.
+- Enter custom sequences of dash and gap lengths in Stroke settings and save them in .pen documents.

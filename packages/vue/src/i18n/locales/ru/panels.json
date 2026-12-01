@@ -565,6 +565,8 @@
   "strokeSettings": "Настройки обводки",
   "strokeDashLength": "Штрих",
   "strokeDashGap": "Промежуток",
+  "strokeDashPattern": "Шаблон пунктира",
+  "strokeDashPatternHint": "Чередуйте длины штрихов и промежутков, разделяя их пробелами или запятыми.",
   "lineHeightMode": "Режим межстрочного интервала",
   "unresolvedVariable": "Значение переменной недоступно",
   "behaviour": "Поведение",

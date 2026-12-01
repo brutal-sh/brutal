@@ -565,6 +565,8 @@
   "strokeSettings": "Ustawienia obrysu",
   "strokeDashLength": "Kreska",
   "strokeDashGap": "Odstęp",
+  "strokeDashPattern": "Wzór kreskowania",
+  "strokeDashPatternHint": "Wpisz na przemian długości kresek i odstępów, oddzielając je spacjami lub przecinkami.",
   "lineHeightMode": "Tryb wysokości wiersza",
   "unresolvedVariable": "Wartość zmiennej jest niedostępna",
   "behaviour": "Zachowanie",

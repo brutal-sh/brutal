@@ -558,6 +558,8 @@
   "strokeSettings": "Impostazioni del tratto",
   "strokeDashLength": "Trattino",
   "strokeDashGap": "Spazio",
+  "strokeDashPattern": "Motivo del tratteggio",
+  "strokeDashPatternHint": "Alterna le lunghezze di tratti e spazi, separate da spazi o virgole.",
   "lineHeightMode": "Modalità altezza riga",
   "unresolvedVariable": "Valore della variabile non disponibile",
   "behaviour": "Comportamento",

@@ -551,6 +551,8 @@
   "strokeSettings": "線の設定",
   "strokeDashLength": "破線の長さ",
   "strokeDashGap": "間隔",
+  "strokeDashPattern": "破線パターン",
+  "strokeDashPatternHint": "線と間隔の長さを交互に、スペースまたはカンマで区切って入力します。",
   "lineHeightMode": "行の高さモード",
   "unresolvedVariable": "変数の値を取得できません",
   "behaviour": "動作",

@@ -558,6 +558,8 @@
   "strokeSettings": "Ajustes de trazo",
   "strokeDashLength": "Guion",
   "strokeDashGap": "Espacio",
+  "strokeDashPattern": "Patrón de guiones",
+  "strokeDashPatternHint": "Alterna las longitudes de guion y espacio, separadas por espacios o comas.",
   "lineHeightMode": "Modo de altura de línea",
   "unresolvedVariable": "Valor de variable no disponible",
   "behaviour": "Comportamiento",

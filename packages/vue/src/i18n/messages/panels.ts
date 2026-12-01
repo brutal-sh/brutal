@@ -474,6 +474,8 @@ export const panelMessageDefaults = {
   strokeSettings: 'Stroke settings',
   strokeDashLength: 'Dash',
   strokeDashGap: 'Gap',
+  strokeDashPattern: 'Dash pattern',
+  strokeDashPatternHint: 'Alternate dash and gap lengths separated by spaces or commas.',
   strokeSides: 'Stroke sides',
   strokeDash: 'Dashed stroke',
   strokeCap: 'Stroke cap',

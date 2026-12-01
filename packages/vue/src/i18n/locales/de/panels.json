@@ -558,6 +558,8 @@
   "strokeSettings": "Kontureinstellungen",
   "strokeDashLength": "Strich",
   "strokeDashGap": "Lücke",
+  "strokeDashPattern": "Strichmuster",
+  "strokeDashPatternHint": "Strich- und Lückenlängen abwechselnd eingeben, getrennt durch Leerzeichen oder Kommas.",
   "lineHeightMode": "Zeilenhöhenmodus",
   "unresolvedVariable": "Variablenwert nicht verfügbar",
   "behaviour": "Verhalten",

@@ -18,7 +18,7 @@ const { open: popupOpen, portalActive } = useRetainedPopup()
 const styles = usePopoverUI({
   content: 'w-64 max-w-[calc(100vw-1rem)]',
   header: 'flex items-center justify-between border-b border-border px-3 py-2',
-  body: 'flex flex-col gap-3 p-3'
+  body: 'flex min-h-0 flex-col gap-3 overflow-y-auto p-3'
 })
 </script>
 
@@ -35,7 +35,10 @@ const styles = usePopoverUI({
         align="start"
         :side-offset="8"
         :aria-label="panels.strokeSettings"
-        :class="styles.content"
+        :class="[
+          styles.content,
+          'flex max-h-[var(--reka-popover-content-available-height)] flex-col'
+        ]"
       >
         <div :class="styles.header">
           <h3 class="text-xs font-semibold text-surface">{{ panels.strokeSettings }}</h3>
