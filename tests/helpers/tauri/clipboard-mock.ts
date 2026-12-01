@@ -25,7 +25,7 @@ const IPC_BINDING = '__playwrightTauriIPC'
  */
 const APP_COMMAND_RESULTS: Record<string, unknown> = {
   list_system_fonts: [],
-  take_pending_open: [],
+  take_pending_open: { queued: [], interrupted: [] },
   take_pending_rooms: [],
   take_pending_cloud_links: [],
   credential_status: 'missing',

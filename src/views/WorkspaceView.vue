@@ -244,32 +244,63 @@ async function selectNodeByName(name: string): Promise<boolean> {
   return (await focusNodesByName(getActiveStore(), name)) !== 'missing'
 }
 
-async function openPendingAssociatedFiles(): Promise<void> {
-  const { invoke } = await import('@tauri-apps/api/core')
-  const files = await invoke<PendingOpenFile[]>('take_pending_open')
-  await openPendingFiles(files, {
-    openPaths: openDocumentPaths,
-    selectByName: selectNodeByName,
-    notify: toast.info
-  })
+interface PendingOpenRequest extends PendingOpenFile {
+  id: number
+}
+
+interface PendingOpenBatch {
+  queued: PendingOpenRequest[]
+  interrupted: PendingOpenRequest[]
 }
 
 // A deep link can block this drain on a modal file picker, so a second event must
 // queue behind the first: overlapping drains would prompt twice for the same file.
 let pendingOpenDrain: Promise<void> = Promise.resolve()
 
-function drainPendingOpens(): Promise<void> {
-  pendingOpenDrain = pendingOpenDrain.then(openPendingAssociatedFiles).catch(reportOpenFailure)
+function enqueueAssociatedOpen(open: () => Promise<void>): Promise<void> {
+  pendingOpenDrain = pendingOpenDrain.then(open).catch(reportOpenFailure)
   return pendingOpenDrain
+}
+
+async function openPendingAssociatedFiles(includeInterrupted: boolean): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  const { queued, interrupted } = await invoke<PendingOpenBatch>('take_pending_open', {
+    includeInterrupted
+  })
+  const open = (files: PendingOpenRequest[]) =>
+    openPendingFiles(
+      files,
+      {
+        openPaths: openDocumentPaths,
+        selectByName: selectNodeByName,
+        notify: toast.info
+      },
+      undefined,
+      async ({ id }) => {
+        await invoke('finish_pending_open', { id })
+      }
+    )
+  if (interrupted.length) {
+    const { openInterrupted, retryInterruptedOpen } = notificationMessages.get()
+    const notice = toast.error(openInterrupted, {
+      label: retryInterruptedOpen,
+      persistent: true,
+      run: () => {
+        toast.remove(notice)
+        void enqueueAssociatedOpen(() => open(interrupted))
+      }
+    })
+  }
+  await open(queued)
 }
 
 async function bindAssociatedFileOpen(): Promise<void> {
   if (!isTauri()) return
   const { listen } = await import('@tauri-apps/api/event')
   fileAssociationCleanup.value = await listen('open-associated-files', () => {
-    void drainPendingOpens()
+    void enqueueAssociatedOpen(() => openPendingAssociatedFiles(false))
   })
-  await drainPendingOpens()
+  await enqueueAssociatedOpen(() => openPendingAssociatedFiles(true))
 }
 
 let stopWebMCP: (() => void) | undefined

@@ -65,6 +65,8 @@ export const notificationMessageDefaults = {
   deepLinkPickerDismissed: 'Link cancelled: no file was chosen.',
   deepLinkCancelled: params('Link cancelled: expected a file ending in “{file}”.'),
   deepLinkNodeNotFound: params('Node “{node}” was not found in “{file}”.'),
+  openInterrupted: 'Brutal was interrupted while opening files.',
+  retryInterruptedOpen: 'Retry opening',
   openQueuedFilesFailed: params('Could not open the files handed to Brutal: {error}')
 } as const
 

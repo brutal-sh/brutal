@@ -36,6 +36,8 @@
   "deepLinkPickerDismissed": "リンクをキャンセルしました。ファイルが選択されていません。",
   "deepLinkCancelled": "リンクをキャンセルしました。「{file}」で終わるファイルが必要です。",
   "deepLinkNodeNotFound": "「{file}」にレイヤー「{node}」が見つかりませんでした。",
+  "openInterrupted": "Brutal のファイルを開く処理が中断されました。",
+  "retryInterruptedOpen": "開き直す",
   "openQueuedFilesFailed": "Brutal に渡されたファイルを開けませんでした: {error}",
   "tokensLeftOut": "スタイルシートに含まれていません: {names}",
   "designTokensLeftOut": "デザイントークンに含まれていません: {names}",

@@ -23,8 +23,58 @@ pub struct PendingOpenFile {
     deep_link: bool,
 }
 
+#[derive(Clone, serde::Serialize)]
+pub struct PendingOpenRequest {
+    id: u64,
+    #[serde(flatten)]
+    file: PendingOpenFile,
+}
+
 #[derive(Default)]
-pub struct PendingOpen(Mutex<Vec<PendingOpenFile>>);
+struct PendingOpenQueue {
+    next_id: u64,
+    queued: Vec<PendingOpenRequest>,
+    in_flight: Vec<PendingOpenRequest>,
+}
+
+#[derive(serde::Serialize)]
+pub struct PendingOpenBatch {
+    queued: Vec<PendingOpenRequest>,
+    interrupted: Vec<PendingOpenRequest>,
+}
+
+impl PendingOpenQueue {
+    fn push(&mut self, files: Vec<PendingOpenFile>) {
+        for file in files {
+            self.next_id += 1;
+            self.queued.push(PendingOpenRequest {
+                id: self.next_id,
+                file,
+            });
+        }
+    }
+
+    fn take(&mut self, include_interrupted: bool) -> PendingOpenBatch {
+        let interrupted = if include_interrupted {
+            self.in_flight.clone()
+        } else {
+            Vec::new()
+        };
+        let queued = std::mem::take(&mut self.queued);
+        self.in_flight.extend(queued.iter().cloned());
+        PendingOpenBatch {
+            queued,
+            interrupted,
+        }
+    }
+
+    fn finish(&mut self, id: u64) {
+        self.in_flight.retain(|request| request.id != id);
+    }
+}
+
+#[derive(Default)]
+pub struct PendingOpen(Mutex<PendingOpenQueue>);
 
 /// Rooms from `brutal://join` links, waiting for the frontend to open them.
 #[derive(Default)]
@@ -62,12 +112,24 @@ pub fn take_pending_rooms(state: tauri::State<PendingRooms>) -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn take_pending_open(state: tauri::State<PendingOpen>) -> Vec<PendingOpenFile> {
+pub fn take_pending_open(
+    state: tauri::State<PendingOpen>,
+    include_interrupted: bool,
+) -> Result<PendingOpenBatch, String> {
     state
         .0
         .lock()
-        .map(|mut pending| pending.drain(..).collect())
-        .unwrap_or_default()
+        .map(|mut pending| pending.take(include_interrupted))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn finish_pending_open(state: tauri::State<PendingOpen>, id: u64) -> Result<(), String> {
+    state
+        .0
+        .lock()
+        .map(|mut pending| pending.finish(id))
+        .map_err(|error| error.to_string())
 }
 
 fn queue_pending<R: tauri::Runtime>(app: &tauri::AppHandle<R>, files: Vec<PendingOpenFile>) {
@@ -76,7 +138,7 @@ fn queue_pending<R: tauri::Runtime>(app: &tauri::AppHandle<R>, files: Vec<Pendin
     }
 
     if let Ok(mut pending) = app.state::<PendingOpen>().0.lock() {
-        pending.extend(files);
+        pending.push(files);
     }
 
     let _ = app.emit("open-associated-files", ());
@@ -171,5 +233,40 @@ fn queue_rooms<R: tauri::Runtime>(app: &tauri::AppHandle<R>, rooms: Vec<String>)
     let _ = app.emit("open-room-links", ());
     if let Some(window) = app.get_window("main") {
         let _ = window.set_focus();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PendingOpenFile, PendingOpenQueue};
+
+    #[test]
+    fn only_unfinished_claims_are_offered_after_a_webview_reload() {
+        let file = |path: &str| PendingOpenFile {
+            path: path.into(),
+            node: None,
+            deep_link: false,
+        };
+        let mut pending = PendingOpenQueue::default();
+        pending.push(vec![file("finished.pen"), file("interrupted.pen")]);
+
+        let first = pending.take(true);
+        assert!(first.interrupted.is_empty());
+        assert_eq!(first.queued.len(), 2);
+        let finished = &first.queued[0];
+        let interrupted = &first.queued[1];
+        pending.finish(finished.id);
+        assert!(pending.take(false).interrupted.is_empty());
+
+        pending.push(vec![file("next.pen")]);
+        let after_reload = pending.take(true);
+        assert_eq!(after_reload.interrupted.len(), 1);
+        assert_eq!(after_reload.interrupted[0].id, interrupted.id);
+        assert_eq!(after_reload.queued[0].file.path, "next.pen");
+        assert_ne!(after_reload.queued[0].id, interrupted.id);
+
+        pending.finish(interrupted.id);
+        pending.finish(after_reload.queued[0].id);
+        assert!(pending.take(true).interrupted.is_empty());
     }
 }

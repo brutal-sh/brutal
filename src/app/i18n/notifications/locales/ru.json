@@ -36,6 +36,8 @@
   "deepLinkPickerDismissed": "Ссылка отменена: файл не выбран.",
   "deepLinkCancelled": "Ссылка отменена: ожидался файл с окончанием «{file}».",
   "deepLinkNodeNotFound": "Слой «{node}» не найден в «{file}».",
+  "openInterrupted": "Работа Brutal была прервана при открытии файлов.",
+  "retryInterruptedOpen": "Повторить открытие",
   "openQueuedFilesFailed": "Не удалось открыть файлы, переданные Brutal: {error}",
   "tokensLeftOut": "Не вошли в таблицу стилей: {names}.",
   "designTokensLeftOut": "Не вошли в дизайн-токены: {names}.",
