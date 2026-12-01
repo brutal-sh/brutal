@@ -260,12 +260,12 @@ const { pending: roomPending } = useRoomActions()
           data-test-id="editor-canvas-surface"
           :inert="expandedBrowser"
           :class="{ invisible: expandedBrowser }"
-          class="absolute inset-0 flex min-w-0"
+          class="absolute inset-0 flex min-w-0 [--workspace-sidebar-toggle-top:calc(var(--workspace-header-inset)+0.5rem)] [--workspace-sidebar-toggle-size:2.25rem]"
         >
           <CanvasSplitRoot />
           <ActiveRoomOverlay />
           <div
-            class="absolute top-[calc(var(--workspace-header-inset)+0.5rem)] left-2 z-10 size-9 rounded-full border border-island-border bg-panel p-[3px]"
+            class="absolute top-(--workspace-sidebar-toggle-top) left-2 z-10 size-(--workspace-sidebar-toggle-size) rounded-full border border-island-border bg-panel p-[3px]"
           >
             <IconButton
               label="Toggle sidebar"
