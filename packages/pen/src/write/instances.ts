@@ -2,7 +2,7 @@ import { isEqual } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { noteOfNode, noteBody } from '@open-pencil/scene-graph/generated'
-import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
+import { instanceMainComponent, ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
 import { copiedComponentLayerId } from '@open-pencil/scene-graph/instances/overrides'
 import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
@@ -207,7 +207,7 @@ export function writeInstance(
       const claims = claimsFor(owner, sourceOwner, copy, original)
       inspectClaims(copy, authored, claims, `descendants/${key}`)
       const override = delta(authored, inherited, claims, false)
-      if (slotPropertyId(defined) && ownsSlotContent(graph, copy)) {
+      if (slotPropertyId(defined, graph) && ownsSlotContent(graph, copy)) {
         override.children = graph
           .getChildren(copy.id)
           .map((child, index) => write(child, `${at}/children/${index}`))
@@ -225,11 +225,22 @@ export function writeInstance(
           )
           continue
         }
-        children(original, copy, main, copy, original, `${key}/`)
+        children(
+          original,
+          copy,
+          ownsInstanceChildren(original) || ownsSlotContent(graph, original) ? original : main,
+          copy,
+          original,
+          `${key}/`
+        )
       } else children(original, copy, defined, owner, sourceOwner, prefix)
     }
   }
-  children(component, instance, component, instance)
+  if (ownsInstanceChildren(instance) || ownsSlotContent(graph, instance)) {
+    own.children = graph
+      .getChildren(instance.id)
+      .map((child, index) => write(child, `${path}/children/${index}`))
+  } else children(component, instance, component, instance)
   return {
     ...own,
     id: instance.id,

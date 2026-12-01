@@ -1,8 +1,11 @@
 import { cloneNodeProps, type NodeCloneMode } from '../copy'
 import { noteOfNode } from '../generated/notes/model'
 import type { SceneGraph } from '../graph'
+import { OPEN_PENCIL_PLUGIN_DATA, withoutPluginData } from '../plugin-data'
 import { scriptOfNode } from '../scripts/model'
+import { slotPropertyId } from '../slots/frames'
 import type { SceneNode } from '../types'
+import { ownsInstanceChildren } from './main-component'
 import { createInstanceOverrideState } from './overrides'
 import { sourceInTargetCoordinates } from './properties'
 
@@ -16,6 +19,14 @@ export function cloneChildInCoordinates(
   const componentScale =
     (src.componentScale * targetParent.componentScale) / sourceParent.componentScale
   const properties = cloneNodeProps(sourceInTargetCoordinates(src, componentScale), src.id, mode)
+  // This child list is inherited by the copy and follows its prototype on edits.
+  if (ownsInstanceChildren(src))
+    properties.pluginData = withoutPluginData(properties.pluginData ?? [], [
+      OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren
+    ])
+  const rootSlot = src.type === 'INSTANCE' && slotPropertyId(src, graph)
+  if (rootSlot && properties.componentPropertyAssignments)
+    Reflect.deleteProperty(properties.componentPropertyAssignments, rootSlot)
   // This Note copy follows the instance prototype; inherited values are not local claims.
   if (src.type === 'INSTANCE' && noteOfNode(src))
     properties.instanceOverrides = createInstanceOverrideState()

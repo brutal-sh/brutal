@@ -22,7 +22,7 @@ export function createRecoveryRuntime(options: DocumentRecoveryOptions): Recover
   return {
     state: options.state,
     version: options.version,
-    buildFigFile: options.buildFigFile,
+    buildSnapshot: options.buildSnapshot,
     hasWritableSource: options.hasWritableSource,
     getSource: options.getSource ?? (() => null),
     hasUnsavedChanges: options.hasUnsavedChanges ?? (() => true),

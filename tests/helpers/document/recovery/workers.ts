@@ -47,7 +47,7 @@ export async function recoveryArchives(page: Page) {
     return Promise.all(
       rows.map(async (row) => {
         const snapshot = await store.read(row.id)
-        if (!snapshot) throw new Error('Accepted recovery snapshot disappeared')
+        if (!snapshot?.figBytes) throw new Error('Accepted FIG recovery snapshot disappeared')
         return { id: row.id, name: row.documentName, bytes: Array.from(snapshot.figBytes) }
       })
     )

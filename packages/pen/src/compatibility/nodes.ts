@@ -49,34 +49,21 @@ function collectComponents(nodes: PenOverride[], components: Set<string>) {
 
 function validSlot(node: PenOverride, location: NodeLocation): boolean {
   return (
-    !location.override &&
-    location.inComponent &&
-    node.type === 'frame' &&
-    !node.reusable &&
-    !node.children?.length
+    !location.override && node.type === 'frame' && (location.inComponent || node.reusable === true)
   )
 }
 
 function inspectSlots(node: PenOverride, location: NodeLocation, context: InspectionContext) {
   const { path, nodeId, override } = location
-  const { add, components } = context
+  const { add } = context
   if (Array.isArray(node.slot)) {
     if (!validSlot(node, location))
       add(
         'unsupported-slot',
         `${path}/slot`,
-        'Slots must be empty frames inside a component definition.',
+        'Slots must be frames in a component definition or at its root.',
         nodeId
       )
-    for (const [index, suggestion] of node.slot.entries()) {
-      if (!components.has(suggestion))
-        add(
-          'unsupported-slot',
-          `${path}/slot/${index}`,
-          'Slot suggestions must reference a frame component in this document.',
-          nodeId
-        )
-    }
   } else if (override && node.slot !== undefined) {
     add(
       'unsupported-slot',
@@ -88,7 +75,7 @@ function inspectSlots(node: PenOverride, location: NodeLocation, context: Inspec
 }
 
 function inspectNodeType(node: PenOverride, location: NodeLocation, add: DiagnosticReporter) {
-  const { path, nodeId, override } = location
+  const { path, nodeId } = location
   if (node.type !== undefined && !NODE_TYPES.has(node.type))
     add(
       'unsupported-node',
@@ -103,13 +90,31 @@ function inspectNodeType(node: PenOverride, location: NodeLocation, add: Diagnos
       'Script output is derived; authored children are not supported.',
       nodeId
     )
-  if (!override && node.type === 'ref' && node.children !== undefined)
+  if (node.type === 'icon_font' && location.inAuthoredInstanceChildren)
+    add('unsupported-font', `${path}/type`, 'This legacy icon font would be saved as text.', nodeId)
+}
+
+function inspectLocalInstanceChildren(
+  node: PenOverride,
+  { path, nodeId, override }: NodeLocation,
+  { add, components }: InspectionContext
+): void {
+  if (
+    node.type === 'ref' &&
+    node.children !== undefined &&
+    (!node.ref ||
+      !components.has(node.ref) ||
+      node.reusable ||
+      override ||
+      Object.keys(node.descendants ?? {}).length > 0)
+  ) {
     add(
       'unsupported-component',
       `${path}/children`,
-      'The editor cannot preserve authored children on this component instance.',
+      'Authored instance children require a reusable frame and cannot be combined with descendant overrides.',
       nodeId
     )
+  }
 }
 
 function inspectReusable(node: PenOverride, location: NodeLocation, add: DiagnosticReporter) {
@@ -167,13 +172,19 @@ function visit(
     )
   context.diagnostics.push(...inspectNote(node, context.doc, { path }))
   inspectReusable(node, current, context.add)
+  inspectLocalInstanceChildren(node, current, context)
   inspectSlots(node, current, context)
   inspectGraphics(node, current, context.add)
   const childComponent = node.type === 'ref' ? false : inComponent || !!node.reusable
   node.children?.forEach((child, index) =>
     visit(
       child,
-      { path: `${path}/children/${index}`, inComponent: childComponent, override },
+      {
+        path: `${path}/children/${index}`,
+        inComponent: childComponent,
+        inAuthoredInstanceChildren: location.inAuthoredInstanceChildren || node.type === 'ref',
+        override
+      },
       context
     )
   )

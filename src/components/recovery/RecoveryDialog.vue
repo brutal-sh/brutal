@@ -98,7 +98,10 @@ onMounted(async () => {
           <div class="min-w-0 flex-1">
             <p class="truncate text-xs font-medium text-surface">{{ snapshot.documentName }}</p>
             <p class="text-[11px] text-muted">
-              {{ updatedLabel(snapshot) }} · {{ formatStorageBytes(snapshot.byteLength) }}
+              {{ updatedLabel(snapshot)
+              }}<span v-if="snapshot.byteLength !== undefined">
+                · {{ formatStorageBytes(snapshot.byteLength) }}
+              </span>
             </p>
           </div>
           <AppButton

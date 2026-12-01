@@ -1,5 +1,6 @@
 import { compressFigDataSync, figCheckpointRecords, renameFigArchive } from '@open-pencil/fig'
 import {
+  assertFigInstanceChildren,
   nameImagesForFigma,
   placeSlotContent,
   type FigNodeChangeExportRuntime,
@@ -111,6 +112,7 @@ export async function exportFigFile(
   sourceGraph: SceneGraph,
   options: FigFileExtrasOptions = {}
 ): Promise<Uint8Array> {
+  for (const node of sourceGraph.nodes.values()) assertFigInstanceChildren(node)
   const reuse = await figArchiveReuse(sourceGraph)
   const originalArchive = reuse.copy ? await originalFigArchive(sourceGraph) : null
   const reused =

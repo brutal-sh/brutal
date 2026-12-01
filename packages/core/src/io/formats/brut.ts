@@ -3,15 +3,18 @@ import { fromUint8Array, isValid, toUint8Array } from 'js-base64'
 import * as v from 'valibot'
 
 import { omitUnreferencedFigImages } from '@open-pencil/fig'
+import { requiresPenInstanceEncoding } from '@open-pencil/fig/node-change'
 import { parsePenDocument } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import { CANVAS_BG_COLOR } from '#core/constants'
 import type { FigWriteOptions, IOContext, IOFormatAdapter } from '#core/io/types'
+import { cloneSceneGraphForFigExport } from '#core/kiwi/fig/parse/transfer'
+import { hasPendingReaderPages, populateReaderExport } from '#core/kiwi/fig/session/document-state'
 import { loadDocumentFonts } from '#core/text/font/document/load'
 
 import { exportFigFile, parseFigFile } from './fig'
-import { readPenDocumentGraph } from './pen/adapter'
+import { penExportResult, readPenDocumentGraph } from './pen/adapter'
 import { lowerExt } from './shared'
 
 const FORMAT = 'brutal'
@@ -79,6 +82,15 @@ export const brutFormat: IOFormatAdapter<'brut'> = {
     return { graph, sourceFormat: 'brut' }
   },
   async writeDocument(graph, options?: FigWriteOptions, context?: IOContext) {
+    // `.brut` already accepts Pen JSON for instance structures Figma archives cannot encode.
+    for (const node of graph.nodes.values()) {
+      if (requiresPenInstanceEncoding(node)) {
+        const source = hasPendingReaderPages(graph) ? cloneSceneGraphForFigExport(graph) : graph
+        if (source !== graph) populateReaderExport(graph, source)
+        const pen = await penExportResult(source)
+        return { ...pen, format: 'brut', extension: 'brut' }
+      }
+    }
     const archive = await exportFigFile(graph, {
       ck: context?.canvasKit,
       renderer: context?.renderer,

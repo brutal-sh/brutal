@@ -1,6 +1,8 @@
 import type { DerivedSymbolOverride } from '#fig/instance-overrides/types'
 
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
+import { slotPropertyId } from '@open-pencil/scene-graph/slots'
 
 import { snapshotInstanceGeometry } from '../instance/geometry'
 import {
@@ -107,6 +109,31 @@ function applyDerivedGeometry(
   if (node.source.fig.derivedSymbolDataLayoutVersion != null) {
     nc.derivedSymbolDataLayoutVersion = node.source.fig.derivedSymbolDataLayoutVersion
   }
+}
+
+export class FigAuthoredInstanceChildrenError extends Error {
+  override name = 'FigAuthoredInstanceChildrenError'
+
+  constructor(layerName: string, rootSlot = false) {
+    const structure = rootSlot ? 'defines a slot at its root' : 'has its own child list'
+    super(
+      `The linked layer "${layerName}" ${structure}. Use .pen or .brut to preserve its editable children and component link.`
+    )
+  }
+}
+
+/** .fig cannot encode a Pen slot whose frame is the component itself. */
+export function requiresPenInstanceEncoding(node: SceneNode): boolean {
+  return ownsInstanceChildren(node) || definesRootSlot(node)
+}
+
+function definesRootSlot(node: SceneNode): boolean {
+  return node.type === 'COMPONENT' && slotPropertyId(node) !== undefined
+}
+
+export function assertFigInstanceChildren(node: SceneNode): void {
+  if (requiresPenInstanceEncoding(node))
+    throw new FigAuthoredInstanceChildrenError(node.name, definesRootSlot(node))
 }
 
 export function applyInstancePayload(

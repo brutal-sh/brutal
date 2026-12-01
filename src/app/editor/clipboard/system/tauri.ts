@@ -1,4 +1,5 @@
 import type { CopyOptions } from '@open-pencil/core'
+import { FigAuthoredInstanceChildrenError } from '@open-pencil/fig/node-change'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import type { EditorStore } from '@/app/editor/active-store'
@@ -10,6 +11,7 @@ import {
 } from '@/app/editor/clipboard/memory'
 import { pasteClipboardHTML, pasteLayerText } from '@/app/editor/clipboard/paste/content'
 import type { SystemClipboard } from '@/app/editor/clipboard/system/types'
+import { toast } from '@/app/shell/ui'
 import {
   readTauriClipboardHTML,
   readTauriClipboardText,
@@ -33,7 +35,8 @@ async function copySelection(store: EditorStore, options?: CopyOptions): Promise
     }
     return true
   } catch (error) {
-    console.warn('Tauri clipboard copy failed', error)
+    if (error instanceof FigAuthoredInstanceChildrenError) toast.error(error.message)
+    else console.warn('Tauri clipboard copy failed', error)
     return false
   }
 }

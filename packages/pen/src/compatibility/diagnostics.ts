@@ -27,6 +27,7 @@ export interface NodeLocation {
   path: string
   nodeId?: string
   inComponent: boolean
+  inAuthoredInstanceChildren?: boolean
   override: boolean
 }
 

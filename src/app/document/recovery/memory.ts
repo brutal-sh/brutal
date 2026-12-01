@@ -11,7 +11,7 @@ export function createMemoryRecoveryStore(): RecoveryStore {
   return {
     async list() {
       return [...snapshots.values()]
-        .map(({ figBytes: _figBytes, ...metadata }) => structuredClone(metadata))
+        .map(({ figBytes: _figBytes, graph: _graph, ...metadata }) => structuredClone(metadata))
         .toSorted((left, right) => right.updatedAt.localeCompare(left.updatedAt))
     },
     async read(id: string) {
@@ -22,7 +22,9 @@ export function createMemoryRecoveryStore(): RecoveryStore {
       const metadata = createRecoveryMetadata(input)
       snapshots.set(input.id, {
         ...metadata,
-        figBytes: new Uint8Array(input.figBytes)
+        ...(input.graph
+          ? { graph: structuredClone(input.graph) }
+          : { figBytes: new Uint8Array(input.figBytes) })
       })
       return structuredClone(metadata)
     },

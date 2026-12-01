@@ -2,6 +2,7 @@ import { isEqual } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { noteOfNode } from '@open-pencil/scene-graph/generated'
+import { ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
 import { createDefaultNode } from '@open-pencil/scene-graph/node-defaults'
 import {
   contentPluginData,
@@ -168,8 +169,7 @@ function hasExplicitDefault(node: SceneNode, field: keyof SceneNode): boolean {
 
 type NodeProblem = (field: string, message: string) => unknown
 
-function inspectPluginContent(node: SceneNode, add: NodeProblem) {
-  const shaders = readShaderPaints(node)
+function inspectPluginMetadataValidity(node: SceneNode, add: NodeProblem) {
   if (
     hasPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution) &&
     readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution) === undefined
@@ -194,6 +194,11 @@ function inspectPluginContent(node: SceneNode, add: NodeProblem) {
     add('script', 'Invalid Script metadata cannot be exported.')
   if (hasPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.note) && !noteOfNode(node))
     add('note', 'Invalid Note metadata cannot be exported.')
+}
+
+function inspectPluginContent(node: SceneNode, add: NodeProblem) {
+  inspectPluginMetadataValidity(node, add)
+  const shaders = readShaderPaints(node)
   if (
     contentPluginData(
       withoutPluginData(withoutWrittenBrowserMetadata(node), [
@@ -201,6 +206,7 @@ function inspectPluginContent(node: SceneNode, add: NodeProblem) {
           ? [OPEN_PENCIL_PLUGIN_DATA.shader]
           : []),
         OPEN_PENCIL_PLUGIN_DATA.nodeContext,
+        ...(ownsInstanceChildren(node) ? [OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren] : []),
         ...(node.type === 'FRAME' &&
         readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.slideOrder) !== undefined
           ? [OPEN_PENCIL_PLUGIN_DATA.slideOrder]

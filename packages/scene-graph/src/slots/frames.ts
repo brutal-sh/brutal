@@ -3,8 +3,10 @@ import { instanceMainComponent } from '../instances/main-component'
 import type { SceneNode } from '../types'
 
 /** The slot property a frame holds the content of, if it is a slot. */
-export function slotPropertyId(node: SceneNode): string | undefined {
-  return node.componentPropertyReferences.find((reference) => reference.field === 'SLOT_CONTENT')
+export function slotPropertyId(node: SceneNode, graph?: SceneGraph): string | undefined {
+  // A root slot belongs to the instance itself. Resolve its current definition after swaps.
+  const source = graph && node.type === 'INSTANCE' ? instanceMainComponent(graph, node) : node
+  return source?.componentPropertyReferences.find((reference) => reference.field === 'SLOT_CONTENT')
     ?.propertyId
 }
 
@@ -15,9 +17,10 @@ export function slotPropertyId(node: SceneNode): string | undefined {
 export function ownsSlotContent(
   graph: SceneGraph,
   node: SceneNode,
-  propertyId = slotPropertyId(node)
+  propertyId = slotPropertyId(node, graph)
 ): boolean {
   if (!propertyId) return false
+  if (node.type === 'INSTANCE') return Object.hasOwn(node.componentPropertyAssignments, propertyId)
   let owner = node.parentId ? graph.nodes.get(node.parentId) : undefined
   while (owner && owner.type !== 'INSTANCE')
     owner = owner.parentId ? graph.nodes.get(owner.parentId) : undefined
@@ -35,7 +38,7 @@ function slotName(graph: SceneGraph, instance: SceneNode, propertyId: string) {
 
 /** An instance's slot frames, without entering nested instances, whose slots are their own. */
 export function instanceSlotFrames(graph: SceneGraph, instance: SceneNode): SceneNode[] {
-  const frames: SceneNode[] = []
+  const frames: SceneNode[] = slotPropertyId(instance, graph) ? [instance] : []
   const visit = (node: SceneNode): void => {
     for (const childId of node.childIds) {
       const child = graph.nodes.get(childId)
@@ -101,9 +104,12 @@ function instanceAtPath(
 export function detachOwnedSlotContent(graph: SceneGraph, instance: SceneNode): ParkedSlotContent {
   const parked: ParkedSlotContent = { slots: [], propertyIds: [] }
   const visit = (owner: SceneNode, path: string[]): void => {
-    for (const nested of nestedInstances(graph, owner)) visit(nested, [...path, nested.name])
-    for (const frame of instanceSlotFrames(graph, owner)) {
-      const propertyId = slotPropertyId(frame)
+    // Moving an owned root moves its complete subtree, including nested slot assignments.
+    const ownsRoot = ownsSlotContent(graph, owner)
+    if (!ownsRoot)
+      for (const nested of nestedInstances(graph, owner)) visit(nested, [...path, nested.name])
+    for (const frame of ownsRoot ? [owner] : instanceSlotFrames(graph, owner)) {
+      const propertyId = slotPropertyId(frame, graph)
       if (!propertyId || !Object.hasOwn(owner.componentPropertyAssignments, propertyId)) continue
       if (owner.id === instance.id) parked.propertyIds.push(propertyId)
       const name = slotName(graph, owner, propertyId)
@@ -111,7 +117,8 @@ export function detachOwnedSlotContent(graph: SceneGraph, instance: SceneNode): 
       if (!name || parked.slots.some((slot) => [...slot.path, slot.name].join('\u0000') === key))
         continue
       const content = [...frame.childIds]
-      for (const id of content) graph.insertChildAt(id, instance.id, instance.childIds.length)
+      if (frame.id !== instance.id)
+        for (const id of content) graph.insertChildAt(id, instance.id, instance.childIds.length)
       parked.slots.push({ path, name, content })
     }
   }
@@ -138,10 +145,10 @@ export function restoreOwnedSlotContent(
     const frame =
       owner &&
       instanceSlotFrames(graph, owner).find((candidate) => {
-        const propertyId = slotPropertyId(candidate)
+        const propertyId = slotPropertyId(candidate, graph)
         return !!propertyId && slotName(graph, owner, propertyId) === slot.name
       })
-    const propertyId = frame && slotPropertyId(frame)
+    const propertyId = frame && slotPropertyId(frame, graph)
     if (
       !owner ||
       !frame ||
@@ -151,7 +158,10 @@ export function restoreOwnedSlotContent(
       for (const id of slot.content) graph.deleteNode(id)
       continue
     }
-    for (const id of Array.from(frame.childIds)) graph.deleteNode(id)
+    const parkedIds = new Set(slot.content)
+    for (const id of Array.from(frame.childIds)) {
+      if (!parkedIds.has(id)) graph.deleteNode(id)
+    }
     for (const [index, id] of slot.content.entries()) graph.insertChildAt(id, frame.id, index)
     graph.updateNode(owner.id, {
       componentPropertyAssignments: { ...owner.componentPropertyAssignments, [propertyId]: '' }

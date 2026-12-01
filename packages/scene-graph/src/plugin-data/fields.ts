@@ -182,6 +182,11 @@ export function parseDocumentFontDeclarations(value: unknown) {
  * it share one schema.
  */
 export const OPEN_PENCIL_PLUGIN_DATA = {
+  authoredInstanceChildren: jsonPluginDataField(
+    'authoredInstanceChildren',
+    'content',
+    v.literal(true)
+  ),
   slideOrder: jsonPluginDataField(
     'brutal:slide-order',
     'content',

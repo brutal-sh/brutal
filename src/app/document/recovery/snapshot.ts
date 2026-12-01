@@ -12,14 +12,13 @@ async function runWrites(runtime: RecoveryRuntime, generation: number): Promise<
     return
   const version = runtime.requestedVersion
   const source = runtime.getSource()
-  const snapshot = await runtime.buildFigFile()
+  const snapshot = await runtime.buildSnapshot()
   if (!canStoreSnapshot(runtime, generation)) return
   const input: RecoverySnapshotInput = {
+    ...(snapshot instanceof Uint8Array ? { figBytes: snapshot } : snapshot),
     id: runtime.id,
-    documentName: runtime.state.documentName,
-    figBytes: snapshot instanceof Uint8Array ? snapshot : snapshot.figBytes
+    documentName: runtime.state.documentName
   }
-  if (!(snapshot instanceof Uint8Array) && snapshot.layerIds) input.layerIds = snapshot.layerIds
   if (source !== null) input.source = source
   await runtime.store.write(input)
   runtime.persistedVersion = version
