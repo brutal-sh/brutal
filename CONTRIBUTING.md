@@ -1,6 +1,10 @@
 # Contributing
 
-Use [Brutal support](https://brutal.sh/help/#support) for questions, bugs, and feedback. Follow the [security policy](SECURITY.md) to report a vulnerability privately.
+## Test or report an issue
+
+Try the [latest signed prerelease](https://github.com/brutal-sh/brutal/releases) on an Apple silicon Mac and choose a workflow from the release notes. If you hit a problem, [search existing issues](https://github.com/brutal-sh/brutal/issues) and add a reproduction to the matching issue, or [open a bug report](https://github.com/brutal-sh/brutal/issues/new?template=bug_report.yml). Include the app version, macOS version, what you expected, and the shortest steps that reproduce it. Use a sample file you can share publicly.
+
+Use the [feature request form](https://github.com/brutal-sh/brutal/issues/new?template=feature_request.yml) for workflow improvements, [Brutal support](https://brutal.sh/help/#support) for questions, and the [security policy](SECURITY.md) to report a vulnerability privately.
 
 Use the [privacy disclosure](https://brutal.sh/help/privacy/#usage-stats) when explaining usage sharing to testers. Release maintainers can find the candidate build and verification procedure in [Desktop setup](docs/DESKTOP.md#usage-stats).
 
@@ -35,7 +39,9 @@ APPLE_SIGNING_IDENTITY=- bun run tauri build -c '{"bundle": { "createUpdaterArti
 
 ## Making a change
 
-For Brutal changes, fetch `origin` and start each task from `origin/feat/open-pen`. Use a separate branch and worktree when another task has local edits. Push the task branch to `origin` and open a pull request against `feat/open-pen`. Pull changes from `upstream` only when syncing OpenPencil.
+Fork the repository, branch from Brutal’s current `main`, and open a pull request against `brutal-sh/brutal:main`. If an issue names a release branch, use that branch as the base. To reproduce a prerelease from source, check out its Git tag in a separate worktree. Link the issue in your pull request and include the steps or focused check that verifies the fix.
+
+Check OpenPencil and the owning Brutal package for an existing implementation first. When adapting an upstream fix, link the original change and preserve its license and attribution.
 
 - Before adding a helper, type, component, state mechanism, parser, or test utility, inspect the owning folder, nearby implementations, existing dependencies, and tests. Reuse or extend the established mechanism; extract genuinely shared logic instead of introducing a parallel implementation.
 - Keep package boundaries and public exports intact. Keep pull requests focused: no temporary scaffolding, unrelated refactors, or changelog claims not represented by the diff.
@@ -74,11 +80,11 @@ Pull requests must be reviewable without guessing the author's intent.
 
 ### Stacked pull requests
 
-A stack is a chain of pull requests: the bottom one targets `master`, each one above targets the branch below. CI and branch protection treat every layer as targeting `master`.
+A stack is a chain of pull requests. The bottom one targets `main`, and each following pull request targets the branch below it.
 
 - Manage stacks with [`gh stack`](https://github.com/github/gh-stack) (`init`, `add`, `submit`, `sync`; add `--remote origin` with several remotes); a stacked pull request's base cannot be edited.
-- Keep it linear: when `master` or a lower branch moves, rebase the layers (`gh stack rebase` or the pull request's Rebase button) and push with `--force-with-lease`. Merging `master` in blocks the stack from merging.
-- Merge from the top layer through the merge queue, in the UI or with `gh api -X PUT repos/{owner}/{repo}/pulls/<n>/merge-async -f merge_action=merge_queue`; it lands every layer below too. `gh pr merge` and auto-merge are unavailable for stacks.
+- When `main` or a lower branch moves, rebase the layers (`gh stack rebase` or the pull request's Rebase button) and update your own branches with `--force-with-lease`.
+- Keep each layer independently reviewable and explain its dependency in the pull request.
 
 ### Reviewability
 
@@ -108,11 +114,11 @@ Use `type(optional-scope): short description`, for example `fix(MCP): preserve c
 
 PR titles follow the same convention because GitHub uses them as merge subjects. The separate **PR title** workflow checks new and updated PRs, including title edits, without rerunning the full CI suite. Title validation disables commitlint's default merge/revert exceptions. Release titles and commits retain the exact `Release vX.Y.Z` (or `-beta.N`) convention.
 
-Commit-range validation retains commitlint's default merge/revert exceptions, but they are not a naming convention. Preserve the validated PR title when merging via CLI/API (`gh pr merge --subject` must use it), and use explicit conventional subjects for branch updates, for example `chore: merge master into my-branch`. Do not rewrite published history solely to normalize messages. These checks validate structure and known AI co-author identities, not whether a description is meaningful or the type is appropriate.
+Commit-range validation retains commitlint's default merge/revert exceptions, but they are not a naming convention. Preserve the validated PR title when merging via CLI/API (`gh pr merge --subject` must use it), and use explicit conventional subjects for branch updates, for example `chore: merge main into my-branch`. Do not rewrite published history solely to normalize messages. These checks validate structure and known AI co-author identities, not whether a description is meaningful or the type is appropriate.
 
 ```sh
 bun run check:commits --last
-bun run check:commits --from origin/master --to HEAD --verbose
+bun run check:commits --from origin/main --to HEAD --verbose
 printf '%s\n' 'fix(MCP): preserve connection settings' | COMMITLINT_PR_TITLE=1 bun run check:commits
 ```
 

@@ -2,9 +2,15 @@
 
 Brutal is a local-first desktop design editor by THEFT Studio, built on the MIT-licensed OpenPencil engine. Signed beta builds are available for Apple silicon Macs. Full functional parity with Pen without an editor subscription or license activation remains on the roadmap. [OpenPencil engine](https://github.com/open-pencil/open-pencil)
 
-[Brutal website](https://brutal.sh/) · [Install or update](https://brutal.sh/help/getting-started/) · [Help docs](https://brutal.sh/help/#docs) · [Privacy and usage stats](https://brutal.sh/help/privacy/#usage-stats)
+[Download the beta](https://github.com/brutal-sh/brutal/releases) · [Report a bug](https://github.com/brutal-sh/brutal/issues/new?template=bug_report.yml) · [Suggest an improvement](https://github.com/brutal-sh/brutal/issues/new?template=feature_request.yml) · [Contribute](CONTRIBUTING.md)
 
-[Pen.app parity audit and Trello work order](docs/pen-feature-reference/2026-11-23/) · [Beta downloads](https://github.com/brutal-sh/brutal/releases) · [Feedback](https://github.com/brutal-sh/brutal-feedback)
+## Try the beta
+
+Open the newest prerelease on [GitHub Releases](https://github.com/brutal-sh/brutal/releases), download the asset ending in `macOS-arm64.zip`, and open the extracted app on an Apple silicon Mac. Try an everyday workflow, such as opening a copy of a design, editing it, then saving and reopening it. The release notes list more checks for each build.
+
+If something goes wrong, include the version from **Brutal → About Brutal**, a short reproduction, and what you expected to happen. A small redacted sample or screenshot helps. Testing and reporting issues are ways to contribute.
+
+[Brutal website](https://brutal.sh/) · [Help docs](https://brutal.sh/help/#docs) · [Privacy and usage stats](https://brutal.sh/help/privacy/#usage-stats) · [Pen feature audit](docs/pen-feature-reference/2026-11-23/)
 
 ![Brutal desktop editor showing the Field Notes sample](packages/docs/public/screenshot.png)
 
