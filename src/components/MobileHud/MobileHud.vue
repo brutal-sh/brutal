@@ -26,6 +26,7 @@ provideMobileHud()
     </div>
 
     <div class="pointer-events-auto flex items-center gap-1.5">
+      <slot />
       <MobileShareButton />
       <MobileFileMenu />
     </div>

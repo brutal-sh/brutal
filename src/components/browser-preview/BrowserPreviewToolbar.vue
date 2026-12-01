@@ -19,17 +19,19 @@ import BrowserPreviewHistory from './BrowserPreviewHistory.vue'
 import BrowserPreviewMore from './BrowserPreviewMore.vue'
 import BrowserPreviewPickerButton from './picker/BrowserPreviewPickerButton.vue'
 
-const { busy, status, device, nextDevice, selected, readOnly, zoom, prepare } = defineProps<{
-  busy: boolean
-  attached?: boolean
-  status: PreviewStatus | null
-  device: PreviewPreset
-  nextDevice: PreviewPreset
-  selected: boolean
-  readOnly: boolean
-  zoom: number
-  prepare: () => Promise<boolean>
-}>()
+const { busy, status, device, nextDevice, selected, readOnly, zoom, prepare, compact } =
+  defineProps<{
+    busy: boolean
+    attached?: boolean
+    status: PreviewStatus | null
+    device: PreviewPreset
+    nextDevice: PreviewPreset
+    selected: boolean
+    readOnly: boolean
+    zoom: number
+    prepare: () => Promise<boolean>
+    compact?: boolean
+  }>()
 const address = defineModel<string>('address', { required: true })
 const codingMode = defineModel<boolean>('codingMode', { required: true })
 const emit = defineEmits<{
@@ -169,6 +171,7 @@ defineExpose({ focusAddress })
       />
       <span aria-hidden="true" :class="ui.separator()" />
       <IconButton
+        v-if="!compact"
         :label="codingMode ? 'Exit Coding Mode' : 'Coding Mode'"
         :class="ui.codingButton()"
         size="sm"

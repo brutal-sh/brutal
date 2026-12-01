@@ -42,9 +42,10 @@ import WorktreePreviewDialog from './worktrees/WorktreePreviewDialog.vue'
 
 const open = defineModel<boolean>('open', { default: false })
 const codingMode = defineModel<boolean>('codingMode', { default: false })
-const { session, canvasBrowser } = defineProps<{
+const { session, canvasBrowser, compact } = defineProps<{
   session: BrowserPreviewSession
   canvasBrowser?: CanvasBrowserSidebar
+  compact?: boolean
 }>()
 const store = useEditorStore()
 const activeStore = useActiveEditorStoreRef()
@@ -379,6 +380,7 @@ onScopeDispose(() => {
       ref="toolbar"
       v-model:address="address"
       v-model:coding-mode="codingMode"
+      :compact="compact"
       :busy="busy"
       :status="status"
       :attached="!!canvasBrowser"

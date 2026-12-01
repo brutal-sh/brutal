@@ -127,10 +127,10 @@ const browserSession: BrowserPreviewSession = {
   exportURLs: new Set<string>()
 }
 const codingMode = useLocalStorage('open-pen:browser-coding-mode', false)
-const splitBrowser = computed(() => browserOpen.value && !codingMode.value)
-const expandedBrowser = computed(() => browserOpen.value && codingMode.value)
+const splitBrowser = computed(() => browserOpen.value && !isMobile.value && !codingMode.value)
+const expandedBrowser = computed(() => browserOpen.value && !isMobile.value && codingMode.value)
 provide(toggleBrowserPreviewKey, () => {
-  if (!isMobile.value) browserOpen.value = !browserOpen.value
+  browserOpen.value = !browserOpen.value
 })
 const browserControl = useTemplateRef<InstanceType<typeof BrowserPreviewControl>>('browserControl')
 let workspaceDisposed = false
@@ -155,6 +155,15 @@ const { height: floatingComposerHeight } = useElementSize(floatingComposer)
 const sidebar = useTemplateRef<InstanceType<typeof SplitterPanel>>('sidebar')
 const browserPane = useTemplateRef<InstanceType<typeof SplitterPanel>>('browserPane')
 const browserTarget = useTemplateRef<HTMLElement>('browserTarget')
+const expandedBrowserTarget = useTemplateRef<HTMLElement>('expandedBrowserTarget')
+const compactBrowserTarget = useTemplateRef<HTMLElement>('compactBrowserTarget')
+const browserHost = computed(() =>
+  isMobile.value
+    ? compactBrowserTarget.value
+    : expandedBrowser.value
+      ? expandedBrowserTarget.value
+      : browserTarget.value
+)
 let browserWidth = 32
 let layoutRevision = 0
 watch(
@@ -460,25 +469,7 @@ watch(
             </IconButton>
           </div>
         </Teleport>
-        <Teleport
-          v-if="browserOpen"
-          :to="browserTarget ?? undefined"
-          :disabled="codingMode || !browserTarget"
-        >
-          <BrowserPreviewControl
-            :key="canvasBrowserSidebar?.id ?? 'standalone-preview'"
-            ref="browserControl"
-            v-model:open="browserOpen"
-            v-model:coding-mode="codingMode"
-            :session="browserSession"
-            :canvas-browser="canvasBrowserSidebar ?? undefined"
-            :class="
-              codingMode
-                ? 'absolute top-[calc(var(--workspace-header-inset)+2px)] right-0 bottom-0 left-2 z-20 overflow-hidden rounded-[20px] border border-island-border'
-                : ''
-            "
-          />
-        </Teleport>
+        <div v-if="expandedBrowser" ref="expandedBrowserTarget" class="contents" />
       </div>
     </SplitterPanel>
     <SplitterResizeHandle v-if="splitBrowser" :class="horizontalSplitterStyles.handle()">
@@ -501,15 +492,30 @@ watch(
   <div
     v-else-if="isMobile && showChrome && store.state.showUI"
     :key="'mobile-' + tab.id"
-    class="flex flex-1 overflow-hidden"
+    class="relative flex min-h-0 flex-1 overflow-hidden"
   >
-    <div class="relative flex min-w-0 flex-1">
+    <div :inert="browserOpen" class="relative flex min-w-0 flex-1">
       <EditorCanvas />
       <ActiveRoomOverlay />
-      <MobileHud />
+      <MobileHud>
+        <IconButton
+          v-if="IS_TAURI"
+          label="Browser preview"
+          data-test-id="browser-preview-open"
+          size="sm"
+          @click="openStandaloneBrowser"
+        >
+          <icon-lucide-globe class="size-4" />
+        </IconButton>
+      </MobileHud>
       <EditorToolbar />
     </div>
-    <MobileDrawer />
+    <MobileDrawer v-show="!browserOpen" />
+    <div
+      v-if="browserOpen"
+      ref="compactBrowserTarget"
+      class="absolute inset-2 z-20 flex overflow-hidden rounded-[14px] border border-island-border"
+    />
   </div>
 
   <div v-else-if="showChrome" :key="'collapsed-' + tab.id" class="flex flex-1 overflow-hidden">
@@ -540,6 +546,27 @@ watch(
       <ActiveRoomOverlay />
     </div>
   </div>
+
+  <Teleport
+    v-if="browserOpen && showChrome && store.state.showUI && !playingAlone && !roomPending"
+    :to="browserHost ?? undefined"
+    :disabled="!browserHost"
+  >
+    <BrowserPreviewControl
+      :key="canvasBrowserSidebar?.id ?? 'standalone-preview'"
+      ref="browserControl"
+      v-model:open="browserOpen"
+      v-model:coding-mode="codingMode"
+      :session="browserSession"
+      :canvas-browser="canvasBrowserSidebar ?? undefined"
+      :compact="isMobile"
+      :class="
+        expandedBrowser
+          ? 'absolute top-[calc(var(--workspace-header-inset)+2px)] right-0 bottom-0 left-2 z-20 overflow-hidden rounded-[20px] border border-island-border'
+          : ''
+      "
+    />
+  </Teleport>
 
   <VariablesDialog />
   <StatusesDialog />
