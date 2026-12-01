@@ -8,6 +8,7 @@ import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-grap
 import { canPlaceCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas-layers'
 import { hasPreviewOverlay } from '@/app/browser-preview/dock'
 import { useEditorStore } from '@/app/editor/active-store'
+import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
 
 import CanvasBrowserTile from './CanvasBrowserTile.vue'
 
@@ -18,14 +19,7 @@ const { canvas, view } = defineProps<{
 const store = useEditorStore()
 const visibility = useDocumentVisibility()
 const overlay = ref(false)
-if (supportsCanvasBrowsers)
-  useMutationObserver(
-    document.body,
-    () => {
-      overlay.value = hasPreviewOverlay()
-    },
-    { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] }
-  )
+const chromeGeometry = ref('')
 
 const browsers = computed(() => {
   if (!supportsCanvasBrowsers) return []
@@ -46,6 +40,16 @@ const browsers = computed(() => {
     ]
   })
 })
+if (supportsCanvasBrowsers)
+  useMutationObserver(
+    document.body,
+    () => {
+      if (!browsers.value.length) return
+      overlay.value = hasPreviewOverlay()
+      chromeGeometry.value = JSON.stringify(canvasOverlayObstacles(canvas))
+    },
+    { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] }
+  )
 </script>
 
 <template>
@@ -55,6 +59,7 @@ const browsers = computed(() => {
     :browser="browser"
     :canvas="canvas"
     :view="view"
+    :chrome-geometry="chromeGeometry"
     :suspended="overlay || visibility !== 'visible' || store.state.preparation !== null"
   />
 </template>

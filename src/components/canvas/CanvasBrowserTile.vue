@@ -13,11 +13,12 @@ import {
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
 import IconButton from '@/components/ui/button/IconButton.vue'
 
-const { browser, canvas, view, suspended } = defineProps<{
+const { browser, canvas, view, suspended, chromeGeometry } = defineProps<{
   browser: Rect & { id: string; name: string; url: string }
   canvas: HTMLCanvasElement
   view: ViewportTransform
   suspended: boolean
+  chromeGeometry: string
 }>()
 const live = ref(false)
 const error = ref('')
@@ -79,6 +80,7 @@ watch(
   [
     live,
     () => suspended,
+    () => chromeGeometry,
     style,
     body,
     canvasBounds.x,
