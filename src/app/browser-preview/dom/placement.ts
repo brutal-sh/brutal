@@ -17,7 +17,7 @@ export interface BrowserImportTarget {
 export function browserImportTarget(
   store: EditorStore,
   isVisible: () => boolean = () => true,
-  drop?: { point: Vector; parent: () => string }
+  drop?: { point: Vector; parent: () => string; onPlaced?: (ids: string[]) => void }
 ): BrowserImportTarget {
   if (store.state.readOnly) throw new Error('This design is read-only. Choose an editable design.')
   const graph = store.graph
@@ -58,12 +58,13 @@ export function browserImportTarget(
       if (!isLive() || !isCurrent())
         throw new Error('The import destination changed. Select it and import again.')
       const snapshot = captureClipboardSnapshot(prepared.graph, [prepared.root])
-      store.pastePreparedSnapshot(
+      const ids = store.pastePreparedSnapshot(
         snapshot,
         point,
         drop ? 'Import browser element' : 'Import browser page',
         { parentId }
       )
+      drop?.onPlaced?.(ids)
       store.requestRender()
     }
   }

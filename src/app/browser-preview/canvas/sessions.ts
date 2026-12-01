@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, shallowReactive } from 'vue'
 
 import type { Editor } from '@open-pencil/core'
 import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
@@ -15,6 +15,12 @@ import {
 
 type EscapeHandler = (event: CanvasBrowserEscape) => void
 type LinkHandler = (url: string) => void
+type TextImport = {
+  browserId: string
+  session: CanvasBrowserSession
+  sourceURL: string
+  before: string
+}
 
 function createEntry(url: string, prepared?: CanvasBrowserSession) {
   const session = prepared ?? createCanvasBrowserSession(url)
@@ -27,6 +33,7 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
 
   return {
     url,
+    session,
     acquire() {
       const token = Symbol('canvas browser owner')
       owner = token
@@ -78,17 +85,23 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
 export function createCanvasBrowserPool(editor: Editor) {
   const entries = new Map<string, ReturnType<typeof createEntry>>()
   const generation = ref(0)
+  const textImports = shallowReactive(new Map<string, TextImport>())
   let cancelPicker: (() => boolean) | undefined
 
   function close(id: string) {
+    textImports.delete(id)
     const entry = entries.get(id)
     if (!entry) return
     entries.delete(id)
+    for (const [nodeId, source] of textImports) {
+      if (source.browserId === id) textImports.delete(nodeId)
+    }
     entry.dispose()
   }
 
   function reset() {
     for (const id of entries.keys()) close(id)
+    textImports.clear()
     generation.value++
   }
 
@@ -108,6 +121,31 @@ export function createCanvasBrowserPool(editor: Editor) {
 
   return {
     generation,
+    recordTextImport(
+      browserId: string,
+      session: CanvasBrowserSession,
+      sourceURL: string,
+      ids: string[]
+    ) {
+      if (!session.worktree || entries.get(browserId)?.session !== session) return
+      const pending = [...ids]
+      const visited = new Set<string>()
+      for (const id of pending) {
+        if (visited.has(id)) continue
+        visited.add(id)
+        const node = editor.graph.getNode(id)
+        if (!node) continue
+        if (node.type === 'TEXT' && node.text.trim())
+          textImports.set(id, { browserId, session, sourceURL, before: node.text })
+        pending.push(...node.childIds)
+      }
+    },
+    textSource(id: string) {
+      return textImports.get(id)
+    },
+    acceptTextChange(id: string, source: TextImport, after: string) {
+      if (textImports.get(id) === source) textImports.set(id, { ...source, before: after })
+    },
     registerPickerCancel(cancel: () => boolean) {
       cancelPicker = cancel
       return () => {

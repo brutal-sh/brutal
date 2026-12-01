@@ -14,7 +14,14 @@ use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
     WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKWebView,
 };
-use std::{cell::RefCell, ptr};
+use std::{
+    cell::RefCell,
+    ptr,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+};
 use tauri::{Emitter, EventTarget, Manager, Webview};
 use url::{Origin, Url};
 
@@ -23,6 +30,7 @@ use super::{canvas::canvas_browser_target, viewport};
 struct NavigationState {
     original: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
     navigation: RefCell<Option<Retained<WKNavigation>>>,
+    revision: Arc<AtomicU64>,
     failed: RefCell<Option<Url>>,
     editor_dev_url: Option<Url>,
     approved_origin: Option<Origin>,
@@ -139,6 +147,7 @@ define_class!(
 
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn started(&self, view: &WKWebView, navigation: Option<&WKNavigation>) {
+            self.ivars().revision.fetch_add(1, Ordering::SeqCst);
         super::canvas_input::navigation_started(view);
             *self.ivars().navigation.borrow_mut() = navigation.map(|nav| nav.retain());
             self.ivars().failed.borrow_mut().take();
@@ -265,6 +274,7 @@ async fn install(
         let delegate = mtm.alloc::<CanvasNavigation>().set_ivars(NavigationState {
             original,
             navigation: RefCell::new(None),
+            revision: Arc::default(),
             failed: RefCell::new(None),
             editor_dev_url,
             approved_origin,
@@ -288,18 +298,53 @@ async fn install(
     .await
 }
 
+pub(super) struct SourcePage {
+    revision: Arc<AtomicU64>,
+    reviewed: u64,
+}
+
+impl SourcePage {
+    pub(super) fn is_current(&self) -> bool {
+        self.revision.load(Ordering::SeqCst) == self.reviewed
+    }
+}
+
+fn delegate(native: &WKWebView) -> Option<&CanvasNavigation> {
+    // The associated object is a CanvasNavigation and lives as long as this view.
+    unsafe {
+        ffi::objc_getAssociatedObject(
+            ptr::from_ref(native).cast(),
+            ptr::from_ref(&DELEGATE_KEY).cast(),
+        )
+        .cast::<CanvasNavigation>()
+        .as_ref()
+    }
+}
+
+pub(super) async fn source_page(view: &Webview, url: String) -> Result<SourcePage, String> {
+    viewport::with_view(view, move |native, _| {
+        let delegate = delegate(native).ok_or("Reopen the attached preview.")?;
+        let current = unsafe { native.URL() }
+            .and_then(|url| url.absoluteString())
+            .and_then(|url| Url::parse(&url.to_string()).ok());
+        if unsafe { native.isLoading() } || current.as_ref().map(Url::as_str) != Some(url.as_str())
+        {
+            return Err(
+                "The live preview changed. Return to the imported page and review again.".into(),
+            );
+        }
+        let revision = &delegate.ivars().revision;
+        Ok(SourcePage {
+            reviewed: revision.load(Ordering::SeqCst),
+            revision: revision.clone(),
+        })
+    })
+    .await
+}
+
 pub(super) async fn failed_url(view: &Webview) -> Result<Option<Url>, String> {
     viewport::with_view(view, |native, _| {
-        // The associated object is a CanvasNavigation and lives as long as this view.
-        let delegate = unsafe {
-            ffi::objc_getAssociatedObject(
-                ptr::from_ref(native).cast(),
-                ptr::from_ref(&DELEGATE_KEY).cast(),
-            )
-            .cast::<CanvasNavigation>()
-            .as_ref()
-        };
-        Ok(delegate.and_then(|delegate| delegate.ivars().failed.borrow().clone()))
+        Ok(delegate(native).and_then(|delegate| delegate.ivars().failed.borrow().clone()))
     })
     .await
 }

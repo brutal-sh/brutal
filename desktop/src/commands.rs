@@ -8,6 +8,10 @@ macro_rules! app_commands {
             crate::network::browser::canvas::canvas_browser_frame,
             crate::network::browser::canvas::canvas_browser_action,
             crate::network::browser::canvas::canvas_browser_drag,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::worktrees::writeback::review_worktree_source_change,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::worktrees::writeback::finish_worktree_source_change,
             crate::network::browser::browser_preview_open,
             crate::network::browser::popups::browser_popup_resolve,
             crate::network::browser::exports::authorize_browser_export,

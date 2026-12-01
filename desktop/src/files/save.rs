@@ -58,7 +58,7 @@ fn document_destination(path: &Path) -> io::Result<PathBuf> {
     ))
 }
 
-fn permitted_destination(
+pub(crate) fn permitted_destination(
     webview: &Webview,
     requested: &Path,
     authorized_companion: bool,
@@ -108,6 +108,23 @@ fn permitted_destination(
     Ok(destination)
 }
 
+pub(crate) fn copy_file_metadata(original: &File, staged: &File) -> io::Result<()> {
+    // Both descriptors stay open while Darwin copies Finder metadata, xattrs and permissions.
+    let result = unsafe {
+        libc::fcopyfile(
+            original.as_raw_fd(),
+            staged.as_raw_fd(),
+            std::ptr::null_mut(),
+            libc::COPYFILE_METADATA,
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
     let parent = path
         .parent()
@@ -133,18 +150,7 @@ fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) ->
         .tempfile_in(parent)?;
     write(staged.as_file_mut())?;
     if let Some(original) = original {
-        // Both descriptors remain open. Darwin copies Finder metadata, xattrs and permissions without copying file data.
-        let result = unsafe {
-            libc::fcopyfile(
-                original.as_raw_fd(),
-                staged.as_file().as_raw_fd(),
-                std::ptr::null_mut(),
-                libc::COPYFILE_METADATA,
-            )
-        };
-        if result != 0 {
-            return Err(io::Error::last_os_error());
-        }
+        copy_file_metadata(&original, staged.as_file())?;
         staged.as_file().set_modified(SystemTime::now())?;
     }
     staged.as_file().sync_all()?;
