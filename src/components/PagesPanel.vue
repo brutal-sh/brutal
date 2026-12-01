@@ -122,7 +122,7 @@ function setupPageRowRef(
 </script>
 
 <template>
-  <PageListRoot v-slot="{ pages, currentPageId, isDivider, actions }">
+  <PageListRoot v-slot="{ pages, currentPageId, isDivider, actions }" stable-rows>
     <div data-test-id="pages-panel" :class="baseStyles.panel()">
       <div :class="baseStyles.header()">
         <h2 data-test-id="pages-header" :class="baseStyles.title()">{{ panels.pages }}</h2>

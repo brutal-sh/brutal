@@ -2,10 +2,13 @@
 import { computed } from 'vue'
 
 import { isPageDivider, PAGE_DIVIDER_PATTERN } from '#vue/primitives/PageList/divider'
+import { usePageListRows } from '#vue/primitives/PageList/pages'
 import { usePageList } from '#vue/primitives/PageList/usePageList'
 
-const { dividerPattern: customDividerPattern } = defineProps<{
+const { dividerPattern: customDividerPattern, stableRows } = defineProps<{
   dividerPattern?: RegExp
+  /** Update the slot's pages array only when page identity, order, name, or emptiness changes. */
+  stableRows?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -18,6 +21,7 @@ const emit = defineEmits<{
 }>()
 
 const {
+  editor,
   pages,
   currentPageId,
   switchPage,
@@ -28,6 +32,7 @@ const {
   movePage
 } = usePageList()
 
+const stablePages = usePageListRows(editor)
 const dividerPattern = computed(() => customDividerPattern ?? PAGE_DIVIDER_PATTERN)
 
 function isDivider(page: { name: string; childIds: string[] }) {
@@ -78,7 +83,7 @@ const actions = {
 
 <template>
   <slot
-    :pages="pages"
+    :pages="stableRows ? stablePages : pages"
     :current-page-id="currentPageId"
     :is-divider="isDivider"
     :actions="actions"
