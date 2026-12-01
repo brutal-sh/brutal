@@ -332,7 +332,12 @@ export function isEmptyDocumentChange(change: DocumentChange): boolean {
  * holds only part of the document, such as one page, gets the part of the change it has room
  * for.
  */
-export function applyDocumentChange(graph: SceneGraph, change: DocumentChange, side: Side): void {
+export function applyDocumentChange(
+  graph: SceneGraph,
+  change: DocumentChange,
+  side: Side,
+  preserveRootOrder = false
+): void {
   const restored = side === 'before' ? change.deleted : change.created
   const removed = side === 'before' ? change.created : change.deleted
   restoreRecords(graph.variableCollections, change.collections, side)
@@ -345,6 +350,7 @@ export function applyDocumentChange(graph: SceneGraph, change: DocumentChange, s
     }
     // Parents come first, so a layer never moves under one of its own descendants.
     for (const { id, childIds } of change.children[side]) {
+      if (preserveRootOrder && id === graph.rootId) continue
       for (const [index, childId] of childIds.entries()) {
         if (graph.getNode(id)?.childIds[index] !== childId) graph.insertChildAt(childId, id, index)
       }
@@ -361,9 +367,12 @@ export function restoreDocumentChange(
   ctx: EditorContext,
   change: DocumentChange,
   side: Side,
-  { preserveSelection = false }: { preserveSelection?: boolean } = {}
+  {
+    preserveSelection = false,
+    preserveRootOrder = false
+  }: { preserveSelection?: boolean; preserveRootOrder?: boolean } = {}
 ): void {
-  applyDocumentChange(ctx.graph, change, side)
+  applyDocumentChange(ctx.graph, change, side, preserveRootOrder)
   const pageIds = new Set(change.pageIds)
   // Bound values follow their variables, so the page on screen is laid out again.
   if (change.variables.length > 0) pageIds.add(ctx.state.currentPageId)

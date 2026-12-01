@@ -4,6 +4,7 @@
   "duplicatePage": "ページを複製",
   "duplicatePageFailed": "ページを複製できませんでした。",
   "delete": "削除",
+  "deletePageFailed": "ページを削除できませんでした。",
   "pageName": "ページ {number}",
   "pages": "ページ",
   "goToPage": "ページへ移動…",

@@ -55,9 +55,10 @@ async function handleDuplicate(pageId: string) {
   return duplicatePageId
 }
 
-function handleDelete(pageId: string) {
-  deletePage(pageId)
-  emit('delete', pageId)
+async function handleDelete(pageId: string) {
+  const deleted = await deletePage(pageId)
+  if (deleted) emit('delete', pageId)
+  return deleted
 }
 
 function handleMove(pageId: string, index: number) {

@@ -21,6 +21,8 @@ export interface RecordEditOptions {
   ownStep?: boolean
   /** Keep the canvas selection for edits that do not add, remove, or replace layers. */
   preserveSelection?: boolean
+  /** Leave other pages in their live order when restoring a single deleted page. */
+  preserveRootOrder?: boolean
   /** Receives what the edit changed, also when it fails, before its step closes. */
   onRecorded?: (change: DocumentChange) => void
   /** Updates editor navigation after this step changes which pages exist. */

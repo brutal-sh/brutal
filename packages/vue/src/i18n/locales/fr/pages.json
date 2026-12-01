@@ -4,6 +4,7 @@
   "duplicatePage": "Dupliquer la page",
   "duplicatePageFailed": "Impossible de dupliquer la page.",
   "delete": "Supprimer",
+  "deletePageFailed": "Impossible de supprimer la page.",
   "pageName": "Page {number}",
   "pages": "Pages",
   "goToPage": "Aller à la page…",

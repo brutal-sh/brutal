@@ -4,6 +4,7 @@
   "duplicatePage": "Дублировать страницу",
   "duplicatePageFailed": "Не удалось дублировать страницу.",
   "delete": "Удалить",
+  "deletePageFailed": "Не удалось удалить страницу.",
   "pageName": "Страница {number}",
   "pages": "Страницы",
   "goToPage": "Перейти к странице…",

@@ -12,7 +12,7 @@ import { computed, ref, watch, type ComponentPublicInstance } from 'vue'
 
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { useInlineRename } from '@open-pencil/vue/editor/inline-rename'
-import { useI18n } from '@open-pencil/vue/i18n'
+import { usePageMessages, usePanelMessages } from '@open-pencil/vue/i18n'
 import { PageListRoot } from '@open-pencil/vue/primitives/PageList'
 import { useFlatReorderDrag } from '@open-pencil/vue/shared/drag'
 
@@ -32,13 +32,13 @@ type PageItem = Pick<SceneNode, 'id' | 'name' | 'childIds'>
 
 interface PageActions {
   rename: (pageId: string, name: string) => void
-  delete: (pageId: string) => void
   move: (pageId: string, index: number) => void
 }
 
 const pageInput = templateRef<HTMLInputElement>('pageInput')
 const rename = useInlineRename((id, name) => pageActions.value?.rename(id, name))
-const { panels, pages: pageMessages } = useI18n()
+const panels = usePanelMessages()
+const pageMessages = usePageMessages()
 const menuCls = useMenuUI({
   content: 'min-w-36',
   item: 'justify-start gap-2'
@@ -80,12 +80,17 @@ function startRename(pg: PageItem, renamePage: (pageId: string, name: string) =>
   rename.start(pg.id, pg.name)
 }
 
-async function duplicatePage(pageId: string, duplicate: (pageId: string) => Promise<unknown>) {
+async function runPageAction(
+  pageId: string,
+  action: (pageId: string) => Promise<unknown>,
+  failure: 'duplicatePageFailed' | 'deletePageFailed'
+) {
   try {
-    await duplicate(pageId)
+    await action(pageId)
   } catch (error) {
-    console.warn('[Pages] Duplicating the page failed:', error)
-    toast.error(pageMessages.value.duplicatePageFailed)
+    const message = pageMessages.value[failure]
+    console.warn('[Pages]', message, error)
+    toast.error(message)
   }
 }
 
@@ -203,7 +208,7 @@ function setupPageRowRef(
                     data-test-id="pages-context-duplicate"
                     :class="menuCls.item"
                     :disabled="store.state.readOnly"
-                    @select="duplicatePage(pg.id, actions.duplicate)"
+                    @select="runPageAction(pg.id, actions.duplicate, 'duplicatePageFailed')"
                   >
                     <icon-lucide-copy :class="menuCls.icon" aria-hidden="true" />
                     <span>{{ pageMessages.duplicatePage }}</span>
@@ -211,8 +216,8 @@ function setupPageRowRef(
                   <ContextMenuItem
                     data-test-id="pages-context-delete"
                     :class="menuCls.item"
-                    :disabled="pages.length <= 1"
-                    @select="actions.delete(pg.id)"
+                    :disabled="store.state.readOnly || pages.length <= 1"
+                    @select="runPageAction(pg.id, actions.delete, 'deletePageFailed')"
                   >
                     <icon-lucide-trash-2 :class="menuCls.icon" />
                     <span>{{ pageMessages.delete }}</span>

@@ -8,6 +8,7 @@ export const pageMessageDefaults = {
   duplicatePage: 'Duplicate page',
   duplicatePageFailed: 'Could not duplicate the page.',
   delete: 'Delete',
+  deletePageFailed: 'Could not delete the page.',
   pageName: params('Page {number}'),
   pages: 'Pages',
   goToPage: 'Go to page…',

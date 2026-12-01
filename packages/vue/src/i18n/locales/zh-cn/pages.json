@@ -4,6 +4,7 @@
   "duplicatePage": "复制页面",
   "duplicatePageFailed": "无法复制此页面。",
   "delete": "删除",
+  "deletePageFailed": "无法删除此页面。",
   "pageName": "页面 {number}",
   "pages": "页面",
   "goToPage": "转到页面…",

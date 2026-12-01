@@ -116,7 +116,7 @@ test('delete current page switches to adjacent', async () => {
   await editor.page.evaluate(() => {
     const store = window.openPencil?.getStore?.()
     if (!store) throw new Error('OpenPencil store not initialized')
-    store.deletePage(store.state.currentPageId)
+    return store.deletePage(store.state.currentPageId)
   })
   await editor.canvas.waitForRender()
 
@@ -190,7 +190,7 @@ test('cannot delete the last page', async () => {
     await editor.page.evaluate(() => {
       const store = window.openPencil?.getStore?.()
       if (!store) throw new Error('OpenPencil store not initialized')
-      store.deletePage(store.state.currentPageId)
+      return store.deletePage(store.state.currentPageId)
     })
     await editor.canvas.waitForRender()
     pages = await getPages()
@@ -202,7 +202,7 @@ test('cannot delete the last page', async () => {
   await editor.page.evaluate(() => {
     const store = window.openPencil?.getStore?.()
     if (!store) throw new Error('OpenPencil store not initialized')
-    store.deletePage(store.state.currentPageId)
+    return store.deletePage(store.state.currentPageId)
   })
   await editor.canvas.waitForRender()
 

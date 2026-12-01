@@ -30,12 +30,24 @@ export function createPageViewportStore(ctx: EditorContext) {
   }
 
   function deletePageViewport(pageId: string) {
+    const viewport = pageViewports.get(pageId)
     pageViewports.delete(pageId)
+    return viewport
+  }
+
+  function setPageViewport(pageId: string, viewport: ViewportTransform) {
+    pageViewports.set(pageId, viewport)
   }
 
   function clearPageViewports() {
     pageViewports.clear()
   }
 
-  return { saveCurrentPageViewport, restorePageViewport, deletePageViewport, clearPageViewports }
+  return {
+    saveCurrentPageViewport,
+    restorePageViewport,
+    deletePageViewport,
+    setPageViewport,
+    clearPageViewports
+  }
 }

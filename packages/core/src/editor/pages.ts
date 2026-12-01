@@ -10,6 +10,7 @@ import {
   setDefaultPageBackground,
   setPageBackgrounds
 } from '#core/figma-api/page-backgrounds'
+import type { ViewportTransform } from '#core/geometry/types'
 import {
   canUseFigPopulationWorker,
   createFigPopulationWorker
@@ -394,18 +395,77 @@ export function createPageActions(
     return ctx.graph === graph && graph.getNode(copy.id) ? copy.id : undefined
   }
 
-  function deletePage(pageId: string) {
-    const pages = ctx.graph.getPages()
-    if (pages.length <= 1) return
-    const idx = pages.findIndex((p) => p.id === pageId)
-    if (idx === -1) return
-    ctx.graph.deleteNode(pageId)
-    pageViewportStore.deletePageViewport(pageId)
-    if (ctx.state.currentPageId === pageId) {
-      const newIdx = Math.min(idx, pages.length - 2)
-      const remaining = ctx.graph.getPages()
-      void switchPage(remaining[newIdx].id)
+  async function deletePage(pageId: string): Promise<boolean> {
+    const graph = ctx.graph
+    const initialPages = graph.getPages()
+    const page = initialPages.find((candidate) => candidate.id === pageId)
+    if (!page || initialPages.length <= 1 || ctx.state.readOnly) return false
+    const stillEditable = () =>
+      ctx.graph === graph &&
+      !ctx.state.readOnly &&
+      graph.getNode(pageId) === page &&
+      !page.internalOnly &&
+      page.parentId === graph.rootId &&
+      graph.getPages().length > 1
+
+    // Load real layers before taking an undo snapshot of a deferred .fig page.
+    if (isReaderPagePending(graph, pageId)) {
+      await loadPageNodes(pageId)
+      if (!stillEditable()) return false
+      if (isReaderPagePending(graph, pageId)) throw new Error('The page could not be loaded.')
     }
+
+    const pages = graph.getPages()
+    const index = pages.indexOf(page)
+    let fallbackId = ctx.state.currentPageId
+    if (fallbackId === pageId) {
+      fallbackId = (pages[index + 1] ?? pages[index - 1]).id
+      if (!(await preparePage(fallbackId)) || !stillEditable()) return false
+    }
+    const siblings = graph.getNode(graph.rootId)?.childIds ?? []
+    const siblingIndex = siblings.indexOf(pageId)
+    if (siblingIndex === -1) return false
+    const previousSibling = siblings[siblingIndex - 1]
+    const nextSibling = siblings[siblingIndex + 1]
+
+    let displacedTo: string | undefined
+    let viewport: ViewportTransform | undefined
+    const switchNow = (id: string) =>
+      commitPageSwitch({ pageId: id, generation: ++pageSwitchGeneration })
+    const finishDeletion = () => {
+      displacedTo = undefined
+      if (ctx.state.currentPageId === pageId) {
+        const remaining = graph.getPages()
+        const next = remaining.find((candidate) => candidate.id === fallbackId) ?? remaining[0]
+        if (next && switchNow(next.id)) displacedTo = next.id
+      }
+      viewport = pageViewportStore.deletePageViewport(pageId)
+    }
+
+    recordEdit(
+      ctx,
+      {
+        label: 'Delete page',
+        pageId,
+        preserveRootOrder: true,
+        afterRestore: () => {
+          if (!graph.getNode(pageId)) {
+            finishDeletion()
+            return
+          }
+          const liveSiblings = graph.getNode(graph.rootId)?.childIds ?? []
+          const beforeNext = liveSiblings.indexOf(nextSibling)
+          const afterPrevious = liveSiblings.indexOf(previousSibling) + 1
+          const position = beforeNext >= 0 ? beforeNext : afterPrevious || siblingIndex
+          if (liveSiblings[position] !== pageId) graph.insertChildAt(pageId, graph.rootId, position)
+          if (viewport) pageViewportStore.setPageViewport(pageId, viewport)
+          if (ctx.state.currentPageId === displacedTo) switchNow(pageId)
+        }
+      },
+      () => graph.deleteNode(pageId)
+    )
+    finishDeletion()
+    return true
   }
 
   function movePage(pageId: string, index: number) {
