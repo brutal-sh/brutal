@@ -14,7 +14,7 @@ import type { PreviewAction, PreviewPreset, PreviewStatus } from './schema'
 
 export interface BrowserPreviewNative {
   open(url: string, preset: PreviewPreset): Promise<PreviewStatus>
-  openDocumentHtml?(address: string): Promise<PreviewStatus | null>
+  openDocumentHTML?(address: string): Promise<PreviewStatus | null>
   status(): Promise<PreviewStatus | null>
   action(action: PreviewAction): Promise<void>
   resize(preset: PreviewPreset): Promise<void>
@@ -44,9 +44,9 @@ export function createBrowserPreviewNative(
   let disposed = false
   let opened = false
   let capturing = false
-  let pendingDocumentHtml: string | undefined
-  let activeDocumentHtml: string | undefined
-  let openingDocumentHtml = false
+  let pendingDocumentHTML: string | undefined
+  let activeDocumentHTML: string | undefined
+  let openingDocumentHTML = false
   const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
     const next = pendingPreviewOperation.catch(() => undefined).then(operation)
     pendingPreviewOperation = next
@@ -57,27 +57,27 @@ export function createBrowserPreviewNative(
     if (disposed || !result) throw new Error('The browser dock is not visible. Try again.')
     return result
   }
-  const discardDocumentHtml = (requestId: string) =>
+  const discardDocumentHTML = (requestId: string) =>
     callNative('browser_preview_discard_document_html', { requestId }).catch((reason: unknown) =>
       console.warn('[Browser preview] Could not revoke local HTML access', reason)
     )
-  function revokeDocumentHtml() {
-    const active = activeDocumentHtml
-    const pending = pendingDocumentHtml
-    pendingDocumentHtml = undefined
-    activeDocumentHtml = undefined
-    if (pending) void discardDocumentHtml(pending)
-    if (active && active !== pending) void discardDocumentHtml(active)
-    return !!active || openingDocumentHtml
+  function revokeDocumentHTML() {
+    const active = activeDocumentHTML
+    const pending = pendingDocumentHTML
+    pendingDocumentHTML = undefined
+    activeDocumentHTML = undefined
+    if (pending) void discardDocumentHTML(pending)
+    if (active && active !== pending) void discardDocumentHTML(active)
+    return !!active || openingDocumentHTML
   }
-  async function openDocumentHtml(address: string) {
+  async function openDocumentHTML(address: string) {
     const document = documentSource?.()
     if (!document) throw new Error('Open a saved local document before previewing HTML.')
     requireBounds()
     const requestId = crypto.randomUUID()
-    pendingDocumentHtml = requestId
+    pendingDocumentHTML = requestId
     const isCurrent = () =>
-      !disposed && pendingDocumentHtml === requestId && documentSource?.() === document
+      !disposed && pendingDocumentHTML === requestId && documentSource?.() === document
     try {
       // Selection must not hold the shared window queue. Disposing another workspace
       // must be able to revoke the pending grant and close the child while it is open.
@@ -92,7 +92,7 @@ export function createBrowserPreviewNative(
       if (!selected || !isCurrent()) return null
       return await enqueue(async () => {
         if (!isCurrent()) return null
-        openingDocumentHtml = true
+        openingDocumentHTML = true
         try {
           const status = v.parse(
             previewStatusSchema,
@@ -103,15 +103,15 @@ export function createBrowserPreviewNative(
           )
           opened = true
           if (!isCurrent()) return null
-          activeDocumentHtml = requestId
+          activeDocumentHTML = requestId
           return status
         } finally {
-          openingDocumentHtml = false
+          openingDocumentHTML = false
         }
       })
     } finally {
-      if (pendingDocumentHtml === requestId) pendingDocumentHtml = undefined
-      if (activeDocumentHtml !== requestId) await discardDocumentHtml(requestId)
+      if (pendingDocumentHTML === requestId) pendingDocumentHTML = undefined
+      if (activeDocumentHTML !== requestId) await discardDocumentHTML(requestId)
     }
   }
   async function close() {
@@ -132,17 +132,17 @@ export function createBrowserPreviewNative(
           await callNative('browser_preview_open', { url, ...requireBounds() })
         )
         opened = true
-        activeDocumentHtml = undefined
+        activeDocumentHTML = undefined
         return status
       }),
-    openDocumentHtml,
+    openDocumentHTML,
     status: async () =>
       opened
         ? v.parse(v.nullable(previewStatusSchema), await callNative('browser_preview_status'))
         : null,
     action: (action) => {
       if (action === 'close') {
-        revokeDocumentHtml()
+        revokeDocumentHTML()
         return enqueue(close)
       }
       return enqueue(() => callNative('browser_preview_action', { action }))
@@ -223,8 +223,8 @@ export function createBrowserPreviewNative(
   return {
     native,
     picker,
-    invalidateDocumentHtml: () => {
-      if (revokeDocumentHtml())
+    invalidateDocumentHTML: () => {
+      if (revokeDocumentHTML())
         void enqueue(close).catch((reason: unknown) =>
           console.warn('[Browser preview] Could not close the local HTML page', reason)
         )
@@ -238,7 +238,7 @@ export function createBrowserPreviewNative(
       }),
     dispose: () => {
       disposed = true
-      const wasDocumentHtml = revokeDocumentHtml()
+      const wasDocumentHTML = revokeDocumentHTML()
       // Cancellation bypasses the queue held by the in-flight tiled capture.
       if (capturing)
         void callNative('browser_preview_action', { action: 'cancelcapture' }).catch(
@@ -246,7 +246,7 @@ export function createBrowserPreviewNative(
         )
       return enqueue(async () => {
         try {
-          return wasDocumentHtml ? null : await native.status()
+          return wasDocumentHTML ? null : await native.status()
         } finally {
           await close()
         }

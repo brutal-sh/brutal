@@ -88,8 +88,8 @@ const { address, preset, status, busy: actionBusy, error, notice } = preview
 watch(
   [documentSource, store.canvasBrowsers.generation],
   () => {
-    bridge.invalidateDocumentHtml()
-    if (preview.invalidateDocumentHtml()) session.url = ''
+    bridge.invalidateDocumentHTML()
+    if (preview.invalidateDocumentHTML()) session.url = ''
   },
   { flush: 'sync' }
 )
