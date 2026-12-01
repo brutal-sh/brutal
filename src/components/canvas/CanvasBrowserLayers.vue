@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { useDocumentVisibility, useMutationObserver } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, onScopeDispose, ref, watch } from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 
 import { canPlaceCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas/layers'
 import { hasPreviewOverlay } from '@/app/browser-preview/dock'
-import { useEditorStore } from '@/app/editor/active-store'
+import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
 
 import CanvasBrowserTile from './CanvasBrowserTile.vue'
@@ -18,6 +18,17 @@ const { canvas, view } = defineProps<{
   view: ViewportTransform & { currentPageId: string }
 }>()
 const store = useEditorStore()
+const activeStore = useActiveEditorStoreRef()
+function documentSource() {
+  const { path } = store.getSourceIdentity()
+  return activeStore.value === store &&
+    !store.getStorageBinding() &&
+    path === store.getDocumentFilePath()
+    ? path
+    : null
+}
+onScopeDispose(store.canvasBrowsers.registerDocumentSource(documentSource))
+watch(documentSource, store.canvasBrowsers.invalidateDocumentHTML, { flush: 'sync' })
 const visibility = useDocumentVisibility()
 const overlay = ref(false)
 const chromeGeometry = ref('')

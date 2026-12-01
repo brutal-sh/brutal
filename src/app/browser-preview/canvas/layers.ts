@@ -4,9 +4,14 @@ import { platform } from '@tauri-apps/plugin-os'
 import { isEqual } from 'es-toolkit'
 import * as v from 'valibot'
 
-import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
+import {
+  isDocumentRelativeBrowserAddress,
+  OPEN_PENCIL_PLUGIN_DATA,
+  withPluginData
+} from '@open-pencil/scene-graph/plugin-data'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
+import { chooseDocumentHTML, discardDocumentHTML } from '@/app/browser-preview/document-html'
 import { validateExtractedPage } from '@/app/browser-preview/dom/schema'
 import { browserPickerSchema } from '@/app/browser-preview/picker/schema'
 import {
@@ -26,6 +31,7 @@ const BROWSER_PLACEMENT_GAP = 24
 
 export function canPlaceCanvasBrowser(url: string): boolean {
   if (!supportsCanvasBrowsers) return false
+  if (isDocumentRelativeBrowserAddress(url)) return true
   try {
     const target = new URL(url)
     return (
@@ -69,6 +75,7 @@ export function placeCanvasBrowser(store: EditorStore, url: string, title: strin
 
 export function placeLiveCanvasBrowser(store: EditorStore, url: string) {
   if (!canPlaceCanvasBrowser(url)) return undefined
+  if (isDocumentRelativeBrowserAddress(url)) return placeCanvasBrowser(store, url, 'Local HTML')
   const id = placeCanvasBrowser(store, url, `Browser · ${new URL(url).origin}`)
   if (id) store.canvasBrowsers.adopt(id, url, createCanvasBrowserSession(url))
   return id
@@ -114,11 +121,14 @@ export type CanvasBrowserStatus = 'loading' | 'ready' | 'failed'
 
 export type CanvasBrowserSession = ReturnType<typeof createCanvasBrowserSession>
 
-export function createCanvasBrowserSession(url: string) {
+export function createCanvasBrowserSession(url: string, callNative: typeof invoke = invoke) {
   const session = crypto.randomUUID()
   let queue: Promise<unknown> = Promise.resolve()
   let disposed = false
   let startingWorktree = false
+  const localDocument = isDocumentRelativeBrowserAddress(url)
+  let documentRequestId: string | undefined
+  let documentAuthorized = false
   let appliedPlacement: CanvasBrowserPlacement | null | undefined = null
   function enqueue<Result>(operation: () => Promise<Result>) {
     const next = queue.then(operation)
@@ -127,11 +137,31 @@ export function createCanvasBrowserSession(url: string) {
   }
 
   function call(command: string, input: Record<string, unknown>) {
-    return invoke(command, { session, ...input })
+    return callNative(command, { session, ...input })
+  }
+
+  function discard(request: string) {
+    return discardDocumentHTML(callNative, request, session).catch((reason: unknown) =>
+      console.warn('[Canvas browser] Could not revoke local HTML access', reason)
+    )
+  }
+
+  function revokeDocumentHTML() {
+    const request = documentRequestId
+    documentRequestId = undefined
+    documentAuthorized = false
+    if (request) void discard(request)
+    return !!request
+  }
+
+  function close() {
+    appliedPlacement = undefined
+    return call('canvas_browser_action', { action: 'close' satisfies CanvasBrowserAction })
   }
 
   async function drag(token: string, action: 'start' | 'stop' | 'read') {
     if (disposed) throw new Error('The canvas browser closed.')
+    if (localDocument) throw new Error('Element import is unavailable for local HTML previews.')
     const requestId = crypto.randomUUID()
     const result = v.safeParse(
       browserPickerSchema,
@@ -148,7 +178,7 @@ export function createCanvasBrowserSession(url: string) {
         if (disposed) throw new Error('The canvas browser closed.')
         startingWorktree = script !== undefined
         try {
-          await invoke('canvas_browser_attach_worktree', {
+          await callNative('canvas_browser_attach_worktree', {
             input: { session, worktreeRoot: root, endpoint: url, script }
           })
         } finally {
@@ -156,12 +186,39 @@ export function createCanvasBrowserSession(url: string) {
         }
       })
     },
+    async authorizeDocumentHTML(document: string, isCurrent: () => boolean) {
+      if (!localDocument || disposed || documentRequestId) return false
+      const request = crypto.randomUUID()
+      documentRequestId = request
+      try {
+        await queue
+        if (disposed || documentRequestId !== request || !isCurrent()) return false
+        const selected = await chooseDocumentHTML(callNative, request, document, url, session)
+        const accepted = selected && !disposed && documentRequestId === request && isCurrent()
+        if (documentRequestId === request) documentAuthorized = accepted
+        return accepted
+      } finally {
+        if (!documentAuthorized || documentRequestId !== request) {
+          if (documentRequestId === request) documentRequestId = undefined
+          await discard(request)
+        }
+      }
+    },
+    closeDocumentHTML() {
+      return revokeDocumentHTML() ? enqueue(close) : Promise.resolve()
+    },
     sync(placement: CanvasBrowserPlacement | null) {
       if (disposed) return Promise.resolve()
       return enqueue(async () => {
+        const request = documentRequestId
+        if (placement && localDocument && (!documentAuthorized || !request)) return
         if (isEqual(appliedPlacement, placement)) return
         try {
-          await call('canvas_browser_sync', { url, placement })
+          await call('canvas_browser_sync', {
+            url,
+            placement,
+            ...(placement && request ? { documentRequestId: request } : {})
+          })
           appliedPlacement = placement
         } catch (reason) {
           // A native call can fail after moving the view. Force the next sync to reconcile it.
@@ -215,12 +272,14 @@ export function createCanvasBrowserSession(url: string) {
     },
     captureFrame: async (parked = false) => {
       if (disposed) throw new Error('The canvas browser closed.')
+      if (localDocument) throw new Error('Local HTML previews do not retain captured frames.')
       // A slow capture must never delay hiding or closing the native view.
       return captureBytes(await call('canvas_browser_frame', { parked }))
     },
     drag,
     async extractDrag(token: string, url: string) {
       if (disposed) throw new Error('The canvas browser closed.')
+      if (localDocument) throw new Error('Element import is unavailable for local HTML previews.')
       const requestId = crypto.randomUUID()
       return validateExtractedPage(
         await enqueue(() => call('canvas_browser_drag', { requestId, token, action: 'extract' })),
@@ -231,12 +290,11 @@ export function createCanvasBrowserSession(url: string) {
     dispose() {
       if (disposed) return Promise.resolve()
       disposed = true
+      revokeDocumentHTML()
       // Interrupt a launch in flight. The queued close also handles a launch just entering IPC.
       if (startingWorktree)
         void call('canvas_browser_action', { action: 'close' }).catch(() => undefined)
-      return enqueue(() =>
-        call('canvas_browser_action', { action: 'close' satisfies CanvasBrowserAction })
-      )
+      return enqueue(close)
     }
   }
 }

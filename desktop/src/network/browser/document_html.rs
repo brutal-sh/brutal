@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -28,13 +29,18 @@ const UNAVAILABLE: &str = "The local HTML preview is no longer available.";
 pub(crate) struct DocumentHtml(Mutex<Selections>);
 
 #[derive(Default)]
+pub(crate) struct CanvasDocumentHtml(Mutex<HashMap<String, Arc<DocumentHtml>>>);
+
+#[derive(Default)]
 struct Selections {
+    closed: bool,
     pending: Option<Arc<Selection>>,
     active: Option<Arc<Selection>>,
 }
 
 struct Selection {
     id: String,
+    entry: String,
     route: Url,
     folder: PathBuf,
     relative_folder: PathBuf,
@@ -72,6 +78,7 @@ impl Selection {
             .map_err(|_| "The local HTML address is invalid.")?;
         Ok(Self {
             id,
+            entry: address.to_owned(),
             route,
             folder,
             relative_folder,
@@ -121,6 +128,7 @@ fn decode_path(address: &str) -> Result<PathBuf, String> {
 impl DocumentHtml {
     pub(crate) fn shutdown(&self) {
         if let Ok(mut state) = self.0.lock() {
+            state.closed = true;
             for selection in [state.pending.take(), state.active.take()]
                 .into_iter()
                 .flatten()
@@ -132,6 +140,9 @@ impl DocumentHtml {
 
     fn begin(&self, selection: Arc<Selection>) -> Result<(), String> {
         let mut state = self.0.lock().map_err(|_| UNAVAILABLE)?;
+        if state.closed {
+            return Err(UNAVAILABLE.into());
+        }
         if let Some(previous) = state.pending.replace(selection) {
             previous.grant.revoke().map_err(|_| UNAVAILABLE)?;
         }
@@ -207,6 +218,71 @@ impl DocumentHtml {
     }
 }
 
+impl CanvasDocumentHtml {
+    fn begin(&self, label: String, selection: Arc<Selection>) -> Result<Arc<DocumentHtml>, String> {
+        let mut owners = self.0.lock().map_err(|_| UNAVAILABLE)?;
+        let owner = owners.entry(label).or_default();
+        owner.begin(selection)?;
+        Ok(owner.clone())
+    }
+
+    pub(super) fn get(&self, label: &str) -> Option<Arc<DocumentHtml>> {
+        self.0.lock().ok()?.get(label).cloned()
+    }
+
+    fn discard(&self, label: &str, request_id: &str) -> Result<(), String> {
+        let mut owners = self.0.lock().map_err(|_| UNAVAILABLE)?;
+        if let Some(owner) = owners.get(label) {
+            owner.discard(request_id)?;
+            let empty = {
+                let state = owner.0.lock().map_err(|_| UNAVAILABLE)?;
+                state.active.is_none() && state.pending.is_none()
+            };
+            if empty {
+                owners.remove(label);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn close(&self, label: &str) {
+        if let Ok(mut owners) = self.0.lock() {
+            if let Some(owner) = owners.remove(label) {
+                owner.shutdown();
+            }
+        }
+    }
+
+    pub(crate) fn shutdown(&self) {
+        if let Ok(mut owners) = self.0.lock() {
+            for (_, owner) in owners.drain() {
+                owner.shutdown();
+            }
+        }
+    }
+
+    pub(super) fn target(&self, label: &str, request: &str, address: &str) -> Result<Url, String> {
+        let owner = self.get(label).ok_or(UNAVAILABLE)?;
+        if let Some(active) = owner.active() {
+            if active.id == request && active.entry == address {
+                return Ok(active.route.clone());
+            }
+            return Err(UNAVAILABLE.into());
+        }
+        {
+            let state = owner.0.lock().map_err(|_| UNAVAILABLE)?;
+            if state
+                .pending
+                .as_ref()
+                .is_none_or(|pending| pending.entry != address)
+            {
+                return Err(UNAVAILABLE.into());
+            }
+        }
+        Ok(owner.activate(request)?.route.clone())
+    }
+}
+
 #[tauri::command]
 pub async fn browser_preview_choose_document_html(
     app: AppHandle,
@@ -214,6 +290,7 @@ pub async fn browser_preview_choose_document_html(
     request_id: String,
     document: PathBuf,
     address: String,
+    canvas_session: Option<String>,
 ) -> Result<bool, String> {
     require_editor(webview.label())?;
     if !document.is_absolute() || !app.fs_scope().is_allowed(&document) || !document.is_file() {
@@ -225,8 +302,20 @@ pub async fn browser_preview_choose_document_html(
     if app.fs_scope().is_forbidden(&selection.folder) {
         return Err("The local HTML folder is unavailable.".into());
     }
-    let state = app.state::<DocumentHtml>();
-    state.begin(selection.clone())?;
+    let canvas = canvas_session
+        .as_deref()
+        .map(super::canvas::session_label)
+        .transpose()?
+        .map(|label| {
+            app.state::<CanvasDocumentHtml>()
+                .begin(label, selection.clone())
+        })
+        .transpose()?;
+    let dock = app.state::<DocumentHtml>();
+    let state = canvas.as_deref().unwrap_or(&dock);
+    if canvas.is_none() {
+        state.begin(selection.clone())?;
+    }
     let (result, completed) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -323,8 +412,15 @@ pub fn browser_preview_discard_document_html(
     app: AppHandle,
     webview: Webview,
     request_id: String,
+    canvas_session: Option<String>,
 ) -> Result<(), String> {
     require_editor(webview.label())?;
+    if let Some(session) = canvas_session {
+        let label = super::canvas::session_label(&session)?;
+        return app
+            .state::<CanvasDocumentHtml>()
+            .discard(&label, &request_id);
+    }
     app.state::<DocumentHtml>().discard(&request_id)
 }
 
@@ -334,9 +430,15 @@ pub(crate) fn serve(
     responder: UriSchemeResponder,
 ) {
     let app = context.app_handle().clone();
-    let active = (context.webview_label() == PREVIEW_LABEL && request.method() == "GET")
-        .then(|| app.state::<DocumentHtml>().active())
-        .flatten();
+    let active = if request.method() != "GET" {
+        None
+    } else if context.webview_label() == PREVIEW_LABEL {
+        app.state::<DocumentHtml>().active()
+    } else {
+        app.state::<CanvasDocumentHtml>()
+            .get(context.webview_label())
+            .and_then(|owner| owner.active())
+    };
     let Some(selection) = active else {
         responder.respond(error_response(StatusCode::FORBIDDEN));
         return;
@@ -416,88 +518,4 @@ fn response(status: StatusCode, mime: &'static str, bytes: Vec<u8>) -> Response<
 }
 
 #[cfg(test)]
-mod tests {
-    use std::{fs, path::Path};
-
-    use tempfile::Builder;
-
-    use super::*;
-
-    const FIRST: &str = "11111111-2222-4333-8444-555555555555";
-    const SECOND: &str = "11111111-2222-4333-8444-555555555556";
-    const ADDRESS: &str = "./site/local.html";
-
-    #[test]
-    fn dock_routes_match_only_the_active_selection_and_approved_subtree() {
-        let fixture = Builder::new().prefix("brutal-html-").tempdir().unwrap();
-        let project = fixture.path().canonicalize().unwrap();
-        let document = project.join("fixture.pen");
-        fs::write(&document, "{}").unwrap();
-        let folder = project.join("site");
-        fs::create_dir(&folder).unwrap();
-        fs::write(folder.join("local.html"), "<p>Orchid</p>").unwrap();
-        let dock = DocumentHtml::default();
-        let selection = Arc::new(Selection::new(FIRST.into(), &document, ADDRESS).unwrap());
-        assert_eq!(selection.folder, folder);
-        dock.begin(selection.clone()).unwrap();
-        assert!(dock.activate(FIRST).is_err());
-        selection.grant.approve(&folder, |_| true).unwrap();
-        selection.ready.store(true, Ordering::Release);
-        assert!(dock.activate(SECOND).is_err());
-        dock.activate(FIRST).unwrap();
-
-        assert_eq!(dock.address(&selection.route).as_deref(), Some(ADDRESS));
-        let asset = selection.route.join("marker.svg").unwrap();
-        assert_eq!(selection.resource(&asset).unwrap(), Path::new("marker.svg"));
-        assert!(dock.navigation_owner(&asset).is_none());
-        let sibling = selection.route.join("../elsewhere/deep.html").unwrap();
-        assert!(dock.navigation_owner(&sibling).is_none());
-        let web = Url::parse("https://example.test/").unwrap();
-        assert!(dock.navigation_owner(&web).is_none());
-        assert_eq!(
-            dock.navigation_owner(&selection.route).as_deref(),
-            Some(FIRST)
-        );
-
-        dock.discard(FIRST).unwrap();
-        assert!(dock.address(&selection.route).is_none());
-        assert!(dock.navigation_owner(&selection.route).is_none());
-        assert!(selection
-            .grant
-            .read(Path::new("local.html"), |_| true, |_| ())
-            .is_err());
-    }
-
-    #[test]
-    fn cancelled_selection_cannot_activate_after_another_document_opens() {
-        let first =
-            Arc::new(Selection::new(FIRST.into(), Path::new("/first/file.pen"), ADDRESS).unwrap());
-        let second = Arc::new(
-            Selection::new(SECOND.into(), Path::new("/second/file.pen"), ADDRESS).unwrap(),
-        );
-        let dock = DocumentHtml::default();
-        dock.begin(first.clone()).unwrap();
-        dock.discard(FIRST).unwrap();
-        dock.begin(second.clone()).unwrap();
-        // A late completion cannot replace or retire the newer pending selection.
-        first.ready.store(true, Ordering::Release);
-        assert!(dock.activate(FIRST).is_err());
-        dock.discard(FIRST).unwrap();
-        assert_eq!(
-            dock.0
-                .lock()
-                .unwrap()
-                .pending
-                .as_ref()
-                .map(|pending| pending.id.as_str()),
-            Some(SECOND)
-        );
-        for input in [
-            "../site/local.html",
-            "./site/%2e%2e/local.html",
-            "./site/a%2fb.html",
-        ] {
-            assert!(Selection::new(FIRST.into(), Path::new("/first/file.pen"), input).is_err());
-        }
-    }
-}
+mod tests;

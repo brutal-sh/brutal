@@ -33,9 +33,12 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
 
     #[cfg(target_os = "macos")]
     {
-        use crate::network::browser::document_html::{serve, DocumentHtml, SCHEME};
+        use crate::network::browser::document_html::{
+            serve, CanvasDocumentHtml, DocumentHtml, SCHEME,
+        };
         builder = builder
             .manage(DocumentHtml::default())
+            .manage(CanvasDocumentHtml::default())
             .register_asynchronous_uri_scheme_protocol(SCHEME, serve)
             .on_page_load(|view, payload| {
                 if view.label() == "main"
@@ -104,6 +107,9 @@ pub(crate) fn on_event(_app: &tauri::AppHandle, event: tauri::RunEvent) {
             crate::network::browser::popups::close_all(_app);
             #[cfg(target_os = "macos")]
             _app.state::<crate::network::browser::document_html::DocumentHtml>()
+                .shutdown();
+            #[cfg(target_os = "macos")]
+            _app.state::<crate::network::browser::document_html::CanvasDocumentHtml>()
                 .shutdown();
         }
         #[cfg(target_os = "macos")]

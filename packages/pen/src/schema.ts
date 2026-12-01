@@ -3,6 +3,7 @@ import stripJSONComments from 'strip-json-comments'
 import * as v from 'valibot'
 
 import { MAX_MESH_DIMENSION } from '@open-pencil/scene-graph/constants'
+import { isDocumentRelativeBrowserAddress } from '@open-pencil/scene-graph/plugin-data'
 import {
   MAX_FRAGMENT_SOURCE_LENGTH,
   MAX_FRAGMENT_ERROR_LENGTH,
@@ -70,7 +71,10 @@ function httpBrowserAddress(value: string): boolean {
 const penBrowserAddressSchema = v.pipe(
   v.string(),
   v.maxLength(16384),
-  v.check(httpBrowserAddress, 'Use a full HTTP or HTTPS browser address without credentials.')
+  v.check(
+    (address) => httpBrowserAddress(address) || isDocumentRelativeBrowserAddress(address),
+    'Use a full HTTP or HTTPS browser address without credentials or a document-relative HTML path.'
+  )
 )
 
 const browserCoordinateSchema = v.pipe(v.number(), v.finite())
