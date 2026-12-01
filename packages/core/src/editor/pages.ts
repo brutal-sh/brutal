@@ -436,7 +436,7 @@ export function createPageActions(
       displacedTo = undefined
       if (ctx.state.currentPageId === pageId) {
         const remaining = graph.getPages()
-        const next = remaining.find((candidate) => candidate.id === fallbackId) ?? remaining[0]
+        const next = remaining.find((candidate) => candidate.id === fallbackId) ?? remaining.at(0)
         if (next && switchNow(next.id)) displacedTo = next.id
       }
       viewport = pageViewportStore.deletePageViewport(pageId)
@@ -456,7 +456,7 @@ export function createPageActions(
           const liveSiblings = graph.getNode(graph.rootId)?.childIds ?? []
           const beforeNext = liveSiblings.indexOf(nextSibling)
           const afterPrevious = liveSiblings.indexOf(previousSibling) + 1
-          const position = beforeNext >= 0 ? beforeNext : afterPrevious || siblingIndex
+          const position = beforeNext !== -1 ? beforeNext : afterPrevious || siblingIndex
           if (liveSiblings[position] !== pageId) graph.insertChildAt(pageId, graph.rootId, position)
           if (viewport) pageViewportStore.setPageViewport(pageId, viewport)
           if (ctx.state.currentPageId === displacedTo) switchNow(pageId)
