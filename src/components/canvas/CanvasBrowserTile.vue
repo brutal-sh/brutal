@@ -96,6 +96,10 @@ watch(
 )
 const canvasBounds = useElementBounding(() => canvas)
 const browserBounds = useElementBounding(body)
+const canReveal = computed(() => !docked.value && live.value && !placed.value && !suspended)
+const revealFromLeadingEdge = computed(
+  () => browserBounds.right.value > Math.min(canvasBounds.right.value, window.innerWidth)
+)
 const style = computed(() => ({
   left: `${browser.x * view.zoom + view.panX}px`,
   top: `${browser.y * view.zoom + view.panY}px`,
@@ -355,6 +359,10 @@ function bringBrowserIntoView() {
   return true
 }
 
+function revealFromHeader() {
+  if (bringBrowserIntoView()) canvas.focus({ preventScroll: true })
+}
+
 function openBrowserInSidebar() {
   pickerAfterMenu = false
   drag.stop(browser.id)
@@ -441,10 +449,11 @@ onScopeDispose(() => {
         @picker="setPickerFromMenu"
       />
       <IconButton
-        v-if="!compact && !docked && live && !placed && !suspended"
+        v-if="canReveal && (!compact || revealFromLeadingEdge)"
         label="Bring browser into view"
         size="sm"
-        @click="bringBrowserIntoView"
+        :class="{ '-order-1': revealFromLeadingEdge }"
+        @click="revealFromHeader"
       >
         <icon-lucide-scan class="size-3.5" />
       </IconButton>
