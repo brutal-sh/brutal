@@ -12,12 +12,21 @@ const emit = defineEmits<{
   add: []
   switch: [pageId: string]
   rename: [pageId: string, name: string]
+  duplicate: [pageId: string, duplicatePageId: string]
   delete: [pageId: string]
   move: [pageId: string, index: number]
 }>()
 
-const { pages, currentPageId, switchPage, addPage, renamePage, deletePage, movePage } =
-  usePageList()
+const {
+  pages,
+  currentPageId,
+  switchPage,
+  addPage,
+  renamePage,
+  duplicatePage,
+  deletePage,
+  movePage
+} = usePageList()
 
 const dividerPattern = computed(() => customDividerPattern ?? PAGE_DIVIDER_PATTERN)
 
@@ -40,6 +49,12 @@ function handleRename(pageId: string, name: string) {
   emit('rename', pageId, name)
 }
 
+async function handleDuplicate(pageId: string) {
+  const duplicatePageId = await duplicatePage(pageId)
+  if (duplicatePageId !== undefined) emit('duplicate', pageId, duplicatePageId)
+  return duplicatePageId
+}
+
 function handleDelete(pageId: string) {
   deletePage(pageId)
   emit('delete', pageId)
@@ -54,6 +69,7 @@ const actions = {
   add: handleAdd,
   switch: handleSwitch,
   rename: handleRename,
+  duplicate: handleDuplicate,
   delete: handleDelete,
   move: handleMove
 }

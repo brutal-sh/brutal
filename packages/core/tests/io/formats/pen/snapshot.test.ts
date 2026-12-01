@@ -4,7 +4,6 @@ import { getNodeOrThrow } from '#core-tests/helpers/assert'
 import { toUint8Array } from 'js-base64'
 
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
-import { PenExportError } from '@open-pencil/pen'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { fragmentShaderOf, readShaderPaints } from '@open-pencil/scene-graph/shaders'
 
@@ -187,10 +186,14 @@ test('snapshot preserves independent source identity on reusable Scripts and lin
   expect((await io.writeDocument('pen', graph)).data).toBe(before)
 })
 
-test('snapshot preserves writer refusal for unsupported multi-page content', async () => {
+test('snapshot saves empty pages when upgrading an older Pen document', async () => {
   const { graph } = await io.readDocument({ name: 'empty.pen', data: encode('{"children":[]}') })
   graph.addPage('Second')
-  expect(() => exportPenSnapshot(graph)).toThrow(PenExportError)
+  const { graph: reopened } = await io.readDocument({
+    name: 'reopened.pen',
+    data: encode(exportPenSnapshot(graph).data)
+  })
+  expect(reopened.getPages().map((page) => page.name)).toEqual(['Page 1', 'Second'])
 })
 
 test('snapshot retains the intentionally empty shader without turning it into a missing file', async () => {

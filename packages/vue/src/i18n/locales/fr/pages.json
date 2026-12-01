@@ -1,6 +1,8 @@
 {
   "newPage": "Nouvelle page",
   "rename": "Renommer",
+  "duplicatePage": "Dupliquer la page",
+  "duplicatePageFailed": "Impossible de dupliquer la page.",
   "delete": "Supprimer",
   "pageName": "Page {number}",
   "pages": "Pages",

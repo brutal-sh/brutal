@@ -1,6 +1,8 @@
 {
   "newPage": "Новая страница",
   "rename": "Переименовать",
+  "duplicatePage": "Дублировать страницу",
+  "duplicatePageFailed": "Не удалось дублировать страницу.",
   "delete": "Удалить",
   "pageName": "Страница {number}",
   "pages": "Страницы",

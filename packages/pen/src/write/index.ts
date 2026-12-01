@@ -101,6 +101,7 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
   const rootData = graph.getNode(graph.rootId)?.pluginData
   const pages = graph.getPages()
   const paged =
+    pages.length > 1 ||
     readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penSchemaVersion) === PEN_PAGED_VERSION ||
     pages.some((page) => graph.getChildren(page.id).some(hasCanvasBrowser))
   const diagnostics = documentDiagnostics(graph, paged)

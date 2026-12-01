@@ -16,9 +16,10 @@ import { useI18n } from '@open-pencil/vue/i18n'
 import { PageListRoot } from '@open-pencil/vue/primitives/PageList'
 import { useFlatReorderDrag } from '@open-pencil/vue/shared/drag'
 
-import { useActiveEditorStoreRef } from '@/app/editor/active-store'
+import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { presenceByPage } from '@/app/presence/registry'
 import { appPreferences } from '@/app/settings/preferences/store'
+import { toast } from '@/app/shell/ui'
 import PageIssueBadge from '@/components/design-check/PageIssueBadge.vue'
 import PagePresenceHover from '@/components/presence/PagePresenceHover.vue'
 import PresenceMarkers from '@/components/presence/PresenceMarkers.vue'
@@ -45,6 +46,7 @@ const menuCls = useMenuUI({
 const pageListStyles = tv(pageListTheme)
 const baseStyles = pageListStyles()
 
+const store = useEditorStore()
 const storeRef = useActiveEditorStoreRef()
 /** Who works on each page: people in the room and active agents. */
 const pagePresence = computed(() =>
@@ -76,6 +78,15 @@ watch(pageInput, (input) => {
 function startRename(pg: PageItem, renamePage: (pageId: string, name: string) => void) {
   setPageActions(renamePage)
   rename.start(pg.id, pg.name)
+}
+
+async function duplicatePage(pageId: string, duplicate: (pageId: string) => Promise<unknown>) {
+  try {
+    await duplicate(pageId)
+  } catch (error) {
+    console.warn('[Pages] Duplicating the page failed:', error)
+    toast.error(pageMessages.value.duplicatePageFailed)
+  }
 }
 
 function pageDropPosition(pg: PageItem): 'before' | 'after' | undefined {
@@ -187,6 +198,15 @@ function setupPageRowRef(
                   >
                     <icon-lucide-pencil :class="menuCls.icon" />
                     <span>{{ pageMessages.rename }}</span>
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    data-test-id="pages-context-duplicate"
+                    :class="menuCls.item"
+                    :disabled="store.state.readOnly"
+                    @select="duplicatePage(pg.id, actions.duplicate)"
+                  >
+                    <icon-lucide-copy :class="menuCls.icon" aria-hidden="true" />
+                    <span>{{ pageMessages.duplicatePage }}</span>
                   </ContextMenuItem>
                   <ContextMenuItem
                     data-test-id="pages-context-delete"

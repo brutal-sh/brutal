@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { gradientHandles, moveGradientHandle } from '@open-pencil/core/geometry'
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { exportFigFile } from '@open-pencil/core/io/formats/fig'
-import { PenExportError, parsePenDocument } from '@open-pencil/pen'
+import { parsePenDocument } from '@open-pencil/pen'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { isExportFormatId } from '@open-pencil/scene-graph/export-format'
 
@@ -243,12 +243,25 @@ describe('.pen shared I/O export', () => {
     await expect(io.writeDocument('pen', graph)).rejects.toThrow('/fontFeatures')
   })
 
-  test('multi-page document refuses flattening, while exporting one page works', async () => {
+  test('multi-page document writes ordered Pen 2.26 pages and can export one page', async () => {
     const graph = new SceneGraph()
     const page = graph.getPages()[0]
-    graph.createNode('RECTANGLE', page.id)
-    graph.addPage('Second')
-    await expect(io.writeDocument('pen', graph)).rejects.toThrow(PenExportError)
+    const shape = graph.createNode('RECTANGLE', page.id)
+    const second = graph.addPage('Second')
+    const saved = await io.writeDocument('pen', graph)
+    if (typeof saved.data !== 'string') throw new Error('Expected JSON text')
+    const doc = parsePenDocument(saved.data)
+    expect(doc.version).toBe('2.26')
+    expect(doc.children.map(({ id, name }) => [id, name])).toEqual([
+      [page.id, page.name],
+      [second.id, second.name]
+    ])
+    const { graph: reopened } = await io.readDocument({
+      name: 'pages.pen',
+      data: bytes(saved.data)
+    })
+    expect(reopened.getChildren(page.id).map((child) => child.id)).toEqual([shape.id])
+    expect(reopened.getChildren(second.id)).toEqual([])
     const result = await io.exportContent('pen', {
       graph,
       target: { scope: 'page', pageId: page.id }

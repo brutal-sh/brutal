@@ -20,6 +20,7 @@ import { fontManager } from '#core/text/fonts'
 import { collectGraphFontRequirements } from '#core/text/requirements'
 import { missingGraphFontScripts } from '#core/text/resolved-requirements'
 
+import { recordEdit } from './history/edit'
 import { createPageViewportStore } from './page-viewports'
 import { createPageLayouts } from './pages/layouts'
 import type { EditorContext } from './types'
@@ -355,10 +356,47 @@ export function createPageActions(
     return page.id
   }
 
+  async function duplicatePage(pageId: string): Promise<string | undefined> {
+    const graph = ctx.graph
+    const source = graph.getNode(pageId)
+    if (source?.type !== 'CANVAS' || source.internalOnly || source.parentId !== graph.rootId) return
+    if (isReaderPagePending(graph, pageId)) {
+      await loadPageNodes(pageId)
+      if (ctx.graph !== graph || graph.getNode(pageId) !== source || ctx.state.readOnly) return
+      if (isReaderPagePending(graph, pageId)) throw new Error('The page could not be loaded.')
+    }
+    const index = graph.getNode(graph.rootId)?.childIds.indexOf(pageId) ?? -1
+    if (index < 0) return
+    const copy = recordEdit(
+      ctx,
+      {
+        label: 'Duplicate page',
+        afterRestore: () => {
+          if (!graph.getNode(ctx.state.currentPageId)) void switchPage(pageId)
+        }
+      },
+      () =>
+        graph.withBufferedEvents(() => {
+          const page = graph.cloneTree(pageId, graph.rootId, { name: `${source.name} copy` })
+          if (page) graph.insertChildAt(page.id, graph.rootId, index + 1)
+          return page
+        })
+    )
+    if (!copy) return
+    try {
+      await switchPage(copy.id)
+    } catch (error) {
+      // The copy is already recorded. A navigation failure leaves it available in Pages.
+      console.warn('Could not open duplicated page', error)
+    }
+    return ctx.graph === graph && graph.getNode(copy.id) ? copy.id : undefined
+  }
+
   function deletePage(pageId: string) {
     const pages = ctx.graph.getPages()
     if (pages.length <= 1) return
     const idx = pages.findIndex((p) => p.id === pageId)
+    if (idx === -1) return
     ctx.graph.deleteNode(pageId)
     pageViewportStore.deletePageViewport(pageId)
     if (ctx.state.currentPageId === pageId) {
@@ -376,7 +414,13 @@ export function createPageActions(
     const nextIndex = Math.max(0, Math.min(index, pages.length - 1))
     if (nextIndex === currentIndex) return
 
-    ctx.graph.insertChildAt(pageId, ctx.graph.rootId, nextIndex)
+    const root = ctx.graph.getNode(ctx.graph.rootId)
+    const siblingIndex = root?.childIds.indexOf(pages[nextIndex].id) ?? -1
+    if (siblingIndex >= 0) {
+      recordEdit(ctx, { label: 'Reorder pages', preserveSelection: true }, () =>
+        ctx.graph.insertChildAt(pageId, ctx.graph.rootId, siblingIndex)
+      )
+    }
   }
 
   function renamePage(pageId: string, name: string) {
@@ -408,6 +452,7 @@ export function createPageActions(
     switchToNextPage: () => switchToAdjacentPage(1),
     switchToPreviousPage: () => switchToAdjacentPage(-1),
     addPage,
+    duplicatePage,
     deletePage,
     movePage,
     renamePage,
