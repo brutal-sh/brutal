@@ -63,6 +63,13 @@ export function placeCanvasBrowser(store: EditorStore, url: string, title: strin
   return id
 }
 
+export function placeLiveCanvasBrowser(store: EditorStore, url: string) {
+  if (!canPlaceCanvasBrowser(url)) return
+  const id = placeCanvasBrowser(store, url, `Browser · ${new URL(url).origin}`)
+  if (id) store.canvasBrowsers.adopt(id, url, createCanvasBrowserSession(url))
+  return id
+}
+
 export interface CanvasBrowserPlacement {
   bounds: Rect
   viewport: Pick<Rect, 'width' | 'height'>
@@ -166,31 +173,39 @@ export function createCanvasBrowserSession(url: string) {
     },
     async listen(
       onStatus: (status: CanvasBrowserStatus) => void,
-      onEscape: (event: CanvasBrowserEscape) => void
+      onEscape: (event: CanvasBrowserEscape) => void,
+      onLink: (url: string) => void
     ): Promise<UnlistenFn> {
-      const stopStatus = await listen<unknown>(
-        `canvas-browser-status:${session}`,
-        ({ payload }) => {
-          if (!disposed && (payload === 'loading' || payload === 'ready' || payload === 'failed')) {
-            onStatus(payload)
-          }
-        }
-      )
+      const stops: UnlistenFn[] = []
+      const stop = () => {
+        for (const unsubscribe of stops) unsubscribe()
+      }
       try {
-        const stopEscape = await listen<unknown>(
-          `canvas-browser-escape:${session}`,
-          ({ payload }) => {
+        stops.push(
+          await listen<unknown>(`canvas-browser-status:${session}`, ({ payload }) => {
+            if (
+              !disposed &&
+              (payload === 'loading' || payload === 'ready' || payload === 'failed')
+            ) {
+              onStatus(payload)
+            }
+          })
+        )
+        stops.push(
+          await listen<unknown>(`canvas-browser-escape:${session}`, ({ payload }) => {
             if (disposed) return
             const result = v.safeParse(canvasBrowserEscapeSchema, payload)
             if (result.success) onEscape(result.output)
-          }
+          })
         )
-        return () => {
-          stopEscape()
-          stopStatus()
-        }
+        stops.push(
+          await listen<unknown>(`canvas-browser-link:${session}`, ({ payload }) => {
+            if (!disposed && typeof payload === 'string') onLink(payload)
+          })
+        )
+        return stop
       } catch (reason) {
-        stopStatus()
+        stop()
         throw reason
       }
     },

@@ -5,12 +5,14 @@ use objc2::{
     runtime::{AnyObject, Bool, NSObject, ProtocolObject, Sel},
     sel, DefinedClass, MainThreadOnly, Message,
 };
+use objc2_app_kit::NSEventModifierFlags;
 use objc2_foundation::{
     NSError, NSObjectProtocol, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
     NSURL,
 };
 use objc2_web_kit::{
-    WKNavigation, WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKWebView,
+    WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
+    WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKWebView,
 };
 use std::{cell::RefCell, ptr};
 use tauri::{Emitter, EventTarget, Manager, Webview};
@@ -26,6 +28,7 @@ struct NavigationState {
     approved_origin: Option<Origin>,
     approved_target: Option<Url>,
     report: Box<dyn Fn(&'static str)>,
+    open_link: Option<Box<dyn Fn(Url)>>,
 }
 
 define_class!(
@@ -50,6 +53,50 @@ define_class!(
     }
 
     unsafe impl WKNavigationDelegate for CanvasNavigation {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn action_policy(
+            &self,
+            view: &WKWebView,
+            action: &WKNavigationAction,
+            handler: &block2::Block<dyn Fn(WKNavigationActionPolicy)>,
+        ) {
+            let state = self.ivars();
+            if let Some(open_link) = &state.open_link {
+                let command_link = unsafe {
+                    action.navigationType() == WKNavigationType::LinkActivated
+                        && action.modifierFlags().contains(NSEventModifierFlags::Command)
+                        && !action.shouldPerformDownload()
+                };
+                if command_link {
+                    let url = unsafe { action.request().URL() }.and_then(|url| url.absoluteString());
+                    let target = url.and_then(|url| {
+                        canvas_browser_target(
+                            &url.to_string(),
+                            state.editor_dev_url.as_ref(),
+                            state.approved_origin.as_ref(),
+                        )
+                        .ok()
+                    });
+                    handler.call((WKNavigationActionPolicy::Cancel,));
+                    if let Some(target) = target {
+                        open_link(target);
+                    }
+                    return;
+                }
+            }
+            if state.original.respondsToSelector(sel!(
+                webView:decidePolicyForNavigationAction:decisionHandler:
+            )) {
+                unsafe {
+                    state.original.webView_decidePolicyForNavigationAction_decisionHandler(
+                        view, action, handler,
+                    )
+                };
+            } else {
+                handler.call((WKNavigationActionPolicy::Allow,));
+            }
+        }
+
         #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
         fn response_policy(
             &self,
@@ -180,11 +227,38 @@ pub(super) async fn attach(
     session: &str,
     approved_target: Option<Url>,
 ) -> Result<(), String> {
-    let approved_origin = approved_target.as_ref().map(Url::origin);
     let app = editor.app_handle().clone();
-    let editor_dev_url = app.config().build.dev_url.clone();
     let editor_target = EventTarget::webview(editor.label().to_owned());
-    let event = format!("canvas-browser-status:{session}");
+    let status_event = format!("canvas-browser-status:{session}");
+    let link_event = format!("canvas-browser-link:{session}");
+    let link_app = app.clone();
+    let link_target = editor_target.clone();
+    install(
+        view,
+        approved_target,
+        move |status| {
+            let _ = app.emit_to(editor_target.clone(), &status_event, status);
+        },
+        Some(move |target: Url| {
+            let url: String = target.into();
+            let _ = link_app.emit_to(link_target.clone(), &link_event, url);
+        }),
+    )
+    .await
+}
+
+pub(super) async fn constrain_popup(view: &Webview, target: Url) -> Result<(), String> {
+    install(view, Some(target), |_| {}, None::<fn(Url)>).await
+}
+
+async fn install(
+    view: &Webview,
+    approved_target: Option<Url>,
+    report: impl Fn(&'static str) + Send + 'static,
+    open_link: Option<impl Fn(Url) + Send + 'static>,
+) -> Result<(), String> {
+    let approved_origin = approved_target.as_ref().map(Url::origin);
+    let editor_dev_url = view.app_handle().config().build.dev_url.clone();
     viewport::with_view(view, move |native, mtm| {
         let original = unsafe { native.navigationDelegate() }
             .ok_or("The browser navigation delegate is unavailable.")?;
@@ -195,9 +269,8 @@ pub(super) async fn attach(
             editor_dev_url,
             approved_origin,
             approved_target,
-            report: Box::new(move |status| {
-                let _ = app.emit_to(editor_target.clone(), &event, status);
-            }),
+            report: Box::new(report),
+            open_link: open_link.map(|route| Box::new(route) as Box<dyn Fn(Url)>),
         });
         let delegate: Retained<CanvasNavigation> = unsafe { msg_send![super(delegate), init] };
         // WKWebView's delegate property is weak. This view alone retains the wrapper.

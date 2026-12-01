@@ -5,7 +5,7 @@ import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
-import { canvasBrowserPlacement } from '@/app/browser-preview/canvas-layers'
+import { canvasBrowserPlacement, placeLiveCanvasBrowser } from '@/app/browser-preview/canvas-layers'
 import {
   CANVAS_BROWSER_HEADER_HEIGHT,
   CANVAS_BROWSER_MIN_WIDTH,
@@ -70,6 +70,11 @@ function handleBrowserEscape(event: CanvasBrowserEscape) {
   }
 }
 
+function openLinkOnCanvas(url: string) {
+  if (placed.value && !suspended && lease.isCurrent() && !hasPreviewOverlay())
+    placeLiveCanvasBrowser(store, url)
+}
+
 function scheduleSync() {
   if (disposed || running || frame) return
   frame = requestAnimationFrame(async () => {
@@ -79,7 +84,7 @@ function scheduleSync() {
     const placement = currentPlacement()
     if (!placement) drag.stop(browser.id)
     try {
-      if (placement) await lease.listen(handleBrowserEscape)
+      if (placement) await lease.listen(handleBrowserEscape, openLinkOnCanvas)
       if (!lease.isCurrent()) return
       await session.sync(placement)
       if (lease.isCurrent() && revision === requested) {

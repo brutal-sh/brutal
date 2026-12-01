@@ -3,11 +3,7 @@ import { computed, onMounted, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { useCommonMessages } from '@open-pencil/vue/i18n'
 
-import {
-  createCanvasBrowserSession,
-  placeCanvasBrowser,
-  supportsCanvasBrowsers
-} from '@/app/browser-preview/canvas-layers'
+import { placeLiveCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas-layers'
 import {
   listenBrowserPopups,
   resolveBrowserPopup,
@@ -45,9 +41,8 @@ async function choose(destination: Exclude<BrowserPopupChoice, 'cancel'>) {
     const target = await resolveBrowserPopup(current.id, destination)
     if (disposed || notice.value !== current || page !== store.state.currentPageId) return
     if (target) {
-      const id = placeCanvasBrowser(store, target, `Browser · ${current.origin}`)
-      if (!id) throw new Error('The active page cannot accept another browser.')
-      store.canvasBrowsers.adopt(id, target, createCanvasBrowserSession(target))
+      if (!placeLiveCanvasBrowser(store, target))
+        throw new Error('The active page cannot accept another browser.')
     }
     notice.value = undefined
   } catch (reason) {

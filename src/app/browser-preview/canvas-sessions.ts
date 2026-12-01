@@ -13,6 +13,7 @@ import {
 import type { CanvasBrowserEscape } from './schema'
 
 type EscapeHandler = (event: CanvasBrowserEscape) => void
+type LinkHandler = (url: string) => void
 
 function createEntry(url: string, prepared?: CanvasBrowserSession) {
   const session = prepared ?? createCanvasBrowserSession(url)
@@ -21,29 +22,30 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
   const backdrop = createBrowserBackdrop(session.captureFrame)
   let owner: symbol | undefined
   let listening: ReturnType<typeof session.listen> | undefined
-  let onEscape: EscapeHandler | undefined
+  let handlers: { escape: EscapeHandler; openLink: LinkHandler } | undefined
 
   return {
     url,
     acquire() {
       const token = Symbol('canvas browser owner')
       owner = token
-      onEscape = undefined
+      handlers = undefined
       return {
         session,
         live,
         status,
         backdrop,
         isCurrent: () => owner === token,
-        listen(handleEscape: EscapeHandler) {
+        listen(escape: EscapeHandler, openLink: LinkHandler) {
           if (owner !== token) return
-          onEscape = handleEscape
+          handlers = { escape, openLink }
           listening ??= session
             .listen(
               (next) => {
                 status.value = next
               },
-              (event) => onEscape?.(event)
+              (event) => handlers?.escape(event),
+              (url) => handlers?.openLink(url)
             )
             .catch((reason: unknown) => {
               listening = undefined
@@ -54,7 +56,7 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
         release() {
           if (owner !== token) return
           owner = undefined
-          onEscape = undefined
+          handlers = undefined
           void session
             .sync(null)
             .catch((reason: unknown) => console.warn('[Canvas browser]', reason))
@@ -63,7 +65,7 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
     },
     dispose() {
       owner = undefined
-      onEscape = undefined
+      handlers = undefined
       backdrop.dispose()
       void listening?.then((unlisten) => unlisten()).catch(() => undefined)
       void session.dispose().catch((reason: unknown) => console.warn('[Canvas browser]', reason))
