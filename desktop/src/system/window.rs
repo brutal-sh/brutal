@@ -1,28 +1,29 @@
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2_app_kit::{NSButton, NSView, NSWindow, NSWindowButton, NSWindowStyleMask};
-use objc2_foundation::{NSNotificationCenter, NSPoint};
+use objc2_foundation::{NSNotificationCenter, NSPoint, NSRect};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
 
 thread_local! {
     static TITLE_BAR_OBSERVER: RefCell<Option<TitleBarObserver>> = const { RefCell::new(None) };
+    static DISPLAY_OBSERVER: RefCell<Option<NotificationObserver>> = const { RefCell::new(None) };
 }
 
 struct TitleBarObserver {
     close: Weak<NSButton>,
     container: Weak<NSView>,
-    observers: [Retained<ProtocolObject<dyn NSObjectProtocol>>; 2],
+    _observers: [NotificationObserver; 2],
 }
 
-impl Drop for TitleBarObserver {
+struct NotificationObserver(Retained<ProtocolObject<dyn NSObjectProtocol>>);
+
+impl Drop for NotificationObserver {
     fn drop(&mut self) {
         let center = NSNotificationCenter::defaultCenter();
-        for observer in &self.observers {
-            // These are the opaque tokens returned by this notification center.
-            unsafe { center.removeObserver((**observer).as_ref()) };
-        }
+        // This is the opaque token returned by this notification center.
+        unsafe { center.removeObserver((*self.0).as_ref()) };
     }
 }
 
@@ -34,26 +35,56 @@ pub fn show_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-pub fn fit_initial_main_window(app: &tauri::AppHandle) {
+pub fn fit_main_window_to_displays(app: &tauri::AppHandle) {
+    fit_main_window(app);
+    let app = app.clone();
+    let on_display_change = block2::RcBlock::new(move |_| {
+        let app = app.clone();
+        // Allow AppKit to finish applying the new screen geometry before reading it.
+        dispatch2::DispatchQueue::main().exec_async(move || fit_main_window(&app));
+    });
+    // AppKit posts this app-wide notification on the main thread.
+    let observer = unsafe {
+        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(objc2_app_kit::NSApplicationDidChangeScreenParametersNotification),
+            None,
+            None,
+            &on_display_change,
+        )
+    };
+    DISPLAY_OBSERVER.with_borrow_mut(|current| *current = Some(NotificationObserver(observer)));
+}
+
+fn fit_main_window(app: &tauri::AppHandle) {
     let Some(window) = app.get_window("main") else {
         return;
     };
     let Ok(native) = window.ns_window() else {
         return;
     };
-    // Tauri's setup callback runs on the main thread and owns this live window.
+    // Both setup and display reconfiguration access the live window on the main thread.
     let Some(native) = (unsafe { native.cast::<NSWindow>().as_ref() }) else {
         return;
     };
+    if native.styleMask().contains(NSWindowStyleMask::FullScreen) || native.isMiniaturized() {
+        return;
+    }
     let Some(screen) = native.screen() else {
         return;
     };
     let visible = screen.visibleFrame();
-    let mut frame = native.frame();
-    if frame.size.width <= visible.size.width && frame.size.height <= visible.size.height {
+    if visible.size.width <= 0.0 || visible.size.height <= 0.0 {
         return;
     }
 
+    let current = native.frame();
+    let fitted = frame_in_visible_bounds(current, visible);
+    if fitted != current {
+        native.setFrame_display(fitted, true);
+    }
+}
+
+fn frame_in_visible_bounds(mut frame: NSRect, visible: NSRect) -> NSRect {
     frame.size.width = frame.size.width.min(visible.size.width);
     frame.size.height = frame.size.height.min(visible.size.height);
     frame.origin.x = frame.origin.x.clamp(
@@ -64,7 +95,7 @@ pub fn fit_initial_main_window(app: &tauri::AppHandle) {
         visible.origin.y,
         visible.origin.y + (visible.size.height - frame.size.height),
     );
-    native.setFrame_display(frame, true);
+    frame
 }
 
 pub fn position_main_window_controls(app: &tauri::AppHandle) {
@@ -167,21 +198,41 @@ fn watch_title_bar(app: &tauri::AppHandle, close: &NSButton, container: &NSView)
         let center = NSNotificationCenter::defaultCenter();
         let observe = |view: &AnyObject| {
             // Each sender is an AppKit view. The callback only queues work on the main thread.
-            unsafe {
+            NotificationObserver(unsafe {
                 center.addObserverForName_object_queue_usingBlock(
                     Some(objc2_app_kit::NSViewFrameDidChangeNotification),
                     Some(view),
                     None,
                     &restore,
                 )
-            }
+            })
         };
         *current = Some(TitleBarObserver {
             close: Weak::new(close),
             container: Weak::new(container),
-            observers: [observe(close), observe(container)],
+            _observers: [observe(close), observe(container)],
         });
         close.setPostsFrameChangedNotifications(true);
         container.setPostsFrameChangedNotifications(true);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2_foundation::NSSize;
+
+    #[test]
+    fn fits_a_window_after_the_display_shrinks() {
+        let visible = NSRect::new(NSPoint::new(-768.0, 40.0), NSSize::new(768.0, 520.0));
+        let oversized = NSRect::new(NSPoint::new(-1024.0, 0.0), NSSize::new(1024.0, 768.0));
+        assert_eq!(frame_in_visible_bounds(oversized, visible), visible);
+
+        let fitting = NSRect::new(NSPoint::new(-690.0, 56.0), NSSize::new(560.0, 400.0));
+        assert_eq!(frame_in_visible_bounds(fitting, visible), fitting);
+
+        let outside = NSRect::new(NSPoint::new(-130.0, 340.0), fitting.size);
+        let moved = NSRect::new(NSPoint::new(-560.0, 160.0), fitting.size);
+        assert_eq!(frame_in_visible_bounds(outside, visible), moved);
+    }
 }
