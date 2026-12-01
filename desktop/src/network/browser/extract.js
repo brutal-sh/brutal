@@ -60,9 +60,12 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   }
   function textStyleOf(style) {
     const measured = styleOf(style)
-    // The internal generic is chosen by WebKit based on the effective CSS locale.
-    if (macOS && measured['font-family'] === '-webkit-standard')
-      measured['font-family'] = macStandardFamily(style.getPropertyValue('-webkit-locale'))
+    if (macOS) {
+      // The internal default uses the CSS locale. WebKit's default sans-serif family is Helvetica.
+      if (measured['font-family'] === '-webkit-standard')
+        measured['font-family'] = macStandardFamily(style.getPropertyValue('-webkit-locale'))
+      else if (measured['font-family'] === 'sans-serif') measured['font-family'] = 'Helvetica'
+    }
     return measured
   }
   function add(node) {
