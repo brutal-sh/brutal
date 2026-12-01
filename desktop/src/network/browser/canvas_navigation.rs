@@ -1,4 +1,4 @@
-//! Report main-frame navigation failures while preserving Wry's own delegate and policies.
+//! Observe main-frame navigation while preserving Wry's delegate and policies.
 use objc2::{
     define_class, ffi, msg_send,
     rc::Retained,
@@ -21,7 +21,7 @@ struct NavigationState {
     navigation: RefCell<Option<Retained<WKNavigation>>>,
     failed: RefCell<Option<Url>>,
     destination: Option<Url>,
-    report: Box<dyn Fn(bool)>,
+    report: Box<dyn Fn(&'static str)>,
 }
 
 define_class!(
@@ -49,7 +49,8 @@ define_class!(
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn started(&self, view: &WKWebView, navigation: Option<&WKNavigation>) {
             *self.ivars().navigation.borrow_mut() = navigation.map(|nav| nav.retain());
-            self.set_failed(None);
+            self.ivars().failed.borrow_mut().take();
+            (self.ivars().report)("loading");
             let original = &self.ivars().original;
             if original.respondsToSelector(sel!(webView:didStartProvisionalNavigation:)) {
                 unsafe { original.webView_didStartProvisionalNavigation(view, navigation) };
@@ -60,7 +61,7 @@ define_class!(
         fn finished(&self, view: &WKWebView, navigation: Option<&WKNavigation>) {
             if self.matches(navigation) {
                 self.ivars().navigation.borrow_mut().take();
-                self.set_failed(None);
+                (self.ivars().report)("ready");
             }
             let original = &self.ivars().original;
             if original.respondsToSelector(sel!(webView:didFinishNavigation:)) {
@@ -97,14 +98,6 @@ impl CanvasNavigation {
         }
     }
 
-    fn set_failed(&self, url: Option<Url>) {
-        let failed = url.is_some();
-        let previous = self.ivars().failed.replace(url).is_some();
-        if previous != failed {
-            (self.ivars().report)(failed);
-        }
-    }
-
     fn failed(&self, navigation: Option<&WKNavigation>, error: &NSError) {
         if !self.matches(navigation) {
             return;
@@ -119,7 +112,10 @@ impl CanvasNavigation {
             .and_then(|value| value.downcast::<NSURL>().ok())
             .and_then(|url| url.absoluteString())
             .and_then(|url| preview_url(&url.to_string(), self.ivars().destination.as_ref()).ok());
-        self.set_failed(target);
+        if let Some(target) = target {
+            self.ivars().failed.replace(Some(target));
+            (self.ivars().report)("failed");
+        }
     }
 }
 
@@ -129,7 +125,7 @@ pub(super) async fn attach(view: &Webview, editor: &Webview, session: &str) -> R
     let app = editor.app_handle().clone();
     let destination = app.config().build.dev_url.clone();
     let editor_target = EventTarget::webview(editor.label().to_owned());
-    let event = format!("canvas-browser-failed:{session}");
+    let event = format!("canvas-browser-status:{session}");
     viewport::with_view(view, move |native, mtm| {
         let original = unsafe { native.navigationDelegate() }
             .ok_or("The browser navigation delegate is unavailable.")?;
@@ -138,8 +134,8 @@ pub(super) async fn attach(view: &Webview, editor: &Webview, session: &str) -> R
             navigation: RefCell::new(None),
             failed: RefCell::new(None),
             destination,
-            report: Box::new(move |failed| {
-                let _ = app.emit_to(editor_target.clone(), &event, failed);
+            report: Box::new(move |status| {
+                let _ = app.emit_to(editor_target.clone(), &event, status);
             }),
         });
         let delegate: Retained<CanvasNavigation> = unsafe { msg_send![super(delegate), init] };

@@ -58,7 +58,7 @@ if (supportsCanvasBrowsers)
 <template>
   <CanvasBrowserTile
     v-for="browser in browsers"
-    :key="browser.id + browser.url"
+    :key="`${store.canvasBrowsers.generation.value}:${browser.id}:${browser.url}`"
     :browser="browser"
     :canvas="canvas"
     :view="view"

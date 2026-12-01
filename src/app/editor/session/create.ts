@@ -6,6 +6,7 @@ import { SceneGraph } from '@open-pencil/scene-graph'
 import { createShaderRasterizer } from '@open-pencil/vue/canvas/surface'
 
 import { createChatDraft } from '@/app/ai/chat/draft'
+import { createCanvasBrowserPool } from '@/app/browser-preview/canvas-sessions'
 import { useCollabIdentity } from '@/app/collab/identity'
 import { recordPreparationOutcome } from '@/app/diagnostics'
 import {
@@ -149,10 +150,12 @@ function buildEditorStore(initialGraph?: SceneGraph) {
   )
 
   const imageCrop = createImageCropSession(editor)
+  const canvasBrowsers = createCanvasBrowserPool(editor)
   const store = {
     ...editor,
     state,
     chatDraft: createChatDraft(),
+    canvasBrowsers,
     imageCrop,
     preparationController,
     canvasReady: canvasReadiness.promise,
@@ -190,6 +193,7 @@ function buildEditorStore(initialGraph?: SceneGraph) {
       return modules.saveFigFileAs()
     },
     dispose() {
+      canvasBrowsers.dispose()
       imageCrop.finish()
       stopColorSpaceSync()
       recentPages.dispose()

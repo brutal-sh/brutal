@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { platform } from '@tauri-apps/plugin-os'
+import { isEqual } from 'es-toolkit'
 import * as v from 'valibot'
 
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
@@ -11,6 +12,7 @@ import { IS_TAURI } from '@/constants'
 
 import { validateExtractedPage } from './dom/schema'
 import { browserPickerSchema } from './picker/schema'
+import { captureBytes } from './schema'
 
 export const supportsCanvasBrowsers = IS_TAURI && platform() === 'macos'
 export const CANVAS_BROWSER_HEADER_HEIGHT = 32
@@ -94,15 +96,21 @@ export function canvasBrowserPlacement(
 }
 
 type CanvasBrowserAction = 'back' | 'forward' | 'reload' | 'close'
+export type CanvasBrowserStatus = 'loading' | 'ready' | 'failed'
 
 export function createCanvasBrowserSession(url: string) {
   const session = crypto.randomUUID()
   let queue: Promise<unknown> = Promise.resolve()
   let disposed = false
-  function enqueue(command: string, input: Record<string, unknown>) {
-    const next = queue.then(() => invoke(command, { session, ...input }))
+  let appliedPlacement: CanvasBrowserPlacement | null | undefined = null
+  function enqueue<Result>(operation: () => Promise<Result>) {
+    const next = queue.then(operation)
     queue = next.catch(() => undefined)
     return next
+  }
+
+  function call(command: string, input: Record<string, unknown>) {
+    return invoke(command, { session, ...input })
   }
 
   async function drag(token: string, action: 'start' | 'stop' | 'read') {
@@ -110,7 +118,7 @@ export function createCanvasBrowserSession(url: string) {
     const requestId = crypto.randomUUID()
     const result = v.safeParse(
       browserPickerSchema,
-      await enqueue('canvas_browser_drag', { requestId, token, action })
+      await enqueue(() => call('canvas_browser_drag', { requestId, token, action }))
     )
     if (!result.success || result.output.requestId !== requestId)
       throw new Error('The browser returned an expired element selection.')
@@ -120,30 +128,51 @@ export function createCanvasBrowserSession(url: string) {
   return {
     sync(placement: CanvasBrowserPlacement | null) {
       if (disposed) return Promise.resolve()
-      return enqueue('canvas_browser_sync', { url, placement })
+      return enqueue(async () => {
+        if (isEqual(appliedPlacement, placement)) return
+        try {
+          await call('canvas_browser_sync', { url, placement })
+          appliedPlacement = placement
+        } catch (reason) {
+          // A native call can fail after moving the view. Force the next sync to reconcile it.
+          appliedPlacement = undefined
+          await call('canvas_browser_sync', { url, placement: null }).catch(() => undefined)
+          throw reason
+        }
+      })
     },
     action(action: Exclude<CanvasBrowserAction, 'close'>) {
       if (disposed) return Promise.resolve()
-      return enqueue('canvas_browser_action', { action })
+      return enqueue(() => call('canvas_browser_action', { action }))
     },
-    onFailure(callback: (failed: boolean) => void): Promise<UnlistenFn> {
-      return listen<unknown>(`canvas-browser-failed:${session}`, ({ payload }) => {
-        if (!disposed && typeof payload === 'boolean') callback(payload)
+    onStatus(callback: (status: CanvasBrowserStatus) => void): Promise<UnlistenFn> {
+      return listen<unknown>(`canvas-browser-status:${session}`, ({ payload }) => {
+        if (!disposed && (payload === 'loading' || payload === 'ready' || payload === 'failed')) {
+          callback(payload)
+        }
       })
+    },
+    async captureFrame() {
+      if (disposed) throw new Error('The canvas browser closed.')
+      // A slow capture must never delay hiding or closing the native view.
+      return captureBytes(await call('canvas_browser_frame', {}))
     },
     drag,
     async extractDrag(token: string, url: string) {
       if (disposed) throw new Error('The canvas browser closed.')
       const requestId = crypto.randomUUID()
       return validateExtractedPage(
-        await enqueue('canvas_browser_drag', { requestId, token, action: 'extract' }),
+        await enqueue(() => call('canvas_browser_drag', { requestId, token, action: 'extract' })),
         requestId,
         url
       )
     },
     dispose() {
+      if (disposed) return Promise.resolve()
       disposed = true
-      return enqueue('canvas_browser_action', { action: 'close' satisfies CanvasBrowserAction })
+      return enqueue(() =>
+        call('canvas_browser_action', { action: 'close' satisfies CanvasBrowserAction })
+      )
     }
   }
 }

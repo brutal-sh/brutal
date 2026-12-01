@@ -4,7 +4,7 @@ use tauri::{webview::WebviewBuilder, LogicalPosition, LogicalSize, Manager, Webv
 #[cfg(target_os = "macos")]
 use super::canvas_navigation;
 use super::{
-    extract, page_url,
+    capture, extract, page_url,
     picker::{self, PickerAction},
     policy::{preview_url, require_editor, DockBounds, CANVAS_BROWSER_PREFIX},
     validate_bounds, viewport,
@@ -97,6 +97,32 @@ pub async fn canvas_browser_sync(
     };
     viewport::set_bounds(&view, bounds, size).await?;
     viewport::visible(&view, true).await
+}
+
+/// Read a small still from the existing child without blocking its placement queue.
+#[tauri::command]
+pub async fn canvas_browser_frame(
+    app: tauri::AppHandle,
+    webview: Webview,
+    session: String,
+) -> Result<tauri::ipc::Response, String> {
+    require_editor(webview.label())?;
+    static CAPTURES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let _permit = CAPTURES
+        .try_acquire()
+        .map_err(|_| "The canvas is preparing other browser frames.")?;
+    let view = app
+        .get_webview(&session_label(&session)?)
+        .ok_or("Open the browser on the canvas first.")?;
+    let bounds = viewport::bounds(&view)
+        .await?
+        .ok_or("The browser viewport is not ready.")?;
+    let width = bounds
+        .width
+        .min(420.0)
+        .min(bounds.width * 420.0 / bounds.height);
+    let bytes = capture::backdrop(&view, width).await?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[derive(Deserialize)]

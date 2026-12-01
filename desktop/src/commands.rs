@@ -4,6 +4,7 @@ macro_rules! app_commands {
     () => {
         tauri::generate_handler![
             crate::network::browser::canvas::canvas_browser_sync,
+            crate::network::browser::canvas::canvas_browser_frame,
             crate::network::browser::canvas::canvas_browser_action,
             crate::network::browser::canvas::canvas_browser_drag,
             crate::network::browser::browser_preview_open,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useElementBounding } from '@vueuse/core'
+import { useElementBounding, useTimeoutFn } from '@vueuse/core'
 import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
@@ -7,9 +7,9 @@ import type { Rect } from '@open-pencil/scene-graph/primitives'
 
 import {
   CANVAS_BROWSER_HEADER_HEIGHT,
-  canvasBrowserPlacement,
-  createCanvasBrowserSession
+  canvasBrowserPlacement
 } from '@/app/browser-preview/canvas-layers'
+import { useEditorStore } from '@/app/editor/active-store'
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
 import IconButton from '@/components/ui/button/IconButton.vue'
 
@@ -24,14 +24,14 @@ const { browser, canvas, view, suspended, chromeGeometry, drag, readOnly } = def
   drag: ReturnType<typeof useCanvasBrowserDrag>
   readOnly: boolean
 }>()
-const live = ref(false)
+const lease = useEditorStore().canvasBrowsers.acquire(browser.id, browser.url)
+const { live, status, session, backdrop } = lease
 const error = ref('')
-const failed = ref(false)
+const failed = computed(() => status.value === 'failed')
 const placed = ref(false)
 const body = useTemplateRef<HTMLElement>('body')
 const canvasBounds = useElementBounding(() => canvas)
 const browserBounds = useElementBounding(body)
-const session = createCanvasBrowserSession(browser.url)
 const style = computed(() => ({
   left: `${browser.x * view.zoom + view.panX}px`,
   top: `${browser.y * view.zoom + view.panY}px`,
@@ -55,7 +55,6 @@ let frame = 0
 let requested = 0
 let running = false
 let disposed = false
-let listening: ReturnType<typeof session.onFailure> | undefined
 
 function scheduleSync() {
   if (disposed || running || frame) return
@@ -66,20 +65,10 @@ function scheduleSync() {
     const placement = currentPlacement()
     if (!placement) drag.stop(browser.id)
     try {
-      if (placement) {
-        listening ??= session
-          .onFailure((status) => {
-            failed.value = status
-            if (status) drag.stop(browser.id)
-          })
-          .catch((reason: unknown) => {
-            listening = undefined
-            throw reason
-          })
-        await listening
-      }
+      if (placement) await lease.listen()
+      if (!lease.isCurrent()) return
       await session.sync(placement)
-      if (!disposed && revision === requested) {
+      if (lease.isCurrent() && revision === requested) {
         placed.value = placement !== null
         error.value = ''
       }
@@ -115,8 +104,30 @@ watch(
     requested++
     scheduleSync()
   },
-  { flush: 'post' }
+  { flush: 'post', immediate: true }
 )
+
+const STILL_DELAY_MS = 250
+const still = useTimeoutFn(
+  () => {
+    const revision = requested
+    void backdrop
+      .prepare(
+        () =>
+          lease.isCurrent() && placed.value && revision === requested && status.value === 'ready'
+      )
+      .catch(() => undefined)
+  },
+  STILL_DELAY_MS,
+  { immediate: false }
+)
+watch([placed, status, () => browser.width, () => browser.height], () => {
+  if (placed.value && status.value === 'ready') still.start()
+  else still.stop()
+})
+watch(failed, (isFailed) => {
+  if (isFailed) drag.stop(browser.id)
+})
 
 function navigate(action: 'back' | 'forward' | 'reload') {
   drag.stop(browser.id)
@@ -130,8 +141,7 @@ onScopeDispose(() => {
   disposed = true
   cancelAnimationFrame(frame)
   drag.stop(browser.id)
-  void listening?.then((unlisten) => unlisten()).catch(() => undefined)
-  void session.dispose().catch((reason: unknown) => console.warn('[Canvas browser]', reason))
+  lease.release()
 })
 </script>
 
@@ -191,6 +201,13 @@ onScopeDispose(() => {
       class="absolute inset-x-0 bottom-0"
       :style="{ top: `${CANVAS_BROWSER_HEADER_HEIGHT}px` }"
     >
+      <img
+        v-if="!placed && backdrop.src.value"
+        :src="backdrop.src.value"
+        alt=""
+        draggable="false"
+        class="absolute inset-0 size-full object-fill"
+      />
       <p v-if="error" role="status" class="m-2 text-xs text-muted">{{ error }}</p>
     </div>
   </div>
