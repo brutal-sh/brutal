@@ -1,5 +1,7 @@
 use serde::Deserialize;
 use tauri::{webview::WebviewBuilder, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl};
+use tauri_plugin_fs::FsExt;
+use url::{Origin, Url};
 
 #[cfg(target_os = "macos")]
 use super::canvas_navigation;
@@ -8,6 +10,7 @@ use super::{
     picker::{self, PickerAction},
     policy::{preview_url, require_editor, DockBounds, CANVAS_BROWSER_PREFIX},
     validate_bounds, viewport,
+    worktrees::{WorktreePreviewInput, WorktreePreviews},
 };
 
 fn session_label(session: &str) -> Result<String, String> {
@@ -26,6 +29,63 @@ fn valid_identifier(value: &str) -> bool {
                 byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()
             }
         })
+}
+
+fn worktree_origin(app: &tauri::AppHandle, session: &str) -> Result<Option<Origin>, String> {
+    app.state::<WorktreePreviews>()
+        .get(session)?
+        .map(|preview| {
+            Url::parse(&preview.url)
+                .map(|url| url.origin())
+                .map_err(|_| "The worktree preview address is invalid.".into())
+        })
+        .transpose()
+}
+
+pub(super) fn canvas_browser_target(
+    input: &str,
+    editor_dev_url: Option<&Url>,
+    approved_origin: Option<&Origin>,
+) -> Result<Url, String> {
+    let url = preview_url(input, editor_dev_url)?;
+    if approved_origin.is_some_and(|origin| url.origin() != *origin) {
+        return Err("This preview can only open pages on its attached local server.".into());
+    }
+    Ok(url)
+}
+
+/// Reserve the local endpoint before a newly placed canvas browser starts navigating.
+#[tauri::command]
+pub async fn canvas_browser_attach_worktree(
+    app: tauri::AppHandle,
+    webview: Webview,
+    input: WorktreePreviewInput,
+) -> Result<(), String> {
+    require_editor(webview.label())?;
+    let label = session_label(&input.session)?;
+    if !cfg!(target_os = "macos") {
+        return Err("Worktree previews are available on macOS.".into());
+    }
+    if app.get_webview(&label).is_some() {
+        return Err("Attach the worktree before opening the canvas browser.".into());
+    }
+    let session = input.session.clone();
+    let previews = app.state::<WorktreePreviews>().inner().clone();
+    let scope = app.fs_scope();
+    let dev_url = app.config().build.dev_url.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !scope.is_allowed(&input.worktree_root) {
+            return Err("Choose the worktree folder before attaching the preview.".into());
+        }
+        previews.attach(input, dev_url.as_ref())
+    })
+    .await
+    .map_err(|_| "Could not check the worktree preview.")??;
+    if app.get_webview(&label).is_some() {
+        app.state::<WorktreePreviews>().detach(&session)?;
+        return Err("Attach the worktree before opening the canvas browser.".into());
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -63,17 +123,22 @@ pub async fn canvas_browser_sync(
         view
     } else {
         let dev_url = app.config().build.dev_url.clone();
-        let target = preview_url(&url, dev_url.as_ref())?;
+        let approved_origin = worktree_origin(&app, &session)?;
+        let target = canvas_browser_target(&url, dev_url.as_ref(), approved_origin.as_ref())?;
         // Install the navigation observer before starting the first real request.
         let initial = if cfg!(target_os = "macos") {
             url::Url::parse("about:blank").map_err(|error| error.to_string())?
         } else {
             target.clone()
         };
+        let policy_origin = approved_origin.clone();
         let builder = WebviewBuilder::new(label, WebviewUrl::External(initial))
             .incognito(true)
             .disable_drag_drop_handler()
-            .on_navigation(move |url| preview_url(url.as_str(), dev_url.as_ref()).is_ok())
+            .on_navigation(move |url| {
+                canvas_browser_target(url.as_str(), dev_url.as_ref(), policy_origin.as_ref())
+                    .is_ok()
+            })
             .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
             .on_download(|_, _| false)
             .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny);
@@ -86,12 +151,16 @@ pub async fn canvas_browser_sync(
             )
             .map_err(|error| error.to_string())?;
         #[cfg(target_os = "macos")]
-        if let Err(error) = canvas_navigation::attach(&child, &webview, &session)
-            .await
-            .and_then(|_| child.navigate(target).map_err(|error| error.to_string()))
         {
-            let _ = child.close();
-            return Err(error);
+            let approved_target = approved_origin.map(|_| target.clone());
+            if let Err(error) =
+                canvas_navigation::attach(&child, &webview, &session, approved_target)
+                    .await
+                    .and_then(|_| child.navigate(target).map_err(|error| error.to_string()))
+            {
+                let _ = child.close();
+                return Err(error);
+            }
         }
         child
     };
@@ -178,7 +247,11 @@ pub async fn canvas_browser_drag(
         .url
         .filter(|_| !current.loading)
         .ok_or("Wait for the browser to finish loading.")?;
-    let target = preview_url(url.as_str(), app.config().build.dev_url.as_ref())?;
+    let target = canvas_browser_target(
+        url.as_str(),
+        app.config().build.dev_url.as_ref(),
+        worktree_origin(&app, &session)?.as_ref(),
+    )?;
     let result = match action {
         CanvasBrowserDragAction::Extract => {
             extract::page(&view, &request_id, true, &target, Some(&token)).await?
@@ -215,18 +288,22 @@ pub async fn canvas_browser_action(
 ) -> Result<(), String> {
     require_editor(webview.label())?;
     let label = session_label(&session)?;
-    let Some(view) = app.get_webview(&label) else {
-        return Ok(());
-    };
-    match action {
-        CanvasBrowserAction::Close => {
-            viewport::detach(&view).await?;
-            view.close().map_err(|error| error.to_string())?;
-            return Ok(());
+    match (action, app.get_webview(&label)) {
+        (CanvasBrowserAction::Close, view) => {
+            let close = if let Some(view) = view {
+                let detached = viewport::detach(&view).await;
+                let closed = view.close().map_err(|error| error.to_string());
+                detached.and(closed)
+            } else {
+                Ok(())
+            };
+            let released = app.state::<WorktreePreviews>().detach(&session).map(|_| ());
+            return close.and(released);
         }
-        CanvasBrowserAction::Back => view.eval("history.back()"),
-        CanvasBrowserAction::Forward => view.eval("history.forward()"),
-        CanvasBrowserAction::Reload => {
+        (_, None) => return Ok(()),
+        (CanvasBrowserAction::Back, Some(view)) => view.eval("history.back()"),
+        (CanvasBrowserAction::Forward, Some(view)) => view.eval("history.forward()"),
+        (CanvasBrowserAction::Reload, Some(view)) => {
             #[cfg(target_os = "macos")]
             if let Some(target) = canvas_navigation::failed_url(&view).await? {
                 return view.navigate(target).map_err(|error| error.to_string());
@@ -235,4 +312,28 @@ pub async fn canvas_browser_action(
         }
     }
     .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attached_canvas_browser_keeps_navigation_on_the_approved_origin() {
+        let origin = Url::parse("http://127.0.0.1:39177/initial")
+            .unwrap()
+            .origin();
+        assert!(
+            canvas_browser_target("http://127.0.0.1:39177/another", None, Some(&origin)).is_ok()
+        );
+        for redirected in [
+            "http://127.0.0.1:39178/",
+            "https://127.0.0.1:39177/",
+            "http://localhost:39177/",
+            "https://example.com/",
+        ] {
+            assert!(canvas_browser_target(redirected, None, Some(&origin)).is_err());
+        }
+        assert!(canvas_browser_target("https://example.com/", None, None).is_ok());
+    }
 }

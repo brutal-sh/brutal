@@ -31,6 +31,7 @@ type SurfaceManagerState = {
   glHandle: CanvasGLHandle | null
   /** The canvas the WebGL context belongs to, kept until the context is released. */
   glCanvas: HTMLCanvasElement | null
+  softwareCanvas: HTMLCanvasElement | null
   presentation: PresentationColorSpace | null
 }
 
@@ -54,6 +55,7 @@ export function createCanvasSurfaceManager({
     glContext: null,
     glHandle: null,
     glCanvas: null,
+    softwareCanvas: null,
     presentation: null
   }
   let sceneBackingRenderTimer: ReturnType<typeof setTimeout> | null = null
@@ -89,7 +91,7 @@ export function createCanvasSurfaceManager({
     renderer.imagePreviews.setDecoder(createImagePreviewDecoder())
     renderer.presentationColorSpace = state.presentation ?? 'srgb'
     renderer.tracksSceneSettlement = options?.layer !== 'overlays'
-    renderer.tiledSceneEnabled = options?.sceneRenderer === 'tiled'
+    renderer.tiledSceneEnabled = !state.softwareCanvas && options?.sceneRenderer === 'tiled'
     showPlaceholders(renderer)
     editor.setCanvasKit(renderer.ck, renderer)
     // The scene surface draws shader frames; an overlay surface has none to draw.
@@ -113,6 +115,11 @@ export function createCanvasSurfaceManager({
     state.glCanvas = null
   }
 
+  function makeSoftwareSurface(ck: CanvasKit, canvas: HTMLCanvasElement) {
+    // CanvasKit's software surface needs a 2D context on this same canvas.
+    return canvas.getContext('2d') ? ck.MakeSWCanvasSurface(canvas) : null
+  }
+
   function createSurface(
     canvas: HTMLCanvasElement,
     { reloadFonts = false }: { reloadFonts?: boolean } = {}
@@ -128,28 +135,30 @@ export function createCanvasSurfaceManager({
 
     sizeCanvas(canvas, editor, options?.onViewportResize)
 
-    const result = makeGLSurface(
-      ck,
-      canvas,
-      options,
-      state.glContext,
-      editor.graph.documentColorSpace
-    )
-    state.glContext = result.glContext
-    state.glHandle = result.glHandle
-    state.glCanvas = result.glHandle === null ? null : canvas
-    state.presentation = result.presentation
-    options?.onPresentation?.(result.presentation)
-    const surface = result.surface
+    const result =
+      state.softwareCanvas === canvas
+        ? null
+        : makeGLSurface(ck, canvas, options, null, editor.graph.documentColorSpace)
+    state.glContext = result?.glContext ?? null
+    state.glHandle = result?.glHandle ?? null
+    state.glCanvas = state.glHandle === null ? null : canvas
+
+    const surface = result?.surface ?? makeSoftwareSurface(ck, canvas)
+    state.softwareCanvas = surface && !result?.surface ? canvas : null
+    if (!result?.surface) releaseGLContext()
+    state.presentation = result?.surface ? result.presentation : surface ? 'srgb' : null
+    options?.onPresentation?.(state.presentation)
     if (!surface) {
-      canvas.dataset.surfaceError = 'webgl'
+      delete canvas.dataset.ready
+      canvas.dataset.surfaceError = 'unavailable'
       return false
     }
 
-    const glCtx = canvas.getContext('webgl2') ?? null
+    const glCtx = state.softwareCanvas ? null : canvas.getContext('webgl2')
     state.renderer = new SkiaRenderer(ck, surface, glCtx)
-    state.renderer.fragmentEffectRenderer = fragmentEffects.draw
+    if (!state.softwareCanvas) state.renderer.fragmentEffectRenderer = fragmentEffects.draw
     configureRenderer(state.renderer)
+    delete canvas.dataset.surfaceError
     canvas.dataset.ready = '1'
 
     // When the surface is recreated after a resize fallback, destroyRenderer
@@ -236,6 +245,15 @@ export function createCanvasSurfaceManager({
 
     sizeCanvas(canvas, editor, options?.onViewportResize)
 
+    if (state.softwareCanvas === canvas) {
+      const surface = makeSoftwareSurface(ck, canvas)
+      if (surface) {
+        state.renderer.replaceSurface(surface)
+        renderNow()
+      }
+      return
+    }
+
     const result = makeGLSurface(
       ck,
       canvas,
@@ -264,7 +282,7 @@ export function createCanvasSurfaceManager({
   function refreshPresentation() {
     if (isDestroyed()) return
     const canvas = canvasRef.value
-    if (!canvas) return
+    if (!canvas || state.softwareCanvas === canvas) return
     if (wantsWideGamut() === (state.presentation === 'display-p3')) return
     createSurface(canvas, { reloadFonts: true })
   }
@@ -278,7 +296,7 @@ export function createCanvasSurfaceManager({
   function destroy() {
     if (disposed) return
     disposed = true
-    const canvas = state.glCanvas ?? canvasRef.value
+    const canvas = state.glCanvas ?? state.softwareCanvas ?? canvasRef.value
     stopPlaceholders()
     stopPresentationRefresh()
     stopColorSpaceRefresh()

@@ -23,6 +23,50 @@ export const penSlideMetadataSchema = v.strictObject({
   order: v.pipe(v.number(), v.safeInteger(), v.minValue(0))
 })
 
+function httpBrowserAddress(value: string): boolean {
+  try {
+    const url = new URL(value)
+    return (
+      ['http:', 'https:'].includes(url.protocol) &&
+      !!url.hostname &&
+      url.hostname !== 'tauri.localhost' &&
+      !url.username &&
+      !url.password
+    )
+  } catch {
+    return false
+  }
+}
+
+const penBrowserAddressSchema = v.pipe(
+  v.string(),
+  v.maxLength(16384),
+  v.check(httpBrowserAddress, 'Use a full HTTP or HTTPS browser address without credentials.')
+)
+
+const browserCoordinateSchema = v.pipe(v.number(), v.finite())
+const browserSizeSchema = v.pipe(v.number(), v.finite(), v.gtValue(0))
+export const penBrowserSchema = v.pipe(
+  v.strictObject({
+    type: v.literal('browser'),
+    id: v.string(),
+    name: v.optional(v.string()),
+    title: v.optional(v.string()),
+    x: v.optional(browserCoordinateSchema),
+    y: v.optional(browserCoordinateSchema),
+    width: browserSizeSchema,
+    height: browserSizeSchema,
+    url: penBrowserAddressSchema
+  }),
+  v.forward(
+    v.check(
+      ({ name, title }) => name === undefined || title === undefined || name === title,
+      'A Browser layer with different names and titles cannot be preserved.'
+    ),
+    ['title']
+  )
+)
+
 const numSchema = v.union([v.number(), v.string()])
 const boolSchema = v.union([v.boolean(), v.string()])
 const strSchema = v.string()

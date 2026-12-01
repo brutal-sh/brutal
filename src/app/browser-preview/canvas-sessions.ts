@@ -7,12 +7,13 @@ import { createBrowserBackdrop } from './backdrop'
 import {
   createCanvasBrowserSession,
   supportsCanvasBrowsers,
+  type CanvasBrowserSession,
   type CanvasBrowserStatus
 } from './canvas-layers'
 
-function createEntry(url: string) {
-  const session = createCanvasBrowserSession(url)
-  const live = ref(false)
+function createEntry(url: string, prepared?: CanvasBrowserSession) {
+  const session = prepared ?? createCanvasBrowserSession(url)
+  const live = ref(!!prepared)
   const status = ref<CanvasBrowserStatus>('loading')
   const backdrop = createBrowserBackdrop(session.captureFrame)
   let owner: symbol | undefined
@@ -21,7 +22,7 @@ function createEntry(url: string) {
   return {
     url,
     acquire() {
-      const token = Symbol()
+      const token = Symbol('canvas browser owner')
       owner = token
       return {
         session,
@@ -91,6 +92,10 @@ export function createCanvasBrowserPool(editor: Editor) {
 
   return {
     generation,
+    adopt(id: string, url: string, session: CanvasBrowserSession) {
+      close(id)
+      entries.set(id, createEntry(url, session))
+    },
     acquire(id: string, url: string) {
       const existing = entries.get(id)
       if (existing?.url === url) return existing.acquire()

@@ -1,5 +1,13 @@
+import * as v from 'valibot'
+
 import { inspectNote } from '../notes'
-import { PEN_PAGED_VERSION, type PenDocument, type PenNode, type PenOverride } from '../schema'
+import {
+  PEN_PAGED_VERSION,
+  penBrowserSchema,
+  type PenDocument,
+  type PenNode,
+  type PenOverride
+} from '../schema'
 import {
   pointerKey,
   type DiagnosticReporter,
@@ -117,11 +125,31 @@ function inspectReusable(node: PenOverride, location: NodeLocation, add: Diagnos
   }
 }
 
-function visit(node: PenOverride, location: NodeLocation, context: InspectionContext) {
+function visit(
+  node: PenOverride,
+  location: NodeLocation,
+  context: InspectionContext,
+  directPageChild = false
+) {
   const { path, inComponent, override } = location
   const nodeId = node.id ?? location.nodeId
   const current = { ...location, nodeId }
   if (!override && node.id !== undefined) inspectIdentity(node.id, path, context)
+  if (directPageChild && node.type === 'browser') {
+    const parsed = v.safeParse(penBrowserSchema, node)
+    if (!parsed.success) {
+      for (const issue of parsed.issues) {
+        const keyPath = issue.path?.map((item) => pointerKey(String(item.key))).join('/')
+        context.add(
+          'unsupported-field',
+          keyPath ? `${path}/${keyPath}` : path,
+          issue.message,
+          nodeId
+        )
+      }
+    }
+    return
+  }
   inspectNodeType(node, current, context.add)
   if (context.ids && node.type === 'line')
     context.add(
@@ -192,7 +220,8 @@ function inspectPage(page: PenNode, path: string, context: InspectionContext): v
     visit(
       child,
       { path: `${path}/children/${index}`, inComponent: false, override: false },
-      context
+      context,
+      true
     )
   )
 }

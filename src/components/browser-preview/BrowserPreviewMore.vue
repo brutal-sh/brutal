@@ -25,12 +25,20 @@ const { prepare, zoom } = defineProps<{
   fixed: boolean
   disabled: boolean
   pageAvailable: boolean
+  worktreeAvailable?: boolean
   prepare: () => Promise<boolean>
 }>()
-const emit = defineEmits<{ zoom: [value: number]; clear: []; external: [] }>()
+const emit = defineEmits<{ zoom: [value: number]; clear: []; external: []; worktree: [] }>()
 const open = ref(false)
 let revision = 0
 let disposed = false
+let worktreeRequested = false
+function openWorktreeAfterMenu(event: Event) {
+  if (!worktreeRequested) return
+  worktreeRequested = false
+  event.preventDefault()
+  emit('worktree')
+}
 async function setOpen(value: boolean) {
   const request = ++revision
   if (!value) {
@@ -68,6 +76,7 @@ const menu = useMenuUI({
         align="end"
         :side-offset="4"
         :class="menu.content"
+        @close-auto-focus="openWorktreeAfterMenu"
       >
         <DropdownMenuItem
           :class="menu.item"
@@ -123,6 +132,13 @@ const menu = useMenuUI({
         <DropdownMenuItem :class="menu.item" :disabled="!pageAvailable" @select="emit('external')"
           >Open in System Browser</DropdownMenuItem
         >
+        <DropdownMenuItem
+          v-if="worktreeAvailable"
+          :class="menu.item"
+          @select="worktreeRequested = true"
+        >
+          Attach worktree preview…
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenuPortal>
   </DropdownMenuRoot>

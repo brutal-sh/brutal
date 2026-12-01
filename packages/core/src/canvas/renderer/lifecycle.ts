@@ -97,5 +97,5 @@ export function destroyRenderer(r: SkiaRenderer): void {
   r._flashPaint?.delete()
   r.profiler.destroy()
   releaseRendererFontState(r)
-  r.surface.delete()
+  r.surface.dispose()
 }

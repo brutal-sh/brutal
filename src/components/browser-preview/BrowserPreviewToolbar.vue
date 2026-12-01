@@ -2,7 +2,7 @@
 import { tv } from 'tailwind-variants'
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
 
-import { canPlaceCanvasBrowser } from '@/app/browser-preview/canvas-layers'
+import { canPlaceCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas-layers'
 import type { BrowserCaptureScope } from '@/app/browser-preview/capture'
 import {
   previewAddressLabel,
@@ -37,6 +37,7 @@ const emit = defineEmits<{
   action: [action: PreviewAction]
   external: [folder?: boolean]
   place: []
+  worktree: []
   cycle: []
   clearPage: []
   import: []
@@ -188,9 +189,11 @@ defineExpose({ focusAddress })
       :fixed="device.value !== 'desktop'"
       :disabled="busy"
       :page-available="!!status && !status.loading"
+      :worktree-available="supportsCanvasBrowsers && !readOnly"
       :prepare="prepare"
       @zoom="emit('zoom', $event)"
       @clear="emit('clear')"
+      @worktree="emit('worktree')"
       @external="emit('external')"
     />
     <IconButton label="Close browser preview" size="sm" @click="emit('close')"

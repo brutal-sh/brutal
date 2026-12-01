@@ -120,7 +120,8 @@ export function nodeDiagnostics(
   node: SceneNode,
   path: string,
   copy = false,
-  handled?: ReadonlySet<keyof SceneNode>
+  handled?: ReadonlySet<keyof SceneNode>,
+  written: ReadonlySet<keyof SceneNode> = WRITTEN
 ): PenExportDiagnostic[] {
   const diagnostics: PenExportDiagnostic[] = []
   const add = (field: string, message: string) =>
@@ -147,7 +148,7 @@ export function nodeDiagnostics(
       continue
     if (
       !handled?.has(field) &&
-      !WRITTEN.has(field) &&
+      !written.has(field) &&
       !EDITOR_ONLY.has(field) &&
       !isEqual(node[field], defaults[field])
     ) {

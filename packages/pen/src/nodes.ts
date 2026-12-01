@@ -1,3 +1,5 @@
+import * as v from 'valibot'
+
 import type {
   AxisSizingMode,
   LayoutMode,
@@ -27,7 +29,7 @@ import { PEN_FONT_SCOPE, type FontScopedPen } from './library-font-scope'
 import { readNote } from './notes'
 import { applyStroke, convertPaints, strokeFields } from './paints'
 import { isPlain, type PenPlacement } from './placement'
-import type { PenNode, PenOverride } from './schema'
+import { penBrowserSchema, type PenNode, type PenOverride } from './schema'
 import { readPenSlideMetadata } from './slide-order'
 import { applyTextProps } from './text'
 import { unavailableLibraryAlias, type UnavailablePenContent } from './unavailable-library'
@@ -389,6 +391,23 @@ export function* createSceneNodeSteps(
   try {
     const type = instanceOf || iconInstance ? 'INSTANCE' : sceneType(fields)
     const node = build.graph.createNode(type, parentId, { id: pen.id })
+    if (fields.type === 'browser') {
+      const browser = v.parse(penBrowserSchema, fields)
+      build.graph.updateNode(node.id, {
+        name: browser.name ?? browser.title ?? 'Browser',
+        x: browser.x ?? 0,
+        y: browser.y ?? 0,
+        width: browser.width,
+        height: browser.height,
+        pluginData: withPluginData(
+          node.pluginData,
+          OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl,
+          browser.url
+        )
+      })
+      yield
+      return node.id
+    }
     applyPenProperties(node, fields, build)
     readPenSlideMetadata(node, pen.metadata)
     yield

@@ -109,7 +109,7 @@ function setupPageRowRef(
   <PageListRoot v-slot="{ pages, currentPageId, isDivider, actions }">
     <div data-test-id="pages-panel" :class="baseStyles.panel()">
       <div :class="baseStyles.header()">
-        <span data-test-id="pages-header" :class="baseStyles.title()">{{ panels.pages }}</span>
+        <h2 data-test-id="pages-header" :class="baseStyles.title()">{{ panels.pages }}</h2>
         <IconButton :label="panels.addPage" data-test-id="pages-add" @click="actions.add()">
           <icon-lucide-plus class="size-3.5" />
         </IconButton>

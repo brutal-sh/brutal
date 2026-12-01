@@ -14,15 +14,23 @@ function inspectFields(
   input: unknown,
   known: unknown,
   path: string,
-  add: DiagnosticReporter
+  add: DiagnosticReporter,
+  paged: boolean
 ): void {
   if (!input || typeof input !== 'object' || !known || typeof known !== 'object') return
+  // Direct Browser layers have a narrower, dedicated schema checked by inspectChildren.
+  if (
+    paged &&
+    /^\/children\/\d+\/children\/\d+$/.test(path) &&
+    Reflect.get(input, 'type') === 'browser'
+  )
+    return
   for (const [key, value] of Object.entries(input)) {
     const at = `${path}/${pointerKey(key)}`
     if (!Object.hasOwn(known, key)) {
       add('unsupported-field', at, `The editor cannot preserve .pen property ${key}.`)
     } else {
-      inspectFields(value, Reflect.get(known, key), at, add)
+      inspectFields(value, Reflect.get(known, key), at, add, paged)
     }
   }
 }
@@ -31,7 +39,7 @@ function inspectFields(
 export function inspectCurrentFields(doc: PenDocument, add: DiagnosticReporter): void {
   const known = v.safeParse(currentPenProjectionSchema, doc)
   if (known.success) {
-    inspectFields(doc, known.output, '', add)
+    inspectFields(doc, known.output, '', add, doc.version === PEN_PAGED_VERSION)
   } else {
     for (const issue of known.issues) {
       const path = issue.path?.map((item) => pointerKey(String(item.key))).join('/')

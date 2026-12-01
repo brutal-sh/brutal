@@ -9,18 +9,22 @@ use objc2_foundation::{
     NSError, NSObjectProtocol, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
     NSURL,
 };
-use objc2_web_kit::{WKNavigation, WKNavigationDelegate, WKWebView};
+use objc2_web_kit::{
+    WKNavigation, WKNavigationDelegate, WKNavigationResponse, WKNavigationResponsePolicy, WKWebView,
+};
 use std::{cell::RefCell, ptr};
 use tauri::{Emitter, EventTarget, Manager, Webview};
-use url::Url;
+use url::{Origin, Url};
 
-use super::{policy::preview_url, viewport};
+use super::{canvas::canvas_browser_target, viewport};
 
 struct NavigationState {
     original: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
     navigation: RefCell<Option<Retained<WKNavigation>>>,
     failed: RefCell<Option<Url>>,
-    destination: Option<Url>,
+    editor_dev_url: Option<Url>,
+    approved_origin: Option<Origin>,
+    approved_target: Option<Url>,
     report: Box<dyn Fn(&'static str)>,
 }
 
@@ -46,6 +50,46 @@ define_class!(
     }
 
     unsafe impl WKNavigationDelegate for CanvasNavigation {
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn response_policy(
+            &self,
+            view: &WKWebView,
+            response: &WKNavigationResponse,
+            handler: &block2::Block<dyn Fn(WKNavigationResponsePolicy)>,
+        ) {
+            let state = self.ivars();
+            if state.approved_origin.is_some() && unsafe { response.isForMainFrame() } {
+                let allowed = unsafe { response.response().URL() }
+                    .and_then(|url| url.absoluteString())
+                    .is_some_and(|url| {
+                        canvas_browser_target(
+                            &url.to_string(),
+                            state.editor_dev_url.as_ref(),
+                            state.approved_origin.as_ref(),
+                        )
+                        .is_ok()
+                    });
+                if !allowed {
+                    state.navigation.borrow_mut().take();
+                    state.failed.replace(state.approved_target.clone());
+                    (state.report)("failed");
+                    handler.call((WKNavigationResponsePolicy::Cancel,));
+                    return;
+                }
+            }
+            if state.original.respondsToSelector(sel!(
+                webView:decidePolicyForNavigationResponse:decisionHandler:
+            )) {
+                unsafe {
+                    state.original.webView_decidePolicyForNavigationResponse_decisionHandler(
+                        view, response, handler,
+                    )
+                };
+            } else {
+                handler.call((WKNavigationResponsePolicy::Allow,));
+            }
+        }
+
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn started(&self, view: &WKWebView, navigation: Option<&WKNavigation>) {
             *self.ivars().navigation.borrow_mut() = navigation.map(|nav| nav.retain());
@@ -111,7 +155,15 @@ impl CanvasNavigation {
             .objectForKey(unsafe { NSURLErrorFailingURLErrorKey })
             .and_then(|value| value.downcast::<NSURL>().ok())
             .and_then(|url| url.absoluteString())
-            .and_then(|url| preview_url(&url.to_string(), self.ivars().destination.as_ref()).ok());
+            .and_then(|url| {
+                canvas_browser_target(
+                    &url.to_string(),
+                    self.ivars().editor_dev_url.as_ref(),
+                    self.ivars().approved_origin.as_ref(),
+                )
+                .ok()
+            })
+            .or_else(|| self.ivars().approved_target.clone());
         if let Some(target) = target {
             self.ivars().failed.replace(Some(target));
             (self.ivars().report)("failed");
@@ -121,9 +173,15 @@ impl CanvasNavigation {
 
 static DELEGATE_KEY: u8 = 0;
 
-pub(super) async fn attach(view: &Webview, editor: &Webview, session: &str) -> Result<(), String> {
+pub(super) async fn attach(
+    view: &Webview,
+    editor: &Webview,
+    session: &str,
+    approved_target: Option<Url>,
+) -> Result<(), String> {
+    let approved_origin = approved_target.as_ref().map(Url::origin);
     let app = editor.app_handle().clone();
-    let destination = app.config().build.dev_url.clone();
+    let editor_dev_url = app.config().build.dev_url.clone();
     let editor_target = EventTarget::webview(editor.label().to_owned());
     let event = format!("canvas-browser-status:{session}");
     viewport::with_view(view, move |native, mtm| {
@@ -133,7 +191,9 @@ pub(super) async fn attach(view: &Webview, editor: &Webview, session: &str) -> R
             original,
             navigation: RefCell::new(None),
             failed: RefCell::new(None),
-            destination,
+            editor_dev_url,
+            approved_origin,
+            approved_target,
             report: Box::new(move |status| {
                 let _ = app.emit_to(editor_target.clone(), &event, status);
             }),

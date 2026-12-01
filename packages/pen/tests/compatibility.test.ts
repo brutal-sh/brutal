@@ -103,7 +103,7 @@ describe('.pen import compatibility', () => {
           children: [{ id: 'browser', type: 'browser', url: 'http://127.0.0.1:8123/' }]
         }
       ],
-      path: '/children/0/children/0/type'
+      path: '/children/0/children/0/width'
     }
   ])('refuses lossy or ambiguous Pen 2.26 input at $path', ({ children, path }) => {
     const doc = { version: '2.26', children }

@@ -54,10 +54,13 @@ export function placeCanvasBrowser(store: EditorStore, url: string, title: strin
   const node = store.graph.getNode(id)
   if (!node) return
   store.graph.updateNode(id, {
+    fills: [],
+    clipsContent: false,
     pluginData: withPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl, url)
   })
   store.select([id])
   store.requestRender()
+  return id
 }
 
 export interface CanvasBrowserPlacement {
@@ -98,6 +101,8 @@ export function canvasBrowserPlacement(
 type CanvasBrowserAction = 'back' | 'forward' | 'reload' | 'close'
 export type CanvasBrowserStatus = 'loading' | 'ready' | 'failed'
 
+export type CanvasBrowserSession = ReturnType<typeof createCanvasBrowserSession>
+
 export function createCanvasBrowserSession(url: string) {
   const session = crypto.randomUUID()
   let queue: Promise<unknown> = Promise.resolve()
@@ -126,6 +131,14 @@ export function createCanvasBrowserSession(url: string) {
   }
 
   return {
+    attachWorktree(root: string) {
+      return enqueue(() => {
+        if (disposed) throw new Error('The canvas browser closed.')
+        return invoke('canvas_browser_attach_worktree', {
+          input: { session, worktreeRoot: root, endpoint: url }
+        })
+      })
+    },
     sync(placement: CanvasBrowserPlacement | null) {
       if (disposed) return Promise.resolve()
       return enqueue(async () => {

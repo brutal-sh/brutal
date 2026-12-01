@@ -1,0 +1,348 @@
+//! Associate canvas browser sessions with user-selected local Git worktrees and running servers.
+//! The probe checks the worktree and endpoint independently. It does not own the server process
+//! or establish which working directory the server uses.
+
+use std::{
+    collections::HashMap,
+    env, fs,
+    io::{self, Read},
+    net::{Ipv4Addr, SocketAddrV4, TcpStream},
+    path::{Path, PathBuf},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{Arc, Mutex, MutexGuard},
+    thread,
+    time::{Duration, Instant},
+};
+use url::{Host, Url};
+
+const GIT_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_GIT_OUTPUT_BYTES: u64 = 16 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
+
+/// The editor must authorize the worktree through a native folder selection or an already
+/// approved selection. A path supplied by a document or preview is not that authorization.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WorktreePreviewInput {
+    pub session: String,
+    pub worktree_root: PathBuf,
+    pub endpoint: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreePreview {
+    pub session: String,
+    pub worktree_root: PathBuf,
+    pub url: String,
+    #[serde(skip)]
+    port: u16,
+}
+
+#[derive(Clone, Default)]
+pub struct WorktreePreviews {
+    previews: Arc<Mutex<HashMap<String, WorktreePreview>>>,
+}
+
+impl WorktreePreviews {
+    /// Performs blocking I/O. Call off the main thread and discard the attachment if the
+    /// owning browser session closes before the caller can install it.
+    pub fn attach(
+        &self,
+        input: WorktreePreviewInput,
+        editor_dev_url: Option<&Url>,
+    ) -> Result<WorktreePreview, String> {
+        if input.session.trim().is_empty() {
+            return Err("Choose a canvas browser session.".into());
+        }
+        let (url, port) = local_url(&input.endpoint, editor_dev_url)?;
+        let worktree_root = verified_worktree(&input.worktree_root)?;
+        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+        TcpStream::connect_timeout(&address.into(), CONNECT_TIMEOUT)
+            .map_err(|_| "Start the worktree's preview server and try again.")?;
+        let preview = WorktreePreview {
+            session: input.session,
+            worktree_root,
+            url: url.into(),
+            port,
+        };
+        let mut previews = self.lock()?;
+        if let Some(attached) = previews.get(&preview.session) {
+            if attached == &preview {
+                return Ok(attached.clone());
+            }
+            return Err("Detach this canvas browser before choosing another worktree.".into());
+        }
+        if previews
+            .values()
+            .any(|attached| attached.port == preview.port)
+        {
+            return Err("Another canvas browser is using that preview port.".into());
+        }
+        if previews
+            .values()
+            .any(|attached| attached.worktree_root == preview.worktree_root)
+        {
+            return Err("Another canvas browser is attached to that worktree.".into());
+        }
+        previews.insert(preview.session.clone(), preview.clone());
+        Ok(preview)
+    }
+
+    pub fn get(&self, session: &str) -> Result<Option<WorktreePreview>, String> {
+        Ok(self.lock()?.get(session).cloned())
+    }
+
+    /// Releases the association. The user still owns the server and worktree.
+    pub fn detach(&self, session: &str) -> Result<Option<WorktreePreview>, String> {
+        Ok(self.lock()?.remove(session))
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, HashMap<String, WorktreePreview>>, String> {
+        self.previews
+            .lock()
+            .map_err(|_| "Could not read the worktree previews.".into())
+    }
+}
+
+fn local_url(input: &str, editor_dev_url: Option<&Url>) -> Result<(Url, u16), String> {
+    let url = Url::parse(input.trim()).map_err(|_| "Enter a full local preview URL.")?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host() != Some(Host::Ipv4(Ipv4Addr::LOCALHOST))
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err("Use a local HTTP or HTTPS address at 127.0.0.1 without credentials.".into());
+    }
+    let Some(port) = url.port().filter(|port| *port != 0) else {
+        return Err("Enter an explicit preview port other than the protocol's default.".into());
+    };
+    if editor_dev_url.is_some_and(|editor| editor.port_or_known_default() == Some(port)) {
+        return Err("Choose a different port from the editor.".into());
+    }
+    Ok((url, port))
+}
+
+fn verified_worktree(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_absolute() {
+        return Err("Select the worktree's root folder.".into());
+    }
+    let root = path
+        .canonicalize()
+        .map_err(|_| "Could not open the selected worktree folder.")?;
+    if !root.is_dir() || !root.join(".git").exists() {
+        return Err("Select the root of an existing Git worktree.".into());
+    }
+    let git = which::which("git")
+        .ok()
+        .and_then(|path| path.canonicalize().ok())
+        .filter(|path| !path.starts_with(&root))
+        .ok_or("Could not find a Git installation outside the selected worktree.")?;
+    let mut child = git_command(&git, &root)
+        .args(["rev-parse", "--show-toplevel"])
+        .spawn()
+        .map_err(|_| "Could not check the selected Git worktree.")?;
+    let status = match wait_for_git(&mut child) {
+        Ok(status) => status,
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Could not finish checking the selected Git worktree.".into());
+        }
+    };
+    let mut stdout = Vec::new();
+    child
+        .stdout
+        .take()
+        .ok_or("Could not read the selected Git worktree.")?
+        .take(MAX_GIT_OUTPUT_BYTES + 1)
+        .read_to_end(&mut stdout)
+        .map_err(|_| "Could not read the selected Git worktree.")?;
+    if !status.success() || stdout.len() as u64 > MAX_GIT_OUTPUT_BYTES {
+        return Err("Select the root of an existing Git worktree.".into());
+    }
+    let reported = std::str::from_utf8(&stdout)
+        .ok()
+        .and_then(|path| path.strip_suffix('\n'));
+    #[cfg(windows)]
+    let reported = reported.map(|path| path.strip_suffix('\r').unwrap_or(path));
+    if reported
+        .and_then(|path| fs::canonicalize(path).ok())
+        .as_ref()
+        != Some(&root)
+    {
+        return Err("Select the root of an existing Git worktree.".into());
+    }
+    Ok(root)
+}
+
+fn git_command(git: &Path, root: &Path) -> Command {
+    let mut command = Command::new(git);
+    for (name, _) in env::vars_os() {
+        if name
+            .to_string_lossy()
+            .to_ascii_uppercase()
+            .starts_with("GIT_")
+        {
+            command.env_remove(name);
+        }
+    }
+    command
+        .current_dir(root)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
+fn wait_for_git(child: &mut Child) -> io::Result<ExitStatus> {
+    let deadline = Instant::now() + GIT_TIMEOUT;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if Instant::now() >= deadline {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permits_only_explicit_local_ports_outside_the_editor() {
+        let editor = Url::parse("http://localhost:1420").unwrap();
+        assert!(local_url("http://127.0.0.1:45451/path?q=1", Some(&editor)).is_ok());
+        for rejected in [
+            "http://127.0.0.1",
+            "http://127.0.0.1:0",
+            "http://localhost:45451",
+            "http://192.0.2.1:45451",
+            "http://127.0.0.1:1420",
+            "http://user:secret@127.0.0.1:45451",
+            "file:///tmp/preview",
+            "tauri://localhost",
+        ] {
+            assert!(local_url(rejected, Some(&editor)).is_err(), "{rejected}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn attaches_two_real_worktrees_and_detaches_without_stopping_either_server() {
+        use std::{io::Write, net::TcpListener};
+
+        fn run_git(root: &Path, args: &[&str]) {
+            let git = which::which("git").unwrap();
+            let result = git_command(&git, root).args(args).status().unwrap();
+            assert!(result.success(), "{args:?}");
+        }
+
+        fn listen() -> (TcpListener, String) {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let url = format!("http://{}", listener.local_addr().unwrap());
+            (listener, url)
+        }
+
+        fn assert_serves(listener: &TcpListener, body: &str) {
+            let address = listener.local_addr().unwrap();
+            let mut connection = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).unwrap();
+            connection.set_read_timeout(Some(CONNECT_TIMEOUT)).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            // Close the attach check's connection before answering the actual client.
+            loop {
+                let (mut client, peer) = listener.accept().unwrap();
+                if peer == connection.local_addr().unwrap() {
+                    client.write_all(body.as_bytes()).unwrap();
+                    break;
+                }
+            }
+            let mut response = String::new();
+            connection.read_to_string(&mut response).unwrap();
+            assert_eq!(response, body);
+        }
+
+        let fixture = tempfile::tempdir().unwrap();
+        let main = fixture.path().join("main");
+        let linked = fixture.path().join("linked checkout");
+        fs::create_dir(&main).unwrap();
+        run_git(&main, &["init", "--quiet"]);
+        run_git(
+            &main,
+            &[
+                "-c",
+                "user.name=Preview Test",
+                "-c",
+                "user.email=preview@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--quiet",
+                "--allow-empty",
+                "-m",
+                "Fixture",
+            ],
+        );
+        run_git(
+            &main,
+            &[
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                linked.to_str().unwrap(),
+            ],
+        );
+        let plain = fixture.path().join("not a worktree");
+        fs::create_dir(&plain).unwrap();
+        let nested = linked.join("nested");
+        fs::create_dir(&nested).unwrap();
+        assert!(verified_worktree(&plain).is_err());
+        assert!(verified_worktree(&nested).is_err());
+
+        let previews = WorktreePreviews::default();
+        let (first_server, first_url) = listen();
+        let (second_server, second_url) = listen();
+        let attach = |session: &str, root: &Path, endpoint: &str| {
+            previews.attach(
+                WorktreePreviewInput {
+                    session: session.into(),
+                    worktree_root: root.into(),
+                    endpoint: endpoint.into(),
+                },
+                None,
+            )
+        };
+        let first = attach("first", &main, &first_url).unwrap();
+        assert!(attach("wrong worktree", &main, &second_url).is_err());
+        let second = attach("second", &linked, &second_url).unwrap();
+        assert_eq!(first.worktree_root, main.canonicalize().unwrap());
+        assert_eq!(second.worktree_root, linked.canonicalize().unwrap());
+        assert!(attach("wrong port", &linked, &first_url).is_err());
+        assert!(attach("first", &linked, &second_url).is_err());
+        assert_eq!(attach("second", &linked, &second_url).unwrap(), second);
+        assert_eq!(previews.detach("first").unwrap(), Some(first));
+        assert!(previews.get("first").unwrap().is_none());
+        assert_eq!(previews.get("second").unwrap(), Some(second));
+        assert_serves(&first_server, "First worktree");
+        assert_serves(&second_server, "Second worktree");
+        assert!(main.join(".git").is_dir());
+        assert!(linked.join(".git").is_file());
+    }
+}

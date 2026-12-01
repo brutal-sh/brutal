@@ -38,7 +38,9 @@ export function useCanvasKitLoader({
   }
 
   async function init(canvas: HTMLCanvasElement) {
-    if (!createSurface(canvas)) throw new Error('WebGL is unavailable, so the canvas cannot draw')
+    if (!createSurface(canvas)) {
+      throw new Error('Could not create a WebGL or 2D drawing surface')
+    }
     await loadFonts()
     if (isDestroyed()) return
     renderNow()

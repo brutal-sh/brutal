@@ -13,6 +13,7 @@ pub mod policy;
 mod raster;
 mod screenshot;
 mod viewport;
+pub(crate) mod worktrees;
 
 use policy::{DockBounds, PREVIEW_LABEL, require_editor};
 use std::sync::atomic::{AtomicU64, Ordering};

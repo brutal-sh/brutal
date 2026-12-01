@@ -3,7 +3,12 @@ import { useIntervalFn } from '@vueuse/core'
 import { tv } from 'tailwind-variants'
 import { computed, nextTick, onMounted, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 
-import { placeCanvasBrowser } from '@/app/browser-preview/canvas-layers'
+import {
+  createCanvasBrowserSession,
+  placeCanvasBrowser,
+  supportsCanvasBrowsers,
+  type CanvasBrowserSession
+} from '@/app/browser-preview/canvas-layers'
 import type { BrowserCaptureScope } from '@/app/browser-preview/capture'
 import { confirmBrowserSiteClear } from '@/app/browser-preview/clear'
 import type { BrowserPreviewSession } from '@/app/browser-preview/context'
@@ -17,6 +22,7 @@ import {
 } from '@/app/browser-preview/native'
 import { browserCaptureTarget } from '@/app/browser-preview/placement'
 import { browserViewportPreferenceError } from '@/app/browser-preview/preferences'
+import type { WorktreePreviewAttachment } from '@/app/browser-preview/worktrees/attach'
 import { useEditorStore } from '@/app/editor/active-store'
 import { openExternalLink } from '@/app/shell/ui'
 import theme from '@/theme/browser-preview'
@@ -31,6 +37,7 @@ import { useBrowserFeedback } from './useBrowserFeedback'
 import { useBrowserHistory } from './useBrowserHistory'
 import { useBrowserSurface } from './useBrowserSurface'
 import { useBrowserViewport, useBrowserViewportSession } from './useBrowserViewport'
+import WorktreePreviewDialog from './worktrees/WorktreePreviewDialog.vue'
 
 const open = defineModel<boolean>('open', { default: false })
 const codingMode = defineModel<boolean>('codingMode', { default: false })
@@ -93,6 +100,36 @@ const { openingHistory, openSuggestion } = useBrowserHistory({
   isCurrent: () => !disposed && open.value,
   busy: () => busy.value
 })
+const worktreeDialog = ref(false)
+const worktreeBusy = ref(false)
+const worktreeError = ref('')
+let preparingWorktree: CanvasBrowserSession | undefined
+
+function disposePreparedWorktree() {
+  const pending = preparingWorktree
+  preparingWorktree = undefined
+  worktreeBusy.value = false
+  void pending?.dispose().catch((reason: unknown) => console.warn('[Worktree preview]', reason))
+}
+
+function setWorktreeDialog(visible: boolean) {
+  if (visible && (disposed || !open.value || store.state.readOnly)) return
+  worktreeDialog.value = visible
+  worktreeError.value = ''
+  if (!visible) disposePreparedWorktree()
+}
+
+watch(
+  [
+    open,
+    store.canvasBrowsers.generation,
+    () => store.state.currentPageId,
+    () => store.state.readOnly
+  ],
+  () => setWorktreeDialog(false),
+  { flush: 'sync' }
+)
+
 const busy = computed(
   () =>
     actionBusy.value ||
@@ -168,6 +205,37 @@ function placeOnCanvas() {
   placeCanvasBrowser(store, page.url, page.title)
   open.value = false
 }
+async function attachWorktree({ root, url }: WorktreePreviewAttachment) {
+  if (
+    !supportsCanvasBrowsers ||
+    !open.value ||
+    !worktreeDialog.value ||
+    store.state.readOnly ||
+    preparingWorktree
+  ) {
+    return
+  }
+  const pending = createCanvasBrowserSession(url)
+  preparingWorktree = pending
+  worktreeBusy.value = true
+  worktreeError.value = ''
+  try {
+    await pending.attachWorktree(root)
+    if (pending !== preparingWorktree) return
+    const id = placeCanvasBrowser(store, url, `Worktree preview · ${new URL(url).host}`)
+    if (!id) throw new Error('Could not place the worktree preview on the canvas.')
+    store.canvasBrowsers.adopt(id, url, pending)
+    preparingWorktree = undefined
+    setWorktreeDialog(false)
+    open.value = false
+  } catch (reason) {
+    if (pending === preparingWorktree)
+      worktreeError.value = reason instanceof Error ? reason.message : String(reason)
+  } finally {
+    if (pending === preparingWorktree) disposePreparedWorktree()
+  }
+}
+
 async function openExternal(folder = false) {
   const url = status.value?.url
   if (!url) return
@@ -238,6 +306,7 @@ onMounted(async () => {
 })
 onScopeDispose(() => {
   disposed = true
+  setWorktreeDialog(false)
   disposeSurface()
   preview.dispose()
   session.url = clearingPage ? '' : (status.value?.url ?? session.url)
@@ -278,6 +347,7 @@ onScopeDispose(() => {
       @action="preview.action"
       @external="openExternal"
       @place="placeOnCanvas"
+      @worktree="setWorktreeDialog(true)"
       @cycle="cycleDevice"
       @clear-page="closePage"
       @import="importPage"
@@ -310,5 +380,13 @@ onScopeDispose(() => {
       >{{ status.width }} × {{ status.height }}</span
     >
     <BrowserPreviewPickerStyles />
+    <WorktreePreviewDialog
+      v-if="supportsCanvasBrowsers"
+      :open="worktreeDialog"
+      :busy="worktreeBusy"
+      :error="worktreeError"
+      @update:open="setWorktreeDialog"
+      @attach="attachWorktree"
+    />
   </section>
 </template>

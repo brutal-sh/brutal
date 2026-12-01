@@ -48,6 +48,8 @@ function createRenderer() {
     fontMgr: null,
     fontProvider: null,
     fontsLoaded: true,
+    pendingFontNodes: new Map(),
+    textPictureGenerations: new Map(),
     rulerBgPaint: deletable<Paint>(),
     rulerTickPaint: deletable<Paint>(),
     rulerTextPaint: deletable<Paint>(),
@@ -72,12 +74,12 @@ function createRenderer() {
     labelParagraphCache: asDouble<SkiaRenderer['labelParagraphCache']>({ clear: mock() }),
     _flashPaint: null,
     profiler: { destroy: mock() } as Partial<SkiaRenderer['profiler']> as SkiaRenderer['profiler'],
-    surface: asDouble<Surface>({ flush: mock(), delete: mock() })
+    surface: asDouble<Surface>({ flush: mock(), dispose: mock() })
   }
   return asRenderer(renderer)
 }
 
-test('destroyRenderer releases tiled resources before deleting the main surface', () => {
+test('destroyRenderer releases tiled resources before disposing the main surface', () => {
   const renderer = createRenderer()
   const teardown: string[] = []
   renderer.surface.flush = mock(() => teardown.push('flush'))
@@ -86,13 +88,13 @@ test('destroyRenderer releases tiled resources before deleting the main surface'
     teardown.push('text')
   })
   renderer.tiledScene.destroy = mock(() => teardown.push('tiled'))
-  renderer.surface.delete = mock(() => teardown.push('surface')) as typeof renderer.surface.delete
+  renderer.surface.dispose = mock(() => teardown.push('surface'))
 
   destroyRenderer(renderer)
   destroyRenderer(renderer)
 
   expect(renderer.tiledScene.destroy).toHaveBeenCalledTimes(1)
-  expect(renderer.surface.delete).toHaveBeenCalledTimes(1)
+  expect(renderer.surface.dispose).toHaveBeenCalledTimes(1)
   expect(renderer.destroyed).toBe(true)
   expect(teardown).toEqual(['flush', 'paint', 'text', 'tiled', 'surface'])
 })

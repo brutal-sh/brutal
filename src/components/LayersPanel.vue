@@ -61,7 +61,15 @@ const splitterStyles = tv(splitterTheme)({ direction: 'vertical' })
       </SegmentedControl>
     </div>
     <AssetsPanel v-if="activePanel === 'assets'" />
-    <LayerTree v-else-if="embedded && !hasMultiplePages" data-test-id="layers-tree" />
+    <template v-else-if="embedded && !hasMultiplePages">
+      <div class="shrink-0 border-b border-border">
+        <PagesPanel />
+      </div>
+      <h2 data-test-id="layers-header" class="shrink-0 px-3 py-2 text-xs font-medium text-surface">
+        {{ panels.layers }}
+      </h2>
+      <LayerTree data-test-id="layers-tree" />
+    </template>
     <SplitterGroup
       v-else
       direction="vertical"
@@ -80,13 +88,12 @@ const splitterStyles = tv(splitterTheme)({ direction: 'vertical' })
         <div :class="splitterStyles.divider()" />
       </SplitterResizeHandle>
       <SplitterPanel :default-size="70" :min-size="20" class="flex flex-col overflow-hidden">
-        <header
-          v-if="!embedded"
+        <h2
           data-test-id="layers-header"
-          class="shrink-0 px-3 py-2 text-[11px] font-semibold text-surface"
+          class="shrink-0 px-3 py-2 text-xs font-medium text-surface"
         >
           {{ panels.layers }}
-        </header>
+        </h2>
         <LayerTree data-test-id="layers-tree" />
       </SplitterPanel>
     </SplitterGroup>

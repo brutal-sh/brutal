@@ -25,6 +25,7 @@ import {
   type PenVariable
 } from '../schema'
 import { writePenSlideMetadata } from '../slide-order'
+import { hasCanvasBrowser, writeBrowser } from './browser'
 import {
   documentDiagnostics,
   nodeDiagnostics,
@@ -98,8 +99,10 @@ function canWriteHeldConditions(
  */
 export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDocument {
   const rootData = graph.getNode(graph.rootId)?.pluginData
+  const pages = graph.getPages()
   const paged =
-    readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penSchemaVersion) === PEN_PAGED_VERSION
+    readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penSchemaVersion) === PEN_PAGED_VERSION ||
+    pages.some((page) => graph.getChildren(page.id).some(hasCanvasBrowser))
   const diagnostics = documentDiagnostics(graph, paged)
   const imports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports)
   const missingImports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryImports)
@@ -315,6 +318,7 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
       add(node, `${path}/id`, 'IDs containing / cannot be written as .pen node IDs.')
     if (paged && node.type === 'LINE')
       add(node, `${path}/type`, 'Legacy line layers cannot be saved in a paged Pen document.')
+    if (hasCanvasBrowser(node)) return writeBrowser(node, path, topLevel, diagnostics)
     const missingReference = writeMissingReference(node, path)
     if (missingReference) return missingReference
     if (ownedSlotContent && node.type === 'COMPONENT')
@@ -335,7 +339,6 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
     return result
   }
 
-  const pages = graph.getPages()
   const writePageChildren = (page: SceneNode, path: string) =>
     graph.getChildren(page.id).map((node, index) => write(node, `${path}/children/${index}`, true))
   const children = paged
