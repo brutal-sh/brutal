@@ -13,7 +13,9 @@ describe('compact native browser preview', () => {
       response.writeHead(200, { 'Content-Type': 'text/html' })
       response.end('<!doctype html><title>Compact preview QA</title><p>Local preview</p>')
     })
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', resolve)
+    })
     try {
       await ensureNativeEditorReady()
       const location = server.address()

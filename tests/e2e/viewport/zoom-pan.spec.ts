@@ -103,7 +103,10 @@ test.describe('Zoom and pan', () => {
       })
       const before = readViewport()
       const bounds = canvas.getBoundingClientRect()
-      const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve))
+      const nextFrame = () =>
+        new Promise<number>((resolve) => {
+          requestAnimationFrame(resolve)
+        })
       const pan = { deltaX: 20, deltaY: 10 }
       const pinch = { deltaY: -30, ctrlKey: true }
 
