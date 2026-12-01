@@ -27,6 +27,7 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
   const live = ref(!!prepared)
   const status = ref<CanvasBrowserStatus>('loading')
   const backdrop = createBrowserBackdrop(session.captureFrame)
+  let initialWorktreeReveal = !!prepared?.worktree
   let owner: symbol | undefined
   let listening: ReturnType<typeof session.listen> | undefined
   let handlers: { escape: EscapeHandler; openLink: LinkHandler } | undefined
@@ -44,6 +45,11 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
         status,
         backdrop,
         isCurrent: () => owner === token,
+        takeInitialWorktreeReveal() {
+          if (owner !== token || !initialWorktreeReveal) return false
+          initialWorktreeReveal = false
+          return true
+        },
         listen(escape: EscapeHandler, openLink: LinkHandler) {
           if (owner !== token) return undefined
           handlers = { escape, openLink }
