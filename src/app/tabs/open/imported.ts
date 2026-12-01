@@ -6,6 +6,7 @@ import { readFigDocument } from '@/app/document/io/fig'
 import { applyImportedDocument } from '@/app/document/io/imported-document'
 import type { EditorPreparationHandle as DocumentLoadSession } from '@/app/editor/preparation/types'
 import type { EditorStore } from '@/app/editor/session'
+import type { DocumentView } from '@/app/tabs/closed'
 
 export async function readFigForTab(
   file: File,
@@ -29,16 +30,26 @@ export async function showImportedGraph(
   store: EditorStore,
   graph: SceneGraph,
   prepare?: () => void | Promise<void>,
-  load?: DocumentLoadSession
+  load?: DocumentLoadSession,
+  view?: DocumentView
 ): Promise<void> {
   load?.update({ phase: 'materializing', detail: store.state.documentName })
   await applyImportedDocument(store, graph, load)
   throwIfAborted(load)
   await prepare?.()
   throwIfAborted(load)
-  const pageId = store.graph.getPages()[0]?.id ?? store.graph.rootId
-  load?.update({ phase: 'populating-page', detail: store.graph.getNode(pageId)?.name ?? null })
-  await store.switchPage(pageId, { preparation: load, fitToViewport: true })
+  const pages = store.graph.getPages()
+  const restoredPage = view
+    ? (pages.find((page) => page.id === view.pageId) ??
+      (view.singlePage && pages.length === 1 ? pages[0] : undefined))
+    : undefined
+  const page = restoredPage ?? pages.at(0)
+  load?.update({ phase: 'populating-page', detail: page?.name ?? null })
+  await store.switchPage(page?.id ?? store.graph.rootId, {
+    preparation: load,
+    fitToViewport: !restoredPage,
+    viewport: restoredPage ? view : undefined
+  })
   throwIfAborted(load)
 }
 

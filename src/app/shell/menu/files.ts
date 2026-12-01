@@ -23,6 +23,7 @@ import { notificationMessages } from '@/app/i18n/notifications'
 import { rememberRecentFile } from '@/app/recent-files'
 import { toast } from '@/app/shell/ui'
 import { getTabsSnapshot, openFileInNewTab, openNativeFileInNewTab, switchTab } from '@/app/tabs'
+import { reopenClosedDocument, type DocumentView } from '@/app/tabs/closed'
 import { findTabByFileIdentity } from '@/app/tabs/open/identity'
 import { isTauri } from '@/app/tauri/env'
 import { readBoundedFile } from '@/app/tauri/files'
@@ -124,12 +125,15 @@ export async function openDesignFileBatch<T>(
       await openItem(item)
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') continue
-      const name = displayName(item)
-      const detail = error instanceof Error ? error.message : String(error)
-      console.error(`Failed to open ${name}:`, error)
-      toast.error(notificationMessages.get().openFileFailed({ name, error: detail }))
+      reportOpenFileFailure(displayName(item), error)
     }
   }
+}
+
+function reportOpenFileFailure(name: string, error: unknown): void {
+  const detail = error instanceof Error ? error.message : String(error)
+  console.error(`Failed to open ${name}:`, error)
+  toast.error(notificationMessages.get().openFileFailed({ name, error: detail }))
 }
 
 export async function readTauriDesignFile(path: string) {
@@ -172,7 +176,9 @@ async function readNativeOpen(path: string, signal: AbortSignal, options?: Nativ
   const read = async () => {
     const file = await readTauriDesignFile(path)
     signal.throwIfAborted()
-    const nativeHash = WRITABLE_DOCUMENT_NAME.test(path) ? await hashNativeSource(file.data) : undefined
+    const nativeHash = WRITABLE_DOCUMENT_NAME.test(path)
+      ? await hashNativeSource(file.data)
+      : undefined
     signal.throwIfAborted()
     return { file, nativeHash }
   }
@@ -190,17 +196,41 @@ async function readNativeOpen(path: string, signal: AbortSignal, options?: Nativ
   }
 }
 
-export async function openFileFromPath(path: string, options?: NativeOpenOptions) {
-  if (!isTauri()) return
+async function openLocalDocumentFromPath(
+  path: string,
+  options?: NativeOpenOptions,
+  view?: DocumentView
+): Promise<boolean> {
+  if (!isTauri()) return false
   assertSupportedDesignFile(path)
   try {
-    await openNativeFileInNewTab(basename(path) || 'file.fig', path, (signal) =>
-      readNativeOpen(path, signal, options)
+    await openNativeFileInNewTab(
+      basename(path) || 'file.fig',
+      path,
+      (signal) => readNativeOpen(path, signal, options),
+      view
     )
     rememberRecentFile(path)
+    return true
   } catch (error) {
-    if (!(error instanceof DOMException && error.name === 'AbortError')) throw error
+    if (error instanceof DOMException && error.name === 'AbortError') return false
+    throw error
   }
+}
+
+export async function openFileFromPath(path: string, options?: NativeOpenOptions): Promise<void> {
+  await openLocalDocumentFromPath(path, options)
+}
+
+export async function reopenClosedTab(): Promise<void> {
+  await reopenClosedDocument(async ({ path, view }) => {
+    try {
+      return await openLocalDocumentFromPath(path, { reselectIfDenied: true }, view)
+    } catch (error) {
+      reportOpenFileFailure(basename(path) || path, error)
+      return false
+    }
+  })
 }
 
 /** Focuses the tab already showing this path without touching the disk. */

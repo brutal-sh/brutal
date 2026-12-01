@@ -11,6 +11,7 @@ import { keepDocumentBackup } from '@/app/document/close/recovery'
 import { setActiveEditorStore } from '@/app/editor/active-store'
 import { createEditorStore, type EditorStore } from '@/app/editor/session'
 
+import { rememberClosedDocument } from './closed'
 import { stopWatchingOpenedFigCover } from './open/cover'
 
 export type TabKind = 'home' | 'document'
@@ -205,6 +206,7 @@ export async function closeTab(tabId: string, unsaved?: 'save' | 'discard'): Pro
     if (store.hasUnsavedChanges()) return
   }
   if (!tabsRef.value.includes(closingTab) || store.getPendingSave()) return
+  rememberClosedDocument(store)
   removeTab(closingTab)
 }
 

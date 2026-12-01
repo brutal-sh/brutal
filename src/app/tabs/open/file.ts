@@ -15,6 +15,7 @@ import type { EditorStore } from '@/app/editor/session'
 import { notificationMessages } from '@/app/i18n/notifications'
 import { abortPending } from '@/app/runtime/deferred'
 import { toast } from '@/app/shell/ui'
+import type { DocumentView } from '@/app/tabs/closed'
 import { getTabForStore, switchTab, tabsRef } from '@/app/tabs/lifecycle'
 import { fileOpenCoordinator } from '@/app/tabs/open/coordinator'
 import { cacheOpenedFigCover, watchOpenedFigCover } from '@/app/tabs/open/cover'
@@ -34,6 +35,7 @@ type FileOpeningInput = {
   handle?: FileSystemFileHandle
   path?: string
   read: DesignFileRead
+  view?: DocumentView
 }
 
 function isDOMImportFile(name: string): boolean {
@@ -87,7 +89,11 @@ async function decideFileOpening(input: FileOpeningInput, identity: DocumentSour
   return createFileOpening(input.name, identity)
 }
 
-async function readFileGraph(file: DesignFile, path: string | undefined, load: DocumentLoadSession) {
+async function readFileGraph(
+  file: DesignFile,
+  path: string | undefined,
+  load: DocumentLoadSession
+) {
   await yieldToUI()
   load.signal.throwIfAborted()
   load.update({ phase: 'reading', detail: file.name })
@@ -118,8 +124,7 @@ async function readFileGraph(file: DesignFile, path: string | undefined, load: D
   const mimeType = file instanceof File ? file.type || undefined : undefined
   const maxBytes = io.findReader(file.name, mimeType)?.maxReadBytes
   const size = file instanceof File ? file.size : file.data.byteLength
-  if (maxBytes !== undefined && size > maxBytes)
-    throw new Error('File exceeds its size limit.')
+  if (maxBytes !== undefined && size > maxBytes) throw new Error('File exceeds its size limit.')
   const input: ReadDocumentInput = {
     name: file.name,
     mimeType,
@@ -147,7 +152,10 @@ async function readFileGraph(file: DesignFile, path: string | undefined, load: D
   }
 }
 
-async function loadFileOpening({ name, handle, path, read }: FileOpeningInput, owner: FileOpening) {
+async function loadFileOpening(
+  { name, handle, path, read, view }: FileOpeningInput,
+  owner: FileOpening
+) {
   const { completion, pendingOpen, store, opening, load } = owner
   let succeeded = false
   let restoresBackup = false
@@ -167,7 +175,7 @@ async function loadFileOpening({ name, handle, path, read }: FileOpeningInput, o
       const backup = await findRetainedRecovery(pendingOpen.identity)
       if (backup) {
         restoresBackup = true
-        await showRecoverySnapshot(store, load, backup)
+        await showRecoverySnapshot(store, load, backup, view)
         completion.resolve(undefined)
         succeeded = true
         return store
@@ -187,7 +195,8 @@ async function loadFileOpening({ name, handle, path, read }: FileOpeningInput, o
         if (nativeHash && path) store.setNativeSourceVersion(path, nativeHash)
         if (isFig && path) watchOpenedFigCover(path, store)
       },
-      load
+      load,
+      view
     )
     if (isFig && path) cacheFigCover(path, store)
     if (sourceFormat === 'pen' && path && isTauri()) notifyUnavailablePenImages(imported)
@@ -237,9 +246,10 @@ export function openFileInNewTab(
 export function openNativeFileInNewTab(
   name: string,
   path: string,
-  read: DesignFileRead
+  read: DesignFileRead,
+  view?: DocumentView
 ): Promise<EditorStore> {
-  return openFile({ name, path, read })
+  return openFile({ name, path, read, view })
 }
 
 async function openFile(input: FileOpeningInput): Promise<EditorStore> {

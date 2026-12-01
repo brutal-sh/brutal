@@ -1,4 +1,5 @@
 import type { Editor } from '@open-pencil/core'
+import type { ViewportTransform } from '@open-pencil/core/geometry'
 
 import type { EditorPreparationController } from '@/app/editor/preparation/controller'
 import { pageProgressUnit, type EditorPreparationHandle } from '@/app/editor/preparation/types'
@@ -35,11 +36,23 @@ export function createPagePresentation(
     if (viewportFitPreparationId === preparationId) viewportFitPreparationId = null
   }
 
+  function prepareViewport(
+    preparationId: number,
+    viewport?: ViewportTransform,
+    fitToViewport = false
+  ) {
+    if (viewport) {
+      editor.setZoomAroundPoint(viewport.zoom, 0, 0)
+      editor.pan(viewport.panX - state.panX, viewport.panY - state.panY)
+    } else if (fitToViewport) requestViewportFit(preparationId)
+  }
+
   async function switchPage(
     pageId: string,
     options: {
       preparation?: EditorPreparationHandle
       fitToViewport?: boolean
+      viewport?: ViewportTransform
       onProgress?: NonNullable<Parameters<typeof editor.switchPage>[1]>['onProgress']
     } = {}
   ) {
@@ -68,7 +81,7 @@ export function createPagePresentation(
       if (prepared) {
         editor.commitPageSwitch(prepared)
         // A cold or backgrounded tab can finish preparation before its canvas is sized.
-        if (options.fitToViewport) requestViewportFit(preparation.id)
+        prepareViewport(preparation.id, options.viewport, options.fitToViewport)
         preparation.update({ phase: 'preparing-render', detail: page?.name ?? null })
         await preparationController.waitForPresentation(preparation.id, editor.state.sceneVersion)
         preparation.signal.throwIfAborted()
