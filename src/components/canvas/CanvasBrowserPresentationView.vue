@@ -96,8 +96,14 @@ async function submitAddress() {
 </script>
 
 <template>
-  <section class="flex h-full flex-col" :aria-label="name" data-editor-input-surface>
-    <header class="flex shrink-0 flex-col gap-1 border-b border-island-border p-2">
+  <section
+    class="@container/presented-browser flex h-full flex-col"
+    :aria-label="name"
+    data-editor-input-surface
+  >
+    <header
+      class="flex shrink-0 flex-col gap-1 border-b border-island-border p-2 @max-[180px]/presented-browser:p-1.5"
+    >
       <p class="truncate text-xs font-medium">{{ name }}</p>
       <AppInput
         ref="addressInput"
@@ -110,7 +116,10 @@ async function submitAddress() {
         @blur="endAddressEdit"
         @enter="submitAddress"
       />
-      <nav class="flex flex-wrap items-center gap-1" :aria-label="`Controls for ${name}`">
+      <nav
+        class="flex flex-wrap items-center gap-1 @max-[180px]/presented-browser:gap-0.5"
+        :aria-label="`Controls for ${name}`"
+      >
         <IconButton label="Go back" size="sm" :disabled="!placed" @click="emit('navigate', 'back')">
           <icon-lucide-arrow-left class="size-3.5" />
         </IconButton>

@@ -79,12 +79,13 @@ function restoreCanvasFocus(event: Event) {
   })
 }
 
-watch(browserIds, (ids) => {
-  if (presentedIds.value.some((id) => !ids.has(id))) presentationOpen.value = false
-})
-onScopeDispose(() => {
-  presentationOpen.value = false
-})
+watch(
+  browserIds,
+  (ids) => {
+    if (presentedIds.value.some((id) => !ids.has(id))) presentationOpen.value = false
+  },
+  { immediate: true }
+)
 if (supportsCanvasBrowsers)
   useEventListener(window, 'keydown', (event) => {
     if (
@@ -125,7 +126,7 @@ if (supportsCanvasBrowsers)
     data-browser-presentation
     :ui="{
       content: 'top-10 h-[calc(100dvh-3rem)] max-h-[calc(100dvh-3rem)] translate-y-0 animate-none!',
-      body: 'flex min-h-0 flex-col overflow-hidden'
+      body: 'flex min-h-0 flex-col overflow-hidden [@media(max-height:440px)]:p-2'
     }"
     @close-auto-focus="restoreCanvasFocus"
   >

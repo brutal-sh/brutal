@@ -70,7 +70,7 @@ watch(
   { immediate: true, flush: 'sync' }
 )
 const { isMobile } = useViewportKind()
-const initialSidebarWidth = loadSidebarWidth()
+let sidebarWidth = loadSidebarWidth()
 const inspectorVisibilityOverride = ref<boolean>()
 const inspectorCollapsed = ref(false)
 const browserOpen = ref(consumeHomeBrowserRequest(store))
@@ -91,6 +91,7 @@ const browserControl = useTemplateRef<InstanceType<typeof BrowserPreviewControl>
 let workspaceDisposed = false
 onScopeDispose(() => {
   workspaceDisposed = true
+  store.canvasBrowsers.presentedIds.value = []
 })
 provide(openBrowserExportKey, async (path) => {
   const url = await authorizeBrowserExport(path)
@@ -112,7 +113,7 @@ let layoutRevision = 0
 watch(
   splitBrowser,
   async (visible) => {
-    const left = sidebar.value?.getSize() ?? initialSidebarWidth
+    const left = sidebar.value?.getSize() ?? sidebarWidth
     const leftElement: unknown = sidebar.value?.$el
     const width = leftElement instanceof HTMLElement ? leftElement.getBoundingClientRect().width : 0
     if (!visible && browserPane.value) browserWidth = browserPane.value.getSize()
@@ -207,7 +208,10 @@ const compactInspectorCollapsed = computed(
 function rememberLayout(layout: number[]) {
   // The sidebar is reported in pixels and the browser pane is reported as a percentage.
   emit('headerWidth', 100 - (layout[2] ?? 0))
-  if (layout.length === 2 && sidebar.value) saveSidebarWidth(sidebar.value.getSize())
+  if (sidebar.value) {
+    sidebarWidth = sidebar.value.getSize()
+    if (layout.length === 2) saveSidebarWidth(sidebarWidth)
+  }
 }
 const horizontalSplitterStyles = tv(splitterTheme)({ direction: 'horizontal' })
 /** One canvas previewing takes the whole window, in the canvas-only layout; split view keeps panels. */
@@ -215,6 +219,13 @@ const playingAlone = computed(() => store.state.play !== null && store.visiblePa
 const { editor } = useI18n()
 // Until a room's document arrives there is nothing to edit, so its screen replaces the editor.
 const { pending: roomPending } = useRoomActions()
+// Compact and desktop layouts can replace the canvas without leaving the document.
+watch(
+  () => store.state.showUI && store.state.play === null && !roomPending.value,
+  (canPresentBrowsers) => {
+    if (!canPresentBrowsers) store.canvasBrowsers.presentedIds.value = []
+  }
+)
 </script>
 
 <template>
@@ -239,7 +250,7 @@ const { pending: roomPending } = useRoomActions()
       :collapsible="true"
       :collapsed-size="0"
       :inert="layout[0] === 0"
-      :default-size="initialSidebarWidth"
+      :default-size="sidebarWidth"
       :min-size="SIDEBAR_WIDTH.min"
       :max-size="SIDEBAR_WIDTH.max"
       class="flex min-w-0 pt-(--workspace-header-inset)"
