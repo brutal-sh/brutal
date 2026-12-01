@@ -38,7 +38,7 @@ const tabBarTheme = {
     // Home stays pinned first; desktop shows the app name and mobile keeps the compact icon.
     home: {
       true: {
-        item: 'max-w-none min-w-0 pr-0',
+        item: 'max-w-none min-w-0 shrink-0 pr-0',
         trigger: 'px-3.5'
       }
     },
