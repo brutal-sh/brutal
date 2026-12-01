@@ -43,6 +43,7 @@ import { openSettingsDialog } from '@/app/settings/dialog'
 import { useMotionTransition } from '@/app/shell/motion/transitions'
 import { openExternalLink, toast } from '@/app/shell/ui'
 import { activeTab } from '@/app/tabs'
+import ChatDraftAttachments from '@/components/chat/attachment/ChatDraftAttachments.vue'
 import ChatFollowAgentsToggle from '@/components/chat/ChatFollowAgentsToggle.vue'
 import ChatHistory from '@/components/chat/ChatHistory.vue'
 import ChatHistoryList from '@/components/chat/ChatHistoryList.vue'
@@ -83,6 +84,12 @@ const { ai, common, menu } = useI18n()
 const dates = useDateFormat()
 const runLocation = useChatRunLocation()
 const editor = useEditorStore()
+const {
+  images: draftImages,
+  textFiles: draftTextFiles,
+  removeImage,
+  removeTextFile
+} = editor.chatDraft
 
 const chat = shallowRef<Chat<UIMessage> | null>(null)
 const submission = useChatSubmission({
@@ -713,9 +720,23 @@ function handleStop() {
           @error="toast.error"
           @select-model="selectModel"
         />
-        <div v-else-if="!parallel && !history.readOnly.value" class="flex justify-end px-3 pb-2">
-          <ChatProfileSelect :disabled="modelSelectionDisabled" @select="selectModel" />
-        </div>
+        <template v-else-if="!parallel && !history.readOnly.value">
+          <ChatDraftAttachments
+            v-if="
+              !isConfigured &&
+              !agentHistoryReadOnly &&
+              (draftImages.length || draftTextFiles.length)
+            "
+            class="px-3"
+            :images="draftImages"
+            :text-files="draftTextFiles"
+            @remove-image="removeImage"
+            @remove-text-file="removeTextFile"
+          />
+          <div class="flex justify-end px-3 pb-2">
+            <ChatProfileSelect :disabled="modelSelectionDisabled" @select="selectModel" />
+          </div>
+        </template>
       </div>
     </Teleport>
 
