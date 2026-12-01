@@ -1,5 +1,6 @@
 import type { SceneGraph } from '../graph'
 import { OPEN_PENCIL_PLUGIN_DATA, withoutPluginData, withPluginData } from '../plugin-data'
+import { ownsSlotContent, slotPropertyId } from '../slots/frames'
 import type { SceneNode } from '../types'
 import { instanceMainComponent, ownsInstanceChildren } from './main-component'
 import {
@@ -13,7 +14,8 @@ function inheritedAuthoredChildren(graph: SceneGraph, instance: SceneNode): bool
   for (let source = instance.componentId; source && !seen.has(source);) {
     seen.add(source)
     const node = graph.getNode(source)
-    if (node && ownsInstanceChildren(node)) return true
+    if (node?.type === 'INSTANCE' && (ownsInstanceChildren(node) || ownsSlotContent(graph, node)))
+      return true
     source = node?.componentId ?? null
   }
   return false
@@ -62,12 +64,18 @@ function retainInstance(graph: SceneGraph, instance: SceneNode, outer: SceneNode
   keepClaims(instance, previous.self)
   keepClaims(instance, outer.instanceOverrides.descendants.get(instance.id))
   for (const child of graph.getChildren(instance.id)) relink(child)
-  const pluginData = inheritedAuthoredChildren(graph, instance)
-    ? withPluginData(instance.pluginData, OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren, true)
-    : instance.pluginData
+  const inherited = inheritedAuthoredChildren(graph, instance)
+  const rootSlot = inherited ? slotPropertyId(instance, graph) : undefined
+  const pluginData =
+    inherited && !rootSlot
+      ? withPluginData(instance.pluginData, OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren, true)
+      : instance.pluginData
   graph.updateNode(instance.id, {
     componentId: mainId,
     instanceOverrides: overrides,
+    componentPropertyAssignments: rootSlot
+      ? { ...instance.componentPropertyAssignments, [rootSlot]: '' }
+      : instance.componentPropertyAssignments,
     pluginData
   })
   return true

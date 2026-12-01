@@ -228,7 +228,7 @@ export function writeInstance(
         children(
           original,
           copy,
-          ownsInstanceChildren(original) ? original : main,
+          ownsInstanceChildren(original) || ownsSlotContent(graph, original) ? original : main,
           copy,
           original,
           `${key}/`

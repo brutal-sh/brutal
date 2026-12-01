@@ -9,7 +9,7 @@ import {
   withSyncedScript
 } from '../scripts/model'
 import { hasShaderPaint, withSyncedShaderPaints } from '../shaders/model'
-import { detachOwnedSlotContent, restoreOwnedSlotContent } from '../slots/frames'
+import { detachOwnedSlotContent, restoreOwnedSlotContent, slotPropertyId } from '../slots/frames'
 import type { SceneNode } from '../types'
 import { cloneChildrenWithMapping } from './clone'
 import { keepOwnContentSize } from './content-size'
@@ -143,6 +143,17 @@ function supportsOwnedChildSwap(component: SceneNode): boolean {
   return !scriptOfNode(component) && !noteOfNode(component)
 }
 
+/** An owned root slot transfers by its position, regardless of the component's name. */
+function swappedRootSlotAssignments(graph: SceneGraph, instance: SceneNode, target: SceneNode) {
+  const current = slotPropertyId(instance, graph)
+  if (!current || !Object.hasOwn(instance.componentPropertyAssignments, current)) return undefined
+  const replacement = slotPropertyId(target)
+  if (!replacement) return null
+  const assignments = { ...instance.componentPropertyAssignments }
+  Reflect.deleteProperty(assignments, current)
+  return { ...assignments, [replacement]: '' }
+}
+
 export function swapInstanceComponent(
   graph: SceneGraph,
   instanceId: string,
@@ -153,12 +164,29 @@ export function swapInstanceComponent(
   const component = graph.nodes.get(componentId)
   if (!instance || component?.type !== 'COMPONENT' || instance.type !== 'INSTANCE') return
   if (instance.parentId && !canCreateInstance(graph, componentId, instance.parentId)) return
+  const rootAssignments = swappedRootSlotAssignments(graph, instance, component)
   const ownsChildren = ownsInstanceChildren(instance)
-  if (ownsChildren && !supportsOwnedChildSwap(component)) return
+  if (rootAssignments === null || (ownsChildren && !supportsOwnedChildSwap(component))) return
 
-  const previousComponent = instance.componentId ? graph.nodes.get(instance.componentId) : undefined
   recordNestedSwap(graph, instance, componentId)
-  const updates: Partial<SceneNode> = { componentId }
+  const updates = swappedInstanceFields(graph, instance, component, keepName)
+  if (rootAssignments) {
+    graph.updateNode(instanceId, {
+      ...updates,
+      componentPropertyAssignments: rootAssignments
+    })
+  } else if (ownsChildren) graph.updateNode(instanceId, updates)
+  else replaceInstanceChildren(graph, instance, componentId, updates)
+}
+
+function swappedInstanceFields(
+  graph: SceneGraph,
+  instance: SceneNode,
+  component: SceneNode,
+  keepName: boolean
+): Partial<SceneNode> {
+  const previousComponent = instance.componentId ? graph.nodes.get(instance.componentId) : undefined
+  const updates: Partial<SceneNode> = { componentId: component.id }
   const source = sourceInTargetCoordinates(component, instance.componentScale)
   for (const key of INSTANCE_SYNC_PROPS) {
     if (hasNodeInstanceOverride(instance.instanceOverrides, instance.id, instance.id, key)) continue
@@ -174,8 +202,7 @@ export function swapInstanceComponent(
     hasNodeInstanceOverride(instance.instanceOverrides, instance.id, instance.id, field)
   )
 
-  if (ownsChildren) graph.updateNode(instanceId, updates)
-  else replaceInstanceChildren(graph, instance, componentId, updates)
+  return updates
 }
 
 function replaceInstanceChildren(

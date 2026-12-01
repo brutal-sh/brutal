@@ -10,6 +10,7 @@ import {
 } from '@open-pencil/pen'
 import type { SceneGraph, SceneNode, SlotSettings } from '@open-pencil/scene-graph'
 import {
+  detachInstance,
   instanceMainComponent,
   swapInstanceComponent,
   syncInstance
@@ -364,13 +365,14 @@ describe('.pen slots bridge', () => {
     expect(ownsSlotContent(reopened, scope.frame)).toBe(false)
   })
 
-  test('a component swap keeps same-named root slot content, including its nested instance', () => {
+  test('a component swap keeps root slot content even if the new slot has a different name', () => {
     const graph = read([
       row,
       { ...card, slot: [], children: [] },
       {
         ...card,
         id: 'replacement',
+        name: 'Different root',
         slot: [],
         children: [{ id: 'new-default', type: 'rectangle' }]
       },
@@ -381,6 +383,62 @@ describe('.pen slots bridge', () => {
     expect(graph.getChildren('copy').map((entry) => entry.id)).toEqual(['entry'])
     const reopened = parsePenFile(writePenFile(graph))
     expect(node(reopened, 'entry')).toMatchObject({ parentId: 'copy', componentId: 'row' })
+    swapInstanceComponent(reopened, 'copy', 'row')
+    expect(node(reopened, 'copy').componentId).toBe('replacement')
+    expect(node(reopened, 'entry').parentId).toBe('copy')
+  })
+
+  test('nested copies follow their root-slot prototype until the copy owns the content', () => {
+    const graph = read([
+      { ...card, slot: [], children: [] },
+      {
+        id: 'wrapper',
+        type: 'frame',
+        reusable: true,
+        children: [
+          {
+            id: 'root-prototype',
+            type: 'ref',
+            ref: 'card',
+            children: [{ id: 'owned', type: 'text', content: 'First' }]
+          }
+        ]
+      },
+      { id: 'follows', type: 'ref', ref: 'wrapper' },
+      { id: 'local', type: 'ref', ref: 'wrapper' },
+      { id: 'detach', type: 'ref', ref: 'wrapper' }
+    ])
+    const nested = (scene: SceneGraph, id: string) => scene.getChildren(id)[0]
+    const local = nested(graph, 'local')
+    const scope = slotScope(graph, local.id)
+    if (scope.kind !== 'slot') throw new Error('Missing nested root slot')
+    claimSlotContent(graph, scope)
+    const [locallyOwned] = graph.getChildren(local.id)
+    graph.updateNode(locallyOwned.id, { text: 'Local' })
+    detachInstance(graph, 'detach')
+    const detached = nested(graph, 'detach')
+    syncInstance(graph, detached.id)
+    expect(graph.getChildren(detached.id)[0]?.text).toBe('First')
+
+    graph.updateNode('owned', { text: 'Changed upstream' })
+    graph.syncInstances('wrapper')
+    expect(graph.getChildren(nested(graph, 'follows').id)[0]?.text).toBe('Changed upstream')
+    expect(graph.getChildren(local.id)[0]?.text).toBe('Local')
+
+    graph.deleteNode('owned')
+    graph.syncInstances('wrapper')
+    expect(ownsSlotContent(graph, local)).toBe(true)
+    expect(graph.getChildren(local.id)[0]?.text).toBe('Local')
+    expect(
+      writePenDocument(graph).children.find((entry) => entry.id === 'local')?.descendants?.[
+        'root-prototype'
+      ]?.children
+    ).toHaveLength(1)
+    const reopened = parsePenFile(writePenFile(graph))
+    expect(reopened.getChildren(nested(reopened, 'follows').id)).toEqual([])
+    expect(reopened.getChildren(nested(reopened, 'local').id)[0]?.text).toBe('Local')
+    expect(reopened.getChildren(nested(reopened, 'detach').id)[0]?.text).toBe('First')
+    expect(node(reopened, 'root-prototype').componentId).toBe('card')
   })
 
   test('a root replacement retains edited interior content after swapping and reopening', () => {

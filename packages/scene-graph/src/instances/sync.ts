@@ -293,12 +293,15 @@ export function syncChildren(
     keepOwnContentSize(graph, updates, instChild, source, placement)
     updateSyncedProps(graph, instChild, updates)
 
+    const slot = slotPropertyId(compChild, graph)
     if (
-      (compChild.childIds.length > 0 || ownsInstanceChildren(compChild)) &&
+      (compChild.childIds.length > 0 ||
+        ownsInstanceChildren(compChild) ||
+        (compChild.type === 'INSTANCE' && slot)) &&
       !hasNodeInstanceOverride(overrides, instParentId, instChild.id, 'componentId') &&
       // The component's frame is the authority on which slot this is; instance copies of
       // its bindings are not synced.
-      !ownsSlotContent(graph, instChild, slotPropertyId(compChild))
+      !ownsSlotContent(graph, instChild, slot)
     ) {
       syncChildren(graph, compChildId, instChild.id, overrides, context)
     }
