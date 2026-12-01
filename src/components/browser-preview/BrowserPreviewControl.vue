@@ -23,7 +23,7 @@ import {
 import { browserCaptureTarget } from '@/app/browser-preview/placement'
 import { browserViewportPreferenceError } from '@/app/browser-preview/preferences'
 import type { WorktreePreviewAttachment } from '@/app/browser-preview/worktrees/attach'
-import { useEditorStore } from '@/app/editor/active-store'
+import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { openExternalLink } from '@/app/shell/ui'
 import theme from '@/theme/browser-preview'
 
@@ -43,6 +43,7 @@ const open = defineModel<boolean>('open', { default: false })
 const codingMode = defineModel<boolean>('codingMode', { default: false })
 const { session } = defineProps<{ session: BrowserPreviewSession }>()
 const store = useEditorStore()
+const activeStore = useActiveEditorStoreRef()
 const surfaceView = useTemplateRef<InstanceType<typeof BrowserPreviewSurface>>('surfaceView')
 const surface = computed(() => surfaceView.value?.element ?? null)
 const heightDragging = computed(() => surfaceView.value?.dragging ?? false)
@@ -61,10 +62,21 @@ let disposed = false
 let clearingPage = false
 const zoom = ref(session.zoom)
 const allowedExport = (url: string) => (session.exportURLs.has(url) ? url : undefined)
+function documentSource() {
+  const source = store.getSourceIdentity()
+  return supportsCanvasBrowsers &&
+    open.value &&
+    activeStore.value === store &&
+    !store.getStorageBinding() &&
+    source.path === store.getDocumentFilePath()
+    ? source.path
+    : null
+}
 const bridge = createBrowserPreviewNative(
   () => (hasPreviewOverlay() || heightDragging.value ? null : viewport.surfaceViewport()),
   undefined,
-  allowedExport
+  allowedExport,
+  documentSource
 )
 const preview = createBrowserPreviewController(
   bridge.native,
@@ -73,6 +85,14 @@ const preview = createBrowserPreviewController(
   allowedExport
 )
 const { address, preset, status, busy: actionBusy, error, notice } = preview
+watch(
+  [documentSource, store.canvasBrowsers.generation],
+  () => {
+    bridge.invalidateDocumentHtml()
+    if (preview.invalidateDocumentHtml()) session.url = ''
+  },
+  { flush: 'sync' }
+)
 const viewport = useBrowserViewport({ surface, open, preset, zoom })
 const { selectedDevice, nextDevice, setZoom, cycleDevice } = viewport
 const {
@@ -153,7 +173,7 @@ defineExpose({
 const picker = provideBrowserPicker(
   bridge.picker,
   () => status.value?.url ?? '',
-  () => busy.value || !status.value || status.value.loading,
+  () => busy.value || !status.value || status.value.loading || !!status.value.documentRelative,
   (action) => {
     void (action === 'import' ? importPage() : capture())
   }
@@ -168,7 +188,7 @@ useBrowserFeedback({
   captureAvailable: () => status.value?.captureAvailable
 })
 async function importPage() {
-  if (busy.value) return
+  if (busy.value || status.value?.documentRelative) return
   const limit =
     clipHeight.value !== null && preset.value === 'desktop'
       ? viewport.surfaceViewport()?.viewport.height
@@ -309,11 +329,12 @@ onScopeDispose(() => {
   setWorktreeDialog(false)
   disposeSurface()
   preview.dispose()
-  session.url = clearingPage ? '' : (status.value?.url ?? session.url)
+  session.url =
+    clearingPage || status.value?.documentRelative ? '' : (status.value?.url ?? session.url)
   session.closing = bridge
     .dispose()
     .then((snapshot) => {
-      if (snapshot) session.url = snapshot.url
+      if (snapshot && !snapshot.documentRelative) session.url = snapshot.url
       return undefined
     })
     .catch((reason: unknown) =>

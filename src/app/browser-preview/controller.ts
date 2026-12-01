@@ -60,6 +60,13 @@ export function createBrowserPreviewController(
       run(state, () => capturePage(state, scope)),
     importPage: (selected = false, clipHeight?: number) =>
       run(state, () => importPage(state, selected, clipHeight)),
+    invalidateDocumentHtml: () => {
+      if (!state.status.value?.documentRelative) return false
+      state.revision++
+      state.status.value = null
+      state.address.value = ''
+      return true
+    },
     dispose: () => {
       state.disposed = true
     }
@@ -125,9 +132,17 @@ async function refresh(state: ControllerState) {
 }
 
 async function navigate(state: ControllerState) {
-  const url = previewURL(state.address.value, state.exportURL?.(state.address.value))
-  const result = await state.native.open(url, selectedPreset(state))
-  if (isActive(state)) state.status.value = result
+  const address = state.address.value.trim()
+  if (address.startsWith('../'))
+    throw new Error('Enter an HTML path beginning with ./ in this document’s folder.')
+  const result = address.startsWith('./')
+    ? await state.native.openDocumentHtml?.(address)
+    : await state.native.open(
+        previewURL(state.address.value, state.exportURL?.(state.address.value)),
+        selectedPreset(state)
+      )
+  if (result === undefined) throw new Error('Local HTML preview is unavailable.')
+  if (isActive(state) && result) state.status.value = result
 }
 
 async function clearPage(state: ControllerState) {

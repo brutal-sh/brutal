@@ -6,9 +6,10 @@ mod canvas_input;
 mod canvas_navigation;
 mod capture;
 mod clear;
-// Exercise the native grant boundary before an app transport can issue or consume grants.
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(target_os = "macos")]
 mod document_grants;
+#[cfg(target_os = "macos")]
+pub(crate) mod document_html;
 pub mod exports;
 mod extract;
 pub mod history;
@@ -42,6 +43,8 @@ pub struct PreviewStatus {
     width: f64,
     height: f64,
     capture_available: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    document_relative: bool,
     loading: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     can_go_back: Option<bool>,
@@ -59,15 +62,36 @@ async fn status(
     let Some(url) = location.url else {
         return Ok(None);
     };
+    #[cfg(target_os = "macos")]
+    let document_address = if url.scheme() == document_html::SCHEME {
+        let Some(address) = view
+            .app_handle()
+            .state::<document_html::DocumentHtml>()
+            .address(&url)
+        else {
+            return Ok(None);
+        };
+        Some(address)
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "macos"))]
+    let document_address: Option<String> = None;
+    let document_relative = document_address.is_some();
     Ok(Some(PreviewStatus {
         x: bounds.x,
         y: bounds.y,
         window_label: view.window().label().into(),
-        title: url.host_str().unwrap_or("Browser preview").into(),
-        url: url.to_string(),
+        title: if document_relative {
+            "Local HTML".into()
+        } else {
+            url.host_str().unwrap_or("Browser preview").into()
+        },
+        url: document_address.unwrap_or_else(|| url.to_string()),
         width: bounds.width,
         height: bounds.height,
-        capture_available: cfg!(target_os = "macos"),
+        capture_available: cfg!(target_os = "macos") && !document_relative,
+        document_relative,
         loading: location.loading,
         can_go_back: location.can_go_back,
         can_go_forward: location.can_go_forward,
@@ -98,6 +122,18 @@ pub async fn browser_preview_open(
     viewport: Option<viewport::Size>,
 ) -> Result<PreviewStatus, String> {
     require_editor(webview.label())?;
+    let target = exports::target(&url, app.config().build.dev_url.as_ref())?;
+    open_target(&app, &webview, target, bounds, zoom, viewport).await
+}
+
+async fn open_target(
+    app: &tauri::AppHandle,
+    webview: &Webview,
+    target: url::Url,
+    bounds: DockBounds,
+    zoom: Option<f64>,
+    viewport: Option<viewport::Size>,
+) -> Result<PreviewStatus, String> {
     let zoom = policy::preview_zoom(zoom)?;
     let size = viewport
         .unwrap_or(viewport::Size {
@@ -105,11 +141,20 @@ pub async fn browser_preview_open(
             height: bounds.height / zoom,
         })
         .validate()?;
-    validate_bounds(&webview, &bounds)?;
+    validate_bounds(webview, &bounds)?;
+    #[cfg(target_os = "macos")]
+    {
+        let local = app.state::<document_html::DocumentHtml>();
+        if target.scheme() != document_html::SCHEME && local.has_active() {
+            local.retire_active()?;
+            if let Some(previous) = app.get_webview(PREVIEW_LABEL) {
+                close_child(app, &previous).await?;
+            }
+        }
+    }
     let dev_url = app.config().build.dev_url.clone();
-    let target = exports::target(&url, dev_url.as_ref())?;
     let view = if let Some(view) = app.get_webview(PREVIEW_LABEL) {
-        popups::dismiss(&app, PREVIEW_LABEL);
+        popups::dismiss(app, PREVIEW_LABEL);
         view.navigate(target.clone()).map_err(|e| e.to_string())?;
         view
     } else {
@@ -120,11 +165,38 @@ pub async fn browser_preview_open(
         let navigation_app = app.clone();
         #[cfg(target_os = "macos")]
         let popup_app = app.clone();
+        #[cfg(target_os = "macos")]
+        let local_navigation = app.clone();
+        #[cfg(target_os = "macos")]
+        let local_owner = if target.scheme() == document_html::SCHEME {
+            Some(
+                app.state::<document_html::DocumentHtml>()
+                    .navigation_owner(&target)
+                    .ok_or("The local HTML preview is no longer available.")?,
+            )
+        } else {
+            None
+        };
+        #[cfg(target_os = "macos")]
+        let local_child = local_owner.is_some();
         let builder = WebviewBuilder::new(PREVIEW_LABEL, WebviewUrl::External(initial))
             .incognito(true)
             .disable_drag_drop_handler()
             .on_navigation(move |url| {
-                let allowed = exports::target(url.as_str(), dev_url.as_ref()).is_ok();
+                let ordinary = || exports::target(url.as_str(), dev_url.as_ref()).is_ok();
+                #[cfg(target_os = "macos")]
+                let allowed = match &local_owner {
+                    Some(owner) => {
+                        local_navigation
+                            .state::<document_html::DocumentHtml>()
+                            .navigation_owner(url)
+                            .as_ref()
+                            == Some(owner)
+                    }
+                    None => ordinary(),
+                };
+                #[cfg(not(target_os = "macos"))]
+                let allowed = ordinary();
                 if allowed {
                     NAVIGATION_GENERATION.fetch_add(1, Ordering::SeqCst);
                 }
@@ -136,7 +208,12 @@ pub async fn browser_preview_open(
             })
             .on_new_window(move |_url, _features| {
                 #[cfg(target_os = "macos")]
-                return popups::offer(&popup_app, PREVIEW_LABEL, _url, None, _features);
+                {
+                    if local_child {
+                        return tauri::webview::NewWindowResponse::Deny;
+                    }
+                    return popups::offer(&popup_app, PREVIEW_LABEL, _url, None, _features);
+                }
                 #[cfg(not(target_os = "macos"))]
                 tauri::webview::NewWindowResponse::Deny
             })
@@ -163,6 +240,11 @@ pub async fn browser_preview_open(
     viewport::set_bounds(&view, bounds, size).await?;
     viewport::visible(&view, true).await?;
     let mut location = page_url::read(&view).await?;
+    #[cfg(target_os = "macos")]
+    if target.scheme() == document_html::SCHEME && location.url.as_ref() != Some(&target) {
+        location.url = Some(target.clone());
+        location.loading = true;
+    }
     location.url.get_or_insert(target);
     status(&view, location)
         .await?
@@ -243,6 +325,10 @@ pub async fn browser_preview_action(
         CAPTURE_GENERATION.fetch_add(1, Ordering::SeqCst);
         return Ok(());
     }
+    #[cfg(target_os = "macos")]
+    if matches!(action, PreviewAction::Close) {
+        app.state::<document_html::DocumentHtml>().retire_active()?;
+    }
     let Some(view) = app.get_webview(PREVIEW_LABEL) else {
         return if matches!(action, PreviewAction::Close) {
             Ok(())
@@ -250,6 +336,12 @@ pub async fn browser_preview_action(
             Err("Open a page in the preview first.".into())
         };
     };
+    #[cfg(target_os = "macos")]
+    if matches!(action, PreviewAction::Back | PreviewAction::Forward)
+        && app.state::<document_html::DocumentHtml>().has_active()
+    {
+        return viewport::navigate_history(&view, matches!(action, PreviewAction::Back)).await;
+    }
     match action {
         PreviewAction::Back => view.eval("history.back()"),
         PreviewAction::Forward => view.eval("history.forward()"),
@@ -260,6 +352,17 @@ pub async fn browser_preview_action(
                 let url = location
                     .url
                     .ok_or("Wait for the browser address to be ready.")?;
+                #[cfg(target_os = "macos")]
+                if url.scheme() == document_html::SCHEME {
+                    if app
+                        .state::<document_html::DocumentHtml>()
+                        .navigation_owner(&url)
+                        .is_none()
+                    {
+                        return Err("The local HTML preview is no longer available.".into());
+                    }
+                    return view.navigate(url).map_err(|e| e.to_string());
+                }
                 view.navigate(exports::target(
                     url.as_str(),
                     app.config().build.dev_url.as_ref(),
@@ -270,17 +373,21 @@ pub async fn browser_preview_action(
         }
         PreviewAction::Focus => view.set_focus(),
         PreviewAction::Close => {
-            popups::close_owned(&app, PREVIEW_LABEL);
-            NAVIGATION_GENERATION.fetch_add(1, Ordering::SeqCst);
-            let detached = viewport::detach(&view).await;
-            view.close().map_err(|e| e.to_string())?;
-            popups::close_owned(&app, PREVIEW_LABEL);
-            detached?;
+            close_child(&app, &view).await?;
             webview.set_focus()
         }
         PreviewAction::CancelCapture => Ok(()),
     }
     .map_err(|e| e.to_string())
+}
+
+async fn close_child(app: &tauri::AppHandle, view: &Webview) -> Result<(), String> {
+    popups::close_owned(app, PREVIEW_LABEL);
+    NAVIGATION_GENERATION.fetch_add(1, Ordering::SeqCst);
+    let detached = viewport::detach(view).await;
+    view.close().map_err(|e| e.to_string())?;
+    popups::close_owned(app, PREVIEW_LABEL);
+    detached
 }
 
 #[tauri::command]

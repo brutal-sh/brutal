@@ -33,12 +33,17 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
 
     #[cfg(target_os = "macos")]
     {
-        builder = builder.on_page_load(|view, payload| {
-            if view.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Finished
-            {
-                let _ = crate::system::document_drop::install(view);
-            }
-        });
+        use crate::network::browser::document_html::{serve, DocumentHtml, SCHEME};
+        builder = builder
+            .manage(DocumentHtml::default())
+            .register_asynchronous_uri_scheme_protocol(SCHEME, serve)
+            .on_page_load(|view, payload| {
+                if view.label() == "main"
+                    && payload.event() == tauri::webview::PageLoadEvent::Finished
+                {
+                    let _ = crate::system::document_drop::install(view);
+                }
+            });
     }
     builder.plugin(tauri_plugin_deep_link::init())
 }
@@ -97,6 +102,9 @@ pub(crate) fn on_event(_app: &tauri::AppHandle, event: tauri::RunEvent) {
             ..
         } if label == "main" => {
             crate::network::browser::popups::close_all(_app);
+            #[cfg(target_os = "macos")]
+            _app.state::<crate::network::browser::document_html::DocumentHtml>()
+                .shutdown();
         }
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Exit => {
