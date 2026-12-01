@@ -84,6 +84,7 @@ export { createDefaultEditorState } from './state'
 export function createEditor(options?: EditorOptions) {
   let _graph = options?.graph ?? new SceneGraph()
   const skipInitialGraphSetup = options?.skipInitialGraphSetup ?? false
+  const storeDefaultPageBackground = options?.storeDefaultPageBackground ?? true
   const undo = new UndoManager({ onChange: () => emitEditorEvent('history:changed') })
   const _loadFont = options?.loadFont ?? fontManager.loadFont.bind(fontManager)
   const _getViewportSize =
@@ -242,7 +243,7 @@ export function createEditor(options?: EditorOptions) {
     // A new document's first page takes Figma's background for the interface theme the app gives;
     // a page that already has one keeps it.
     const firstPage = _graph.getPages()[0]
-    if (options?.state?.theme && !hasStoredBackground(firstPage)) {
+    if (storeDefaultPageBackground && options?.state?.theme && !hasStoredBackground(firstPage)) {
       setDefaultPageBackground(_graph, firstPage, options.state.theme)
       options.state.pageColor = getPageColor(firstPage)
     }
@@ -286,7 +287,7 @@ export function createEditor(options?: EditorOptions) {
   const viewport = createViewportActions(ctx)
   const selection = createSelectionActions(ctx)
   const shaderFrames = createShaderFrames(ctx, options)
-  const pages = createPageActions(ctx, shaderFrames)
+  const pages = createPageActions(ctx, shaderFrames, storeDefaultPageBackground)
   const guides = createGuideActions(ctx)
   const designIssues = createDesignIssueActions(ctx)
   const structure = createStructureActions(ctx)

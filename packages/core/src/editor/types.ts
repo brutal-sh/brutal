@@ -269,6 +269,8 @@ export interface EditorOptions {
   /** What draws shader frames, which needs a GPU; without one, saved frames stay. */
   shaderRasterizer?: ShaderRasterizer | null
   skipInitialGraphSetup?: boolean
+  /** Write a fixed theme background onto new editor pages. Defaults to true. */
+  storeDefaultPageBackground?: boolean
 }
 
 export interface EditorContext {

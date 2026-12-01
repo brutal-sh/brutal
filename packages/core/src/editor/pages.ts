@@ -84,7 +84,11 @@ export function componentSetPages(graph: SceneGraph, pageId: string): string[] {
   return [...pages]
 }
 
-export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
+export function createPageActions(
+  ctx: EditorContext,
+  drawing: PageDrawing | undefined,
+  storeDefaultPageBackground: boolean
+) {
   const pageViewportStore = createPageViewportStore(ctx)
   const pageLayouts = createPageLayouts(ctx)
   function getPageCanvasColor(pageId: string) {
@@ -346,7 +350,7 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     const pages = ctx.graph.getPages()
     const pageName = name ?? `Page ${pages.length + 1}`
     const page = ctx.graph.addPage(pageName)
-    setDefaultPageBackground(ctx.graph, page, ctx.state.theme)
+    if (storeDefaultPageBackground) setDefaultPageBackground(ctx.graph, page, ctx.state.theme)
     void switchPage(page.id)
     return page.id
   }

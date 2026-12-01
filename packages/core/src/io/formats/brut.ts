@@ -1,9 +1,12 @@
+import { isEqual, omit } from 'es-toolkit'
 import { fromUint8Array, isValid, toUint8Array } from 'js-base64'
 import * as v from 'valibot'
 
 import { omitUnreferencedFigImages } from '@open-pencil/fig'
 import { parsePenDocument } from '@open-pencil/pen'
+import type { SceneGraph } from '@open-pencil/scene-graph'
 
+import { CANVAS_BG_COLOR } from '#core/constants'
 import type { FigWriteOptions, IOContext, IOFormatAdapter } from '#core/io/types'
 import { loadDocumentFonts } from '#core/text/font/document/load'
 
@@ -25,6 +28,29 @@ const documentSchema = v.strictObject({
     v.check((value) => isValid(value))
   )
 })
+
+const legacyDefaultBackground = {
+  r: Math.fround(CANVAS_BG_COLOR.r),
+  g: Math.fround(CANVAS_BG_COLOR.g),
+  b: Math.fround(CANVAS_BG_COLOR.b),
+  a: Math.fround(CANVAS_BG_COLOR.a)
+}
+
+/** Earlier native saves inserted the FIG default as a color without any authored paints. */
+function restoreInheritedBackgrounds(graph: SceneGraph): void {
+  for (const page of graph.getPages()) {
+    const fig = page.source.fig
+    const { backgroundColor, backgroundPaints } = fig.rawNodeFields
+    if (backgroundPaints !== undefined || !isEqual(backgroundColor, legacyDefaultBackground))
+      continue
+    graph.updateNode(page.id, {
+      source: {
+        ...page.source,
+        fig: { ...fig, rawNodeFields: omit(fig.rawNodeFields, ['backgroundColor']) }
+      }
+    })
+  }
+}
 
 export const brutFormat: IOFormatAdapter<'brut'> = {
   id: 'brut',
@@ -48,6 +74,7 @@ export const brutFormat: IOFormatAdapter<'brut'> = {
     const { buffer } = toUint8Array(envelope.output.archive)
     if (!(buffer instanceof ArrayBuffer)) throw new Error('Invalid Brutal document archive.')
     const graph = await parseFigFile(buffer, { populate: 'first-page' })
+    restoreInheritedBackgrounds(graph)
     await loadDocumentFonts(graph, input)
     return { graph, sourceFormat: 'brut' }
   },
@@ -57,7 +84,8 @@ export const brutFormat: IOFormatAdapter<'brut'> = {
       renderer: context?.renderer,
       pageId: options?.thumbnailPageId,
       renderHeadlessThumbnail: options?.renderThumbnail,
-      documentName: options?.documentName
+      documentName: options?.documentName,
+      preserveUnsetPageBackgrounds: true
     })
     const savedArchive = await omitUnreferencedFigImages(archive)
     return {

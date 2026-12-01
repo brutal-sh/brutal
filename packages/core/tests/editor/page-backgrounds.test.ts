@@ -145,6 +145,31 @@ describe('new page backgrounds follow the interface theme', () => {
     }
   })
 
+  test('editor pages can follow theme switches until the user paints them', async () => {
+    const graph = new SceneGraph()
+    const first = graph.getPages()[0]
+    const state = createDefaultEditorState(first.id)
+    state.theme = 'dark'
+    const editor = createEditor({ graph, state, storeDefaultPageBackground: false })
+    try {
+      expect(editor.state.pageColor).toEqual(dark)
+      editor.setInterfaceTheme('light')
+      expect(editor.state.pageColor).toEqual(light)
+
+      await editor.switchPage(editor.addPage('Second'))
+      editor.setInterfaceTheme('dark')
+      expect(editor.state.pageColor).toEqual(dark)
+      editor.setPageColor(red)
+
+      editor.setInterfaceTheme('light')
+      expect(editor.state.pageColor).toEqual(red)
+      await editor.switchPage(first.id)
+      expect(editor.state.pageColor).toEqual(light)
+    } finally {
+      editor.dispose()
+    }
+  })
+
   test('a supplied document keeps the background its page has', () => {
     const graph = importedGraph()
     const state = createDefaultEditorState(graph.getPages()[0].id)

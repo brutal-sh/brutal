@@ -6,6 +6,8 @@ import { type Fill, SceneGraph } from '@open-pencil/scene-graph'
 import { withIcon } from '@open-pencil/scene-graph/icons'
 import { computeImageHash } from '@open-pencil/scene-graph/images'
 
+import { CANVAS_BG_COLOR } from '#core/constants'
+import { hasStoredBackground, setPageBackgrounds } from '#core/figma-api/page-backgrounds'
 import { BUILTIN_IO_FORMATS } from '#core/io/formats'
 import { exportFigFile } from '#core/io/formats/fig'
 import { IORegistry } from '#core/io/registry'
@@ -89,6 +91,28 @@ async function saveBrut(graph: SceneGraph): Promise<string> {
   if (typeof saved.data !== 'string') throw new Error('Expected a native JSON document')
   return saved.data
 }
+
+test('restores inherited backgrounds from older saves without losing authored page paint', async () => {
+  const graph = new SceneGraph()
+  const explicit = graph.addPage('Fixed light color')
+  setPageBackgrounds(graph, explicit, [
+    { type: 'SOLID', color: CANVAS_BG_COLOR, opacity: 1, visible: true }
+  ])
+  const legacyColor = graph.addPage('Imported FIG color')
+  const navy = { r: 0.125, g: 0.25, b: 0.375, a: 1 }
+  legacyColor.source.fig.rawNodeFields.backgroundColor = navy
+
+  const archive = await exportFigFile(graph)
+  const legacy = JSON.stringify({ format: 'brutal', version: 1, archive: fromUint8Array(archive) })
+  const { graph: opened } = await readBrut(legacy)
+  const { graph: reopened } = await readBrut(await saveBrut(opened))
+  for (const candidate of [opened, reopened]) {
+    const [inherited, authored, imported] = candidate.getPages()
+    expect(hasStoredBackground(inherited)).toBe(false)
+    expect(authored.source.fig.rawNodeFields.backgroundPaints).toHaveLength(1)
+    expect(imported.source.fig.rawNodeFields.backgroundColor).toEqual(navy)
+  }
+})
 
 test('leaves a removed image in the live cache but omits it from a native save', async () => {
   const graph = new SceneGraph()
