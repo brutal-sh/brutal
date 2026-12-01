@@ -322,7 +322,7 @@ pub async fn browser_preview_extract(
     if location.loading || location.url.as_ref() != Some(&target) {
         return Err("Wait for the page to finish loading, then import again.".into());
     }
-    let result = extract::page(&view, &request_id, selected.unwrap_or(false), &target).await?;
+    let result = extract::page(&view, &request_id, selected.unwrap_or(false), &target, None).await?;
     let location = page_url::read(&view).await?;
     if NAVIGATION_GENERATION.load(Ordering::SeqCst) != generation
         || CAPTURE_GENERATION.load(Ordering::SeqCst) != cancellation

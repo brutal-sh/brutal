@@ -2,23 +2,28 @@ use serde::Deserialize;
 use tauri::{webview::WebviewBuilder, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl};
 
 use super::{
+    extract, page_url,
+    picker::{self, PickerAction},
     policy::{preview_url, require_editor, DockBounds, CANVAS_BROWSER_PREFIX},
     validate_bounds, viewport,
 };
 
 fn session_label(session: &str) -> Result<String, String> {
-    if session.len() != 36
-        || !session.bytes().enumerate().all(|(index, byte)| {
+    if !valid_identifier(session) {
+        return Err("Invalid canvas browser session.".into());
+    }
+    Ok(format!("{CANVAS_BROWSER_PREFIX}{session}"))
+}
+
+fn valid_identifier(value: &str) -> bool {
+    value.len() == 36
+        && value.bytes().enumerate().all(|(index, byte)| {
             if matches!(index, 8 | 13 | 18 | 23) {
                 byte == b'-'
             } else {
                 byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()
             }
         })
-    {
-        return Err("Invalid canvas browser session.".into());
-    }
-    Ok(format!("{CANVAS_BROWSER_PREFIX}{session}"))
 }
 
 #[derive(Deserialize)]
@@ -84,6 +89,65 @@ pub enum CanvasBrowserAction {
     Back,
     Forward,
     Reload,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CanvasBrowserDragAction {
+    Start,
+    Stop,
+    Read,
+    Extract,
+}
+
+/// The editor can import only the element held by the named native page's current drag.
+#[tauri::command]
+pub async fn canvas_browser_drag(
+    app: tauri::AppHandle,
+    webview: Webview,
+    session: String,
+    request_id: String,
+    token: String,
+    action: CanvasBrowserDragAction,
+) -> Result<serde_json::Value, String> {
+    require_editor(webview.label())?;
+    if !valid_identifier(&token) {
+        return Err("Invalid element drag identifier.".into());
+    }
+    let view = app
+        .get_webview(&session_label(&session)?)
+        .ok_or("Open the browser on the canvas first.")?;
+    let current = page_url::read(&view).await?;
+    let url = current
+        .url
+        .filter(|_| !current.loading)
+        .ok_or("Wait for the browser to finish loading.")?;
+    let target = preview_url(url.as_str(), app.config().build.dev_url.as_ref())?;
+    let result = match action {
+        CanvasBrowserDragAction::Extract => {
+            extract::page(&view, &request_id, true, &target, Some(&token)).await?
+        }
+        action => {
+            let picker_action = match action {
+                CanvasBrowserDragAction::Start => PickerAction::Start,
+                CanvasBrowserDragAction::Stop => PickerAction::Stop,
+                CanvasBrowserDragAction::Read => PickerAction::Read,
+                CanvasBrowserDragAction::Extract => unreachable!(),
+            };
+            picker::update_scoped(&view, &request_id, picker_action, None, Some(&token)).await?
+        }
+    };
+    let after = page_url::read(&view).await?;
+    if after.loading
+        || after.url.as_ref() != Some(&target)
+        || result.get("url").and_then(|value| value.as_str()) != Some(target.as_str())
+    {
+        return Err("The browser page changed during the drag. Try again.".into());
+    }
+    if matches!(action, CanvasBrowserDragAction::Extract) {
+        webview.set_focus().map_err(|error| error.to_string())?;
+    }
+    Ok(result)
 }
 
 #[tauri::command]

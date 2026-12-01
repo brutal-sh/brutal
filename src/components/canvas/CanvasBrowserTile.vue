@@ -13,12 +13,16 @@ import {
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
 import IconButton from '@/components/ui/button/IconButton.vue'
 
-const { browser, canvas, view, suspended, chromeGeometry } = defineProps<{
+import type { useCanvasBrowserDrag } from './useCanvasBrowserDrag'
+
+const { browser, canvas, view, suspended, chromeGeometry, drag, readOnly } = defineProps<{
   browser: Rect & { id: string; name: string; url: string }
   canvas: HTMLCanvasElement
   view: ViewportTransform
   suspended: boolean
   chromeGeometry: string
+  drag: ReturnType<typeof useCanvasBrowserDrag>
+  readOnly: boolean
 }>()
 const live = ref(false)
 const error = ref('')
@@ -58,6 +62,7 @@ function scheduleSync() {
     running = true
     const revision = requested
     const placement = currentPlacement()
+    if (!placement) drag.stop(browser.id)
     try {
       await session.sync(placement)
       if (!disposed && revision === requested) {
@@ -100,6 +105,7 @@ watch(
 )
 
 function navigate(action: 'back' | 'forward' | 'reload') {
+  drag.stop(browser.id)
   error.value = ''
   void session.action(action).catch((reason: unknown) => {
     error.value = String(reason)
@@ -109,6 +115,7 @@ function navigate(action: 'back' | 'forward' | 'reload') {
 onScopeDispose(() => {
   disposed = true
   cancelAnimationFrame(frame)
+  drag.stop(browser.id)
   void session.dispose().catch((reason: unknown) => console.warn('[Canvas browser]', reason))
 })
 </script>
@@ -127,6 +134,16 @@ onScopeDispose(() => {
     >
       <span class="min-w-0 flex-1 truncate text-xs" :title="browser.url">{{ browser.name }}</span>
       <template v-if="live && placed">
+        <IconButton
+          label="Drag an element to the canvas"
+          size="sm"
+          toggle
+          :active="drag.activeId.value === browser.id"
+          :disabled="readOnly"
+          @click="drag.toggle(browser.id, session, () => body?.getBoundingClientRect())"
+        >
+          <icon-lucide-mouse-pointer-square-dashed class="size-3.5" />
+        </IconButton>
         <IconButton label="Go back" size="sm" @click="navigate('back')">
           <icon-lucide-arrow-left class="size-3.5" />
         </IconButton>

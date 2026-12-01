@@ -31,7 +31,15 @@ export const browserPickerSchema = v.strictObject({
   url: v.pipe(v.string(), v.url(), v.maxLength(8192)),
   picking: v.boolean(),
   pick: v.nullable(selectionSchema),
-  action: v.nullable(v.picklist(['import', 'capture']))
+  action: v.nullable(v.picklist(['import', 'capture'])),
+  drop: v.optional(
+    v.strictObject({
+      x: coordinateSchema,
+      y: coordinateSchema,
+      viewportWidth: v.pipe(dimensionSchema, v.minValue(1)),
+      viewportHeight: v.pipe(dimensionSchema, v.minValue(1))
+    })
+  )
 })
 export type BrowserPickerState = v.InferOutput<typeof browserPickerSchema>
 export type BrowserSelection = NonNullable<BrowserPickerState['pick']>

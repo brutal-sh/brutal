@@ -82,3 +82,24 @@ test('page-root capture stays outside a selected frame and Undo restores that se
   editor.redoAction()
   expect(editor.graph.getNode(created[0])?.parentId).toBe(editor.state.currentPageId)
 })
+
+test('a prepared drop targets the frame under the cursor and can be undone in one step', () => {
+  const { editor, parent, snapshot } = fixture()
+  const destination = editor.graph.createNode('FRAME', editor.state.currentPageId, {
+    x: 250,
+    y: 125,
+    width: 400,
+    height: 300
+  })
+  const [id] = editor.pastePreparedSnapshot(
+    snapshot,
+    { x: 450, y: 275 },
+    'Import browser element',
+    { parentId: destination.id }
+  )
+  expect(editor.graph.getNode(id)).toMatchObject({ parentId: destination.id, x: 100, y: 75 })
+  expect(editor.graph.getChildren(id)[0].text).toBe('Editable')
+  editor.undoAction()
+  expect(editor.graph.getChildren(destination.id)).toHaveLength(0)
+  expect([...editor.state.selectedIds]).toEqual([parent.id])
+})

@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::time::{Instant, sleep, timeout_at};
+use tokio::time::{sleep, timeout_at, Instant};
 
 const SCRIPT: &str = include_str!("extract.js");
 const IDENTIFY_RASTER: &str = include_str!("identify-raster.js");
@@ -28,18 +28,24 @@ pub async fn page(
     request_id: &str,
     selected: bool,
     target: &url::Url,
+    drag_token: Option<&str>,
 ) -> Result<serde_json::Value, String> {
     let argument = serde_json::to_string(request_id).map_err(|e| e.to_string())?;
     let url = serde_json::to_string(target.as_str()).map_err(|e| e.to_string())?;
+    let drag = drag_token.is_some();
+    let drag_token = serde_json::to_string(&drag_token).map_err(|e| e.to_string())?;
     let macos = cfg!(target_os = "macos");
     let run = |phase| {
-        evaluate(
-            view,
-            format!(
-                "(() => {{ {IDENTIFY_RASTER}\nreturn ({SCRIPT})({argument}, {selected}, \"{phase}\", {url}, {macos}); }})()"
-            ),
-            request_id,
-        )
+        let script = format!(
+            "(() => {{ {IDENTIFY_RASTER}\nreturn ({SCRIPT})({argument}, {selected}, \"{phase}\", {url}, {macos}, {drag_token}); }})()"
+        );
+        async move {
+            if drag {
+                evaluate_drag(view, script, request_id).await
+            } else {
+                evaluate(view, script, request_id).await
+            }
+        }
     };
     let first = run("prepare").await?;
     if first.get("pendingImages").and_then(|value| value.as_bool()) != Some(true) {
@@ -61,6 +67,68 @@ pub async fn page(
     }
     // A slow or broken image is still reported by the final extractor at its own element path.
     run("finish").await
+}
+
+/// Keep the trusted gesture receipt in a JavaScript world the site cannot modify.
+#[cfg(target_os = "macos")]
+pub(super) async fn evaluate_drag(
+    view: &tauri::Webview,
+    script: String,
+    request_id: &str,
+) -> Result<serde_json::Value, String> {
+    use block2::RcBlock;
+    use objc2::{runtime::AnyObject, MainThreadMarker};
+    use objc2_foundation::{NSError, NSString};
+    use objc2_web_kit::{WKContentWorld, WKWebView};
+    use std::cell::RefCell;
+
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let script = format!("JSON.stringify({script})");
+    view.with_webview(move |native| {
+        let Some(mtm) = MainThreadMarker::new() else {
+            let _ = sender.send(Err("Browser drag needs the main thread."));
+            return;
+        };
+        let pending = RefCell::new(Some(sender));
+        let completion = RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+            let result = if error.is_null() {
+                unsafe { value.as_ref() }
+                    .and_then(AnyObject::downcast_ref::<NSString>)
+                    .map(ToString::to_string)
+                    .ok_or("The browser returned an invalid drag response.")
+            } else {
+                Err("The browser could not read the dragged element. Try again.")
+            };
+            if let Some(sender) = pending.borrow_mut().take() {
+                let _ = sender.send(result);
+            }
+        });
+        // The entire operation, including the callback, stays on WebKit's main thread.
+        unsafe {
+            let view = &*native.inner().cast::<WKWebView>();
+            view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                &NSString::from_str(&script),
+                None,
+                &WKContentWorld::defaultClientWorld(mtm),
+                Some(&completion),
+            );
+        }
+    })
+    .map_err(|error| error.to_string())?;
+    let result = tokio::time::timeout(Duration::from_secs(5), receiver)
+        .await
+        .map_err(|_| "The browser drag response timed out.")?
+        .map_err(|_| "The browser closed before the drag finished.")??;
+    validate_result(&result, request_id)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) async fn evaluate_drag(
+    _view: &tauri::Webview,
+    _script: String,
+    _request_id: &str,
+) -> Result<serde_json::Value, String> {
+    Err("Dragging elements from live canvas browsers requires macOS.".into())
 }
 
 pub(super) async fn evaluate(

@@ -1,11 +1,15 @@
 import { invoke } from '@tauri-apps/api/core'
 import { platform } from '@tauri-apps/plugin-os'
+import * as v from 'valibot'
 
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
 import type { EditorStore } from '@/app/editor/active-store'
 import { IS_TAURI } from '@/constants'
+
+import { validateExtractedPage } from './dom/schema'
+import { browserPickerSchema } from './picker/schema'
 
 export const supportsCanvasBrowsers = IS_TAURI && platform() === 'macos'
 export const CANVAS_BROWSER_HEADER_HEIGHT = 32
@@ -100,6 +104,18 @@ export function createCanvasBrowserSession(url: string) {
     return next
   }
 
+  async function drag(token: string, action: 'start' | 'stop' | 'read') {
+    if (disposed) throw new Error('The canvas browser closed.')
+    const requestId = crypto.randomUUID()
+    const result = v.safeParse(
+      browserPickerSchema,
+      await enqueue('canvas_browser_drag', { requestId, token, action })
+    )
+    if (!result.success || result.output.requestId !== requestId)
+      throw new Error('The browser returned an expired element selection.')
+    return result.output
+  }
+
   return {
     sync(placement: CanvasBrowserPlacement | null) {
       if (disposed) return Promise.resolve()
@@ -108,6 +124,16 @@ export function createCanvasBrowserSession(url: string) {
     action(action: Exclude<CanvasBrowserAction, 'close'>) {
       if (disposed) return Promise.resolve()
       return enqueue('canvas_browser_action', { action })
+    },
+    drag,
+    async extractDrag(token: string, url: string) {
+      if (disposed) throw new Error('The canvas browser closed.')
+      const requestId = crypto.randomUUID()
+      return validateExtractedPage(
+        await enqueue('canvas_browser_drag', { requestId, token, action: 'extract' }),
+        requestId,
+        url
+      )
     },
     dispose() {
       disposed = true

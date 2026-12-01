@@ -6,6 +6,7 @@ import { captureGraphCheckpoint } from '@open-pencil/scene-graph/checkpoint'
 import { attachedConnectors } from '@open-pencil/scene-graph/connectors'
 import { getAxisAlignedBoundsInParent } from '@open-pencil/scene-graph/coordinate'
 import { cycleSafeParent } from '@open-pencil/scene-graph/instances'
+import { CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 
 import { parseOpenPencilClipboard } from '#core/clipboard'
@@ -40,6 +41,7 @@ import type { EditorContext } from './types'
 type PasteOptions = {
   replaceSelection?: boolean
   atPageRoot?: boolean
+  parentId?: string
   penClipboard?: {
     resolveImages: NonNullable<Parameters<typeof readPenClipboard>[2]>
     isCurrent: () => boolean
@@ -196,9 +198,19 @@ export function createClipboardActions(ctx: EditorContext) {
     snapshot: ClipboardSnapshot,
     cursorPos?: Vector,
     label = 'Paste',
-    options: Pick<PasteOptions, 'atPageRoot'> = {}
+    options: Pick<PasteOptions, 'atPageRoot' | 'parentId'> = {}
   ) {
     if (snapshot.properties) throw new Error('Property snapshots cannot be inserted as layers')
+    if (options.parentId) {
+      const target = ctx.graph.getNode(options.parentId)
+      if (
+        !target ||
+        ctx.graph.pageOf(target.id) !== ctx.state.currentPageId ||
+        !CONTAINER_TYPES.has(target.type) ||
+        !acceptsChildren(ctx, target.id)
+      )
+        throw new Error('The selected destination cannot accept these layers')
+    }
     const checkpoint = captureGraphCheckpoint(ctx.graph)
     const selection = new Set(ctx.state.selectedIds)
     try {
@@ -337,7 +349,7 @@ export function createClipboardActions(ctx: EditorContext) {
     )
     const pasteTarget = cycleSafeParent(
       ctx.graph,
-      options.atPageRoot ? ctx.state.currentPageId : requestedTarget,
+      options.atPageRoot ? ctx.state.currentPageId : (options.parentId ?? requestedTarget),
       pastedComponentIds(ctx.graph, [...nodes, ...dependencies])
     )
     if (!prepareSlotEdits(ctx, [pasteTarget])) return created

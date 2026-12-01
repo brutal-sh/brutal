@@ -17,14 +17,29 @@ pub(super) async fn update(
     action: PickerAction,
     index: Option<usize>,
 ) -> Result<serde_json::Value, String> {
+    update_scoped(view, request_id, action, index, None).await
+}
+
+pub(super) async fn update_scoped(
+    view: &tauri::Webview,
+    request_id: &str,
+    action: PickerAction,
+    index: Option<usize>,
+    drag_token: Option<&str>,
+) -> Result<serde_json::Value, String> {
     if matches!(action, PickerAction::Select) && !index.is_some_and(|value| value < 64) {
         return Err("Choose an available element breadcrumb.".into());
     }
     let argument = serde_json::to_string(&serde_json::json!({
-        "requestId": request_id, "action": action, "index": index
+        "requestId": request_id, "action": action, "index": index, "dragToken": drag_token
     }))
     .map_err(|e| e.to_string())?;
-    extract::evaluate(view, format!("({SCRIPT})({argument})"), request_id).await
+    let script = format!("({SCRIPT})({argument})");
+    if drag_token.is_some() {
+        extract::evaluate_drag(view, script, request_id).await
+    } else {
+        extract::evaluate(view, script, request_id).await
+    }
 }
 
 pub(super) async fn stage(

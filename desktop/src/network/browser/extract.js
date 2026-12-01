@@ -1,5 +1,5 @@
 // Fixed native operation. The picker can target an existing element; callers supply no page script or selector.
-function extractPage(requestId, selected = false, phase = 'extract', expectedURL = location.href, macOS = false) {
+function extractPage(requestId, selected = false, phase = 'extract', expectedURL = location.href, macOS = false, dragToken = null) {
   const imageStateKey = '__openPenImportImages'
   const rasterRegistryKey = '__openPenImportRasterRegions'
   const rasterRegions = new Map()
@@ -730,7 +730,10 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   }
   try {
     if (location.href !== expectedURL) throw new Error('The preview changed during extraction. Import again.')
-    const picked = selected ? window.__openPenElementPicker?.root() : null
+    const picker = window.__openPenElementPicker
+    const picked = dragToken ? picker?.draggedRoot(dragToken) : selected ? picker?.root() : null
+    if (dragToken && (!picked || picked === document.body))
+      throw new Error('The dragged element is no longer available. Try dragging it again.')
     if (selected && !picked) throw new Error('The element selection is no longer available. Select it again.')
     const selection = picked === document.body ? null : picked
     const root = selection ?? document.body
@@ -801,7 +804,10 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       }, 30000)
       manifest.rasterRegions = [...rasterRegions].map(([nodeId, region]) => ({ nodeId, kind: region.kind }))
     }
-    return { version: 1, requestId, url: location.href, title: document.title.slice(0, 256),
+    const title = dragToken && selection
+      ? selection.getAttribute('aria-label')?.trim() || selection.id || selection.tagName.toLowerCase()
+      : document.title
+    return { version: 1, requestId, url: location.href, title: title.slice(0, 256),
       width, height, viewportWidth: innerWidth, viewportHeight: innerHeight,
       background: selection ? 'rgba(0, 0, 0, 0)' : background === 'rgba(0, 0, 0, 0)' ? 'rgb(255, 255, 255)' : background,
       nodes: orderedNodes, diagnostics, ...manifest }

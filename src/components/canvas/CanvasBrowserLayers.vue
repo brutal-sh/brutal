@@ -11,6 +11,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
 
 import CanvasBrowserTile from './CanvasBrowserTile.vue'
+import { useCanvasBrowserDrag } from './useCanvasBrowserDrag'
 
 const { canvas, view } = defineProps<{
   canvas: HTMLCanvasElement
@@ -40,6 +41,8 @@ const browsers = computed(() => {
     ]
   })
 })
+const browserIds = computed(() => new Set(browsers.value.map((browser) => browser.id)))
+const drag = useCanvasBrowserDrag(canvas, store, () => browserIds.value)
 if (supportsCanvasBrowsers)
   useMutationObserver(
     document.body,
@@ -59,6 +62,8 @@ if (supportsCanvasBrowsers)
     :browser="browser"
     :canvas="canvas"
     :view="view"
+    :drag="drag"
+    :read-only="store.state.readOnly"
     :chrome-geometry="chromeGeometry"
     :suspended="overlay || visibility !== 'visible' || store.state.preparation !== null"
   />

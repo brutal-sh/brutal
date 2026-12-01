@@ -1,0 +1,160 @@
+import { useEventListener, useIntervalFn } from '@vueuse/core'
+import { computed, onScopeDispose, shallowRef, watch } from 'vue'
+
+import type { createCanvasBrowserSession } from '@/app/browser-preview/canvas-layers'
+import { browserImportTarget } from '@/app/browser-preview/dom/placement'
+import type { EditorStore } from '@/app/editor/active-store'
+import { toast } from '@/app/shell/ui'
+
+type Session = ReturnType<typeof createCanvasBrowserSession>
+type Drag = {
+  id: string
+  session: Session
+  token: string
+  bounds: () => DOMRect | undefined
+  url?: string
+  importing?: boolean
+}
+
+export function useCanvasBrowserDrag(
+  canvas: HTMLCanvasElement,
+  store: EditorStore,
+  browserIds: () => ReadonlySet<string>
+) {
+  const active = shallowRef<Drag | null>(null)
+  let reading = false
+
+  function stop(id?: string) {
+    const drag = active.value
+    if (!drag || (id && drag.id !== id)) return
+    active.value = null
+    void drag.session.drag(drag.token, 'stop').catch(() => undefined)
+  }
+
+  function report(error: unknown) {
+    toast.error(error instanceof Error ? error.message : String(error))
+  }
+
+  async function toggle(id: string, session: Session, bounds: Drag['bounds']) {
+    const same = active.value?.id === id
+    stop()
+    if (same || store.state.readOnly) return
+    const drag: Drag = { id, session, bounds, token: crypto.randomUUID() }
+    active.value = drag
+    try {
+      const state = await session.drag(drag.token, 'start')
+      if (active.value === drag) active.value = { ...drag, url: state.url }
+    } catch (error) {
+      if (active.value !== drag) return
+      stop(id)
+      report(error)
+    }
+  }
+
+  const { pause, resume } = useIntervalFn(
+    () => {
+      const drag = active.value
+      if (!drag?.url || drag.importing || reading) return
+      reading = true
+      void drag.session
+        .drag(drag.token, 'read')
+        .then((state) => {
+          if (active.value !== drag) return
+          if (!state.picking || state.url !== drag.url) {
+            stop(drag.id)
+          } else if (state.drop && drag.url) {
+            // A native child can receive the actual mouse release outside its viewport.
+            const bounds = drag.bounds()
+            if (!bounds) return
+            const { drop } = state
+            const x = bounds.left + (drop.x * bounds.width) / drop.viewportWidth
+            const y = bounds.top + (drop.y * bounds.height) / drop.viewportHeight
+            if (document.elementFromPoint(x, y) === canvas) void place(drag, drag.url, x, y)
+          }
+        })
+        .catch(() => {
+          if (active.value === drag) stop(drag.id)
+        })
+        .finally(() => {
+          reading = false
+        })
+    },
+    400,
+    { immediate: false }
+  )
+  watch(
+    () => !!active.value,
+    (armed) => (armed ? resume() : pause())
+  )
+
+  useEventListener(canvas, 'dragover', (event) => {
+    if (
+      !active.value?.url ||
+      active.value.importing ||
+      !event.isTrusted ||
+      !event.dataTransfer?.types.includes('text/plain') ||
+      store.state.readOnly
+    )
+      return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  })
+
+  useEventListener(canvas, 'drop', (event) => {
+    const drag = active.value
+    if (
+      !drag?.url ||
+      drag.importing ||
+      !event.isTrusted ||
+      event.dataTransfer?.getData('text/plain') !== `brutal-element:${drag.token}`
+    )
+      return
+    event.preventDefault()
+    void place(drag, drag.url, event.clientX, event.clientY)
+  })
+
+  async function place(drag: Drag, url: string, clientX: number, clientY: number) {
+    const rect = canvas.getBoundingClientRect()
+    const point = store.screenToCanvas(clientX - rect.left, clientY - rect.top)
+    for (const id of browserIds()) {
+      const bounds = store.graph.getAbsoluteBounds(id)
+      if (
+        point.x >= bounds.x &&
+        point.x < bounds.x + bounds.width &&
+        point.y >= bounds.y &&
+        point.y < bounds.y + bounds.height
+      )
+        return
+    }
+    const importing = { ...drag, importing: true }
+    active.value = importing
+    const isCurrent = () => active.value === importing
+    try {
+      const target = browserImportTarget(store, isCurrent, {
+        point,
+        parent: () => {
+          const hit = store.graph.hitTestDropTarget(
+            point.x,
+            point.y,
+            browserIds(),
+            store.state.currentPageId
+          )
+          return hit ? store.acceptingParent(hit.id) : store.state.currentPageId
+        }
+      })
+      const page = await drag.session.extractDrag(drag.token, url)
+      await target.place(page, isCurrent)
+    } catch (error) {
+      if (isCurrent()) report(error)
+    } finally {
+      if (isCurrent()) stop(drag.id)
+    }
+  }
+
+  useEventListener(window, 'keydown', (event) => {
+    if (event.key === 'Escape') stop()
+  })
+
+  onScopeDispose(() => stop())
+  return { activeId: computed(() => active.value?.id), toggle, stop }
+}
