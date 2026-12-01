@@ -2,6 +2,7 @@ import { isEqual } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { noteOfNode } from '@open-pencil/scene-graph/generated'
+import { ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
 import { createDefaultNode } from '@open-pencil/scene-graph/node-defaults'
 import {
   contentPluginData,
@@ -201,6 +202,7 @@ function inspectPluginContent(node: SceneNode, add: NodeProblem) {
           ? [OPEN_PENCIL_PLUGIN_DATA.shader]
           : []),
         OPEN_PENCIL_PLUGIN_DATA.nodeContext,
+        ...(ownsInstanceChildren(node) ? [OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren] : []),
         ...(node.type === 'FRAME' &&
         readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.slideOrder) !== undefined
           ? [OPEN_PENCIL_PLUGIN_DATA.slideOrder]

@@ -1,8 +1,17 @@
 import type { SceneGraph } from '../graph'
+import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '../plugin-data'
 import { withSyncedShaderPaints } from '../shaders/model'
 import type { SceneNode } from '../types'
 import { paintBindingTarget } from '../variables/fields'
 import { overriddenBindingField } from './overrides'
+
+/** A linked instance with its own child list, including an explicitly empty one. */
+export function ownsInstanceChildren(node: SceneNode): boolean {
+  return (
+    node.type === 'INSTANCE' &&
+    readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren) === true
+  )
+}
 
 /**
  * The main component an instance shows. An instance nested in another instance points at the

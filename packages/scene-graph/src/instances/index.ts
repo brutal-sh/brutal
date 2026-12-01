@@ -1,5 +1,6 @@
 import type { NodeCloneMode } from '../copy'
 import { syncNoteFields } from '../generated/notes/instances'
+import { noteOfNode } from '../generated/notes/model'
 import type { SceneGraph } from '../graph'
 import {
   SCRIPT_OVERRIDE_FIELDS,
@@ -15,6 +16,7 @@ import { keepOwnContentSize } from './content-size'
 import { createInstanceSyncContext, groupCopyRemovals, removeLeftoverCopies } from './copies'
 import { canCreateInstance } from './cycles'
 import { INSTANCE_OVERRIDE_FIELDS, INSTANCE_SYNC_PROPS } from './fields'
+import { ownsInstanceChildren } from './main-component'
 import {
   cloneInstanceOverrideState,
   getInstanceOverride,
@@ -33,7 +35,7 @@ import { enclosingInstanceOverrideFields, syncChildren } from './sync'
 
 export { canCreateInstance, createsComponentCycle, cycleSafeParent } from './cycles'
 export { detachInstance } from './detach'
-export { instanceMainComponent } from './main-component'
+export { instanceMainComponent, ownsInstanceChildren } from './main-component'
 export {
   INSTANCE_FOLLOWED_FIELDS,
   INSTANCE_OVERRIDE_FIELDS,
@@ -147,6 +149,8 @@ export function swapInstanceComponent(
   const component = graph.nodes.get(componentId)
   if (!instance || component?.type !== 'COMPONENT' || instance.type !== 'INSTANCE') return
   if (instance.parentId && !canCreateInstance(graph, componentId, instance.parentId)) return
+  const ownsChildren = ownsInstanceChildren(instance)
+  if (ownsChildren && (scriptOfNode(component) || noteOfNode(component))) return
 
   const previousComponent = instance.componentId ? graph.nodes.get(instance.componentId) : undefined
   recordNestedSwap(graph, instance, componentId)
@@ -166,6 +170,10 @@ export function swapInstanceComponent(
     hasNodeInstanceOverride(instance.instanceOverrides, instance.id, instance.id, field)
   )
 
+  if (ownsChildren) {
+    graph.updateNode(instanceId, updates)
+    return
+  }
   const childIds = Array.from(instance.childIds)
   const slotContent = detachOwnedSlotContent(graph, instance)
   for (const childId of childIds) graph.deleteNode(childId)

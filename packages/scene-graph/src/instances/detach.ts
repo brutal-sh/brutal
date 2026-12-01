@@ -1,11 +1,23 @@
 import type { SceneGraph } from '../graph'
+import { OPEN_PENCIL_PLUGIN_DATA, withoutPluginData, withPluginData } from '../plugin-data'
 import type { SceneNode } from '../types'
-import { instanceMainComponent } from './main-component'
+import { instanceMainComponent, ownsInstanceChildren } from './main-component'
 import {
   copiedComponentLayerId,
   createInstanceOverrideState,
   setInstanceOverride
 } from './overrides'
+
+function inheritedAuthoredChildren(graph: SceneGraph, instance: SceneNode): boolean {
+  const seen = new Set<string>()
+  for (let source = instance.componentId; source && !seen.has(source);) {
+    seen.add(source)
+    const node = graph.getNode(source)
+    if (node && ownsInstanceChildren(node)) return true
+    source = node?.componentId ?? null
+  }
+  return false
+}
 
 /** Keep the copied layers, but make their links relative to the surviving instance. */
 function retainInstance(graph: SceneGraph, instance: SceneNode, outer: SceneNode): boolean {
@@ -50,7 +62,14 @@ function retainInstance(graph: SceneGraph, instance: SceneNode, outer: SceneNode
   keepClaims(instance, previous.self)
   keepClaims(instance, outer.instanceOverrides.descendants.get(instance.id))
   for (const child of graph.getChildren(instance.id)) relink(child)
-  graph.updateNode(instance.id, { componentId: mainId, instanceOverrides: overrides })
+  const pluginData = inheritedAuthoredChildren(graph, instance)
+    ? withPluginData(instance.pluginData, OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren, true)
+    : instance.pluginData
+  graph.updateNode(instance.id, {
+    componentId: mainId,
+    instanceOverrides: overrides,
+    pluginData
+  })
   return true
 }
 
@@ -64,6 +83,9 @@ export function detachInstance(graph: SceneGraph, instanceId: string): void {
       graph.updateNode(node.id, {
         type: 'FRAME',
         componentId: null,
+        pluginData: withoutPluginData(node.pluginData, [
+          OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren
+        ]),
         instanceOverrides: createInstanceOverrideState()
       })
     } else if (node.componentId !== null) {
@@ -76,6 +98,9 @@ export function detachInstance(graph: SceneGraph, instanceId: string): void {
   graph.updateNode(instanceId, {
     type: 'FRAME',
     componentId: null,
+    pluginData: withoutPluginData(instance.pluginData, [
+      OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren
+    ]),
     instanceOverrides: createInstanceOverrideState()
   })
 }

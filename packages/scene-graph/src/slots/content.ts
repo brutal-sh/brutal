@@ -1,6 +1,7 @@
 import { hasGeneratedContent } from '../generated'
 import type { SceneGraph } from '../graph'
 import { cloneChildrenWithMapping } from '../instances/clone'
+import { ownsInstanceChildren } from '../instances/main-component'
 import { getInstanceOverride, setInstanceOverride } from '../instances/overrides'
 import type { SceneNode } from '../types'
 import { ownsSlotContent, slotPropertyId } from './frames'
@@ -30,6 +31,7 @@ function nearestInstance(graph: SceneGraph, node: SceneNode): SceneNode | undefi
 export function slotScope(graph: SceneGraph, parentId: string): SlotScope {
   let current = graph.nodes.get(parentId)
   while (current) {
+    if (ownsInstanceChildren(current)) return { kind: 'free' }
     const propertyId = slotPropertyId(current)
     if (propertyId) {
       const instance = nearestInstance(graph, current)

@@ -14,7 +14,7 @@ import {
   unplacedCopy,
   type InstanceSyncContext
 } from './copies'
-import { ownsSelfFillField, sourceWithEffectiveFill } from './main-component'
+import { ownsInstanceChildren, ownsSelfFillField, sourceWithEffectiveFill } from './main-component'
 import {
   copiedComponentLayerId,
   hasInstanceOverride as hasNodeInstanceOverride,
@@ -226,7 +226,8 @@ export function syncChildren(
 
   const compParent = graph.nodes.get(compParentId)
   const instParent = graph.nodes.get(instParentId)
-  if (!compParent || !instParent || scriptOfNode(compParent)) return
+  if (!compParent || !instParent || scriptOfNode(compParent) || ownsInstanceChildren(instParent))
+    return
 
   const instChildMap = new Map<string, SceneNode>()
   const usedInstChildIds = new Set<string>()
@@ -287,7 +288,7 @@ export function syncChildren(
     updateSyncedProps(graph, instChild, updates)
 
     if (
-      compChild.childIds.length > 0 &&
+      (compChild.childIds.length > 0 || ownsInstanceChildren(compChild)) &&
       !hasNodeInstanceOverride(overrides, instParentId, instChild.id, 'componentId') &&
       // The component's frame is the authority on which slot this is; instance copies of
       // its bindings are not synced.

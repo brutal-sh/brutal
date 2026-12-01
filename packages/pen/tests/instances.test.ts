@@ -1,8 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 
-import type { PenNode } from '@open-pencil/pen'
+import { parsePenFile, writePenFile, type PenNode } from '@open-pencil/pen'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { hasInstanceOverride, syncInstance } from '@open-pencil/scene-graph/instances'
+import {
+  detachInstance,
+  hasInstanceOverride,
+  ownsInstanceChildren,
+  recordInstanceOverride,
+  syncInstance
+} from '@open-pencil/scene-graph/instances'
 
 import { expectDefined, getNodeOrThrow } from './helpers/assert'
 import { parseDocument } from './helpers/document'
@@ -61,6 +67,58 @@ describe('parsePenFile — instances', () => {
     expect(instance.type).toBe('INSTANCE')
     expect(instance.componentId).toBe('button')
     expect(graph.getChildren('plain').map((node) => node.componentId)).toEqual(['dot', 'label'])
+  })
+
+  test('copies follow authored instance children when edited and removed', () => {
+    const graph = parseDocument([
+      button,
+      {
+        ...card,
+        children: [
+          {
+            id: 'prototype',
+            type: 'ref',
+            ref: 'button',
+            children: [{ id: 'own', type: 'text', content: 'Original' }]
+          }
+        ]
+      },
+      { id: 'mirror', type: 'ref', ref: 'card' }
+    ])
+    const prototype = getNodeOrThrow(graph, 'prototype')
+    const copy = copyOf(graph, 'mirror', 'prototype')
+    const local = expectDefined(graph.getChildren(copy.id)[0], 'copied authored child')
+    expect(ownsInstanceChildren(prototype)).toBe(true)
+    expect(ownsInstanceChildren(copy)).toBe(false)
+    graph.updateNode(local.id, { text: 'Override on copy' })
+    recordInstanceOverride(graph, local.id, ['text'])
+
+    const saved = writePenFile(graph)
+    const reopened = parsePenFile(saved)
+    expect(getNodeOrThrow(reopened, 'own').text).toBe('Original')
+    const mirrored = copyOf(reopened, 'mirror', 'prototype')
+    expect(reopened.getChildren(mirrored.id).map((child) => child.text)).toEqual([
+      'Override on copy'
+    ])
+
+    const detached = parsePenFile(saved)
+    const retained = copyOf(detached, 'mirror', 'prototype')
+    detachInstance(detached, 'mirror')
+    syncInstance(detached, retained.id)
+    const detachedAgain = parsePenFile(writePenFile(detached))
+    expect(detachedAgain.getNode(retained.id)?.componentId).toBe('button')
+    expect(detachedAgain.getChildren(retained.id).map((child) => child.text)).toEqual([
+      'Override on copy'
+    ])
+
+    reopened.deleteNode('own')
+    syncInstance(reopened, 'mirror')
+    expect(reopened.getChildren(mirrored.id)).toEqual([])
+    const reopenedEmpty = parsePenFile(writePenFile(reopened))
+    const empty = getNodeOrThrow(reopenedEmpty, 'prototype')
+    expect(empty.componentId).toBe('button')
+    expect(ownsInstanceChildren(empty)).toBe(true)
+    expect(reopenedEmpty.getChildren(empty.id)).toEqual([])
   })
 
   test('replaces the component fields the ref sets, keeping the rest', () => {

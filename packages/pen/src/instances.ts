@@ -5,11 +5,16 @@ import { generateId, type SceneGraph, type SceneNode } from '@open-pencil/scene-
 import {
   detachInstance,
   INSTANCE_OVERRIDE_FIELDS,
+  ownsInstanceChildren,
   populateInstanceChildren,
   recordInstanceOverride,
   swapInstanceComponent
 } from '@open-pencil/scene-graph/instances'
-import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
+import {
+  OPEN_PENCIL_PLUGIN_DATA,
+  readPluginData,
+  withPluginData
+} from '@open-pencil/scene-graph/plugin-data'
 import { claimSlotContent, slotScope } from '@open-pencil/scene-graph/slots'
 
 import { PenImportError } from './compatibility'
@@ -214,6 +219,15 @@ function overrideLayer(
 function detachReplacingInstances(build: Build): void {
   const { graph } = build
   for (const id of build.replaced) {
+    if (graph.closest(id, ownsInstanceChildren))
+      throw new PenImportError([
+        {
+          code: 'unsupported-component',
+          path: `/instances/${id}/descendants`,
+          nodeId: id,
+          message: 'A replacement inside the local child list would detach a linked instance.'
+        }
+      ])
     for (let node = graph.getNode(id); node;) {
       if (node.type === 'INSTANCE') detachInstance(graph, node.id)
       node = node.parentId ? graph.getNode(node.parentId) : undefined
@@ -270,6 +284,25 @@ function inheritCopyFields(build: Build, root: SceneNode): void {
   }
 }
 
+function populateLocalChildren(build: Build, instance: SceneNode, children: PenNode[]): void {
+  build.graph.updateNode(instance.id, {
+    pluginData: withPluginData(
+      instance.pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren,
+      true
+    )
+  })
+  inAncestorThemes(build, instance, () => {
+    const theme = build.effective.get(instance.id)?.theme
+    const leave = theme ? build.ctx.enterTheme(theme) : undefined
+    try {
+      for (const child of children) createSceneNode(child, instance.id, build)
+    } finally {
+      leave?.()
+    }
+  })
+}
+
 /**
  * Fills each instance with copies of its component's layers, then applies its overrides. An
  * instance inside a component is filled first, so the copies made of it carry its layers and
@@ -290,7 +323,7 @@ export function populateInstances(build: Build): void {
     for (const nested of instances.keys()) {
       if (graph.isDescendant(nested, component.id)) populate(nested)
     }
-    populateInstanceChildren(graph, instance.id, component.id)
+    if (ref.children === undefined) populateInstanceChildren(graph, instance.id, component.id)
     const fields = build.effective.get(instance.id)
     if (fields?.type === 'note') {
       readNote(instance, fields, build)
@@ -298,6 +331,7 @@ export function populateInstances(build: Build): void {
     }
     recordOwnFields(graph, instance, ref)
     inheritCopyFields(build, instance)
+    if (ref.children !== undefined) populateLocalChildren(build, instance, ref.children)
     applyDescendants(build, instance, ref.descendants, populate)
     // Before anything copies this instance, so the copies are of what it became.
     detachReplacingInstances(build)
