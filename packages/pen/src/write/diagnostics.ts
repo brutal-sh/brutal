@@ -169,8 +169,7 @@ function hasExplicitDefault(node: SceneNode, field: keyof SceneNode): boolean {
 
 type NodeProblem = (field: string, message: string) => unknown
 
-function inspectPluginContent(node: SceneNode, add: NodeProblem) {
-  const shaders = readShaderPaints(node)
+function inspectPluginMetadataValidity(node: SceneNode, add: NodeProblem) {
   if (
     hasPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution) &&
     readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution) === undefined
@@ -195,6 +194,11 @@ function inspectPluginContent(node: SceneNode, add: NodeProblem) {
     add('script', 'Invalid Script metadata cannot be exported.')
   if (hasPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.note) && !noteOfNode(node))
     add('note', 'Invalid Note metadata cannot be exported.')
+}
+
+function inspectPluginContent(node: SceneNode, add: NodeProblem) {
+  inspectPluginMetadataValidity(node, add)
+  const shaders = readShaderPaints(node)
   if (
     contentPluginData(
       withoutPluginData(withoutWrittenBrowserMetadata(node), [

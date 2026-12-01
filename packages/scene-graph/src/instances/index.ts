@@ -139,6 +139,10 @@ export interface SwapInstanceOptions {
   keepName?: boolean
 }
 
+function supportsOwnedChildSwap(component: SceneNode): boolean {
+  return !scriptOfNode(component) && !noteOfNode(component)
+}
+
 export function swapInstanceComponent(
   graph: SceneGraph,
   instanceId: string,
@@ -150,7 +154,7 @@ export function swapInstanceComponent(
   if (!instance || component?.type !== 'COMPONENT' || instance.type !== 'INSTANCE') return
   if (instance.parentId && !canCreateInstance(graph, componentId, instance.parentId)) return
   const ownsChildren = ownsInstanceChildren(instance)
-  if (ownsChildren && (scriptOfNode(component) || noteOfNode(component))) return
+  if (ownsChildren && !supportsOwnedChildSwap(component)) return
 
   const previousComponent = instance.componentId ? graph.nodes.get(instance.componentId) : undefined
   recordNestedSwap(graph, instance, componentId)
@@ -170,15 +174,21 @@ export function swapInstanceComponent(
     hasNodeInstanceOverride(instance.instanceOverrides, instance.id, instance.id, field)
   )
 
-  if (ownsChildren) {
-    graph.updateNode(instanceId, updates)
-    return
-  }
+  if (ownsChildren) graph.updateNode(instanceId, updates)
+  else replaceInstanceChildren(graph, instance, componentId, updates)
+}
+
+function replaceInstanceChildren(
+  graph: SceneGraph,
+  instance: SceneNode,
+  componentId: string,
+  updates: Partial<SceneNode>
+): void {
   const childIds = Array.from(instance.childIds)
   const slotContent = detachOwnedSlotContent(graph, instance)
   for (const childId of childIds) graph.deleteNode(childId)
-  graph.updateNode(instanceId, updates)
-  cloneChildrenWithMapping(graph, componentId, instanceId)
+  graph.updateNode(instance.id, updates)
+  cloneChildrenWithMapping(graph, componentId, instance.id)
   restoreOwnedSlotContent(graph, instance, slotContent)
 }
 
