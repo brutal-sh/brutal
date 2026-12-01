@@ -12,7 +12,8 @@ import { getNodeLocalMatrix } from '@open-pencil/scene-graph/coordinate'
 import {
   OPEN_PENCIL_PLUGIN_DATA,
   OPEN_PENCIL_PLUGIN_ID,
-  readPluginData
+  readPluginData,
+  withPluginData
 } from '@open-pencil/scene-graph/plugin-data'
 
 import { parseDocument } from '../helpers/document'
@@ -25,6 +26,41 @@ function ordinary(type: SceneNode['type'] = 'RECTANGLE') {
 }
 
 describe('bounded .pen writer', () => {
+  test.each([undefined, 3])('retains the source and text of an imported browser group', (order) => {
+    const { graph, node } = ordinary('FRAME')
+    const source = {
+      pluginId: 'open-pen-browser',
+      key: 'source',
+      value: JSON.stringify({
+        url: 'http://127.0.0.1:62831/relay.html',
+        viewportWidth: 420,
+        viewportHeight: 278,
+        layout: 'fixed'
+      })
+    }
+    const { browserTextRendering, penSchemaVersion, slideOrder } = OPEN_PENCIL_PLUGIN_DATA
+    const text = graph.createNode('TEXT', node.id, {
+      text: 'Relay ready',
+      pluginData: withPluginData([], browserTextRendering, 'paragraph')
+    })
+    graph.updateNode(node.id, { pluginData: withPluginData([source], slideOrder, order) })
+    const root = graph.getNode(graph.rootId)
+    if (!root) throw new Error('Expected the document root')
+    graph.updateNode(root.id, {
+      pluginData: withPluginData(root.pluginData, penSchemaVersion, '2.26')
+    })
+
+    const reopened = parsePenFile(JSON.stringify(writePenDocument(graph)))
+    expect(reopened.getNode(node.id)?.pluginData).toContainEqual(source)
+    expect(readPluginData(reopened.getNode(node.id)?.pluginData, slideOrder)).toBe(order)
+    const reopenedText = reopened.getNode(text.id)
+    expect(reopenedText).toMatchObject({ text: 'Relay ready', parentId: node.id })
+    expect(readPluginData(reopenedText?.pluginData, browserTextRendering)).toBe('paragraph')
+
+    graph.updateNode(node.id, { pluginData: [{ ...source, value: '{"url":"incomplete"}' }] })
+    expect(() => writePenDocument(graph)).toThrow('Plugin content')
+  })
+
   test.each([
     { padding: [5, 10, 5, 10], mode: 'INDIVIDUAL' },
     { padding: [5, 10], mode: undefined }

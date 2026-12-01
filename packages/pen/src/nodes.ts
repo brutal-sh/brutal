@@ -26,11 +26,11 @@ import {
   parseSize
 } from './layout'
 import { PEN_FONT_SCOPE, type FontScopedPen } from './library-font-scope'
+import { readPenMetadata } from './metadata'
 import { readNote } from './notes'
 import { applyStroke, convertPaints, strokeFields } from './paints'
 import { isPlain, type PenPlacement } from './placement'
 import { penBrowserSchema, type PenNode, type PenOverride } from './schema'
-import { readPenSlideMetadata } from './slide-order'
 import { applyTextProps } from './text'
 import { unavailableLibraryAlias, type UnavailablePenContent } from './unavailable-library'
 import { bindIfVar, isVarRef, resolveBoolean, resolveNumber, type VarContext } from './variables'
@@ -409,7 +409,7 @@ export function* createSceneNodeSteps(
       return node.id
     }
     applyPenProperties(node, fields, build)
-    readPenSlideMetadata(node, pen.metadata)
+    readPenMetadata(node, pen.metadata)
     yield
     if (instanceOf) {
       build.graph.updateNode(node.id, { componentId: instanceOf.id })

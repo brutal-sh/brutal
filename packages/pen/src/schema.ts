@@ -17,10 +17,39 @@ import {
 
 export const PEN_PAGED_VERSION = '2.26'
 export const PEN_SLIDE_METADATA_TYPE = 'brutal:slide-order'
+export const PEN_BROWSER_SOURCE_METADATA_TYPE = 'brutal:browser-source'
+export const PEN_BROWSER_TEXT_METADATA_TYPE = 'brutal:browser-text'
+
+const browserSourceDimensionSchema = v.pipe(
+  v.number(),
+  v.finite(),
+  v.minValue(1),
+  v.maxValue(32768)
+)
+export const penBrowserSourceSchema = v.strictObject({
+  url: v.pipe(
+    v.string(),
+    v.maxLength(8192),
+    v.url(),
+    v.check((value) => value.startsWith('file:///') || httpBrowserAddress(value))
+  ),
+  viewportWidth: browserSourceDimensionSchema,
+  viewportHeight: browserSourceDimensionSchema,
+  layout: v.literal('fixed')
+})
 
 export const penSlideMetadataSchema = v.strictObject({
   type: v.literal(PEN_SLIDE_METADATA_TYPE),
-  order: v.pipe(v.number(), v.safeInteger(), v.minValue(0))
+  order: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+  browserSource: v.optional(penBrowserSourceSchema)
+})
+export const penBrowserSourceMetadataSchema = v.strictObject({
+  type: v.literal(PEN_BROWSER_SOURCE_METADATA_TYPE),
+  source: penBrowserSourceSchema
+})
+export const penBrowserTextMetadataSchema = v.strictObject({
+  type: v.literal(PEN_BROWSER_TEXT_METADATA_TYPE),
+  rendering: v.literal('paragraph')
 })
 
 function httpBrowserAddress(value: string): boolean {
@@ -89,8 +118,13 @@ export interface PenNode extends PenOverride {
   metadata?: unknown
 }
 
-function projectSlideMetadata(node: PenNode): PenNode {
-  if (node.type === 'frame' && v.safeParse(penSlideMetadataSchema, node.metadata).success)
+function projectNodeMetadata(node: PenNode): PenNode {
+  if (
+    (node.type === 'frame' &&
+      (v.is(penSlideMetadataSchema, node.metadata) ||
+        v.is(penBrowserSourceMetadataSchema, node.metadata))) ||
+    (node.type === 'text' && v.is(penBrowserTextMetadataSchema, node.metadata))
+  )
     return node
   const { metadata: _metadata, ...fields } = node
   return fields
@@ -373,7 +407,7 @@ function createPenSchemas(project: boolean) {
   })
 
   const nodeSchema: v.GenericSchema<unknown, PenNode> = project
-    ? v.pipe(nodeShape, v.transform(projectSlideMetadata))
+    ? v.pipe(nodeShape, v.transform(projectNodeMetadata))
     : nodeShape
 
   const variableScalarSchema = v.union([v.string(), v.number(), v.boolean()])

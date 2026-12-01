@@ -16,6 +16,7 @@ import {
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { vectorNetworkPaths } from '@open-pencil/scene-graph/vector-network'
 
+import { writePenMetadata } from '../metadata'
 import {
   PEN_PAGED_VERSION,
   penNodeSchema,
@@ -24,7 +25,6 @@ import {
   type PenNode,
   type PenVariable
 } from '../schema'
-import { writePenSlideMetadata } from '../slide-order'
 import { hasCanvasBrowser, writeBrowser } from './browser'
 import {
   documentDiagnostics,
@@ -229,7 +229,7 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
       name: node.name,
       context: readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.nodeContext),
       type: type ?? 'frame',
-      metadata: writePenSlideMetadata(node),
+      metadata: writePenMetadata(node),
       x,
       y,
       width: size(node, 'HORIZONTAL'),

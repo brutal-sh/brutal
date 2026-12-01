@@ -13,6 +13,8 @@ import {
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { fragmentShaderOf, readShaderPaints } from '@open-pencil/scene-graph/shaders'
 
+import { withoutWrittenBrowserMetadata } from '../metadata'
+
 export interface PenExportDiagnostic {
   nodeId?: string
   path: string
@@ -192,7 +194,7 @@ function inspectPluginContent(node: SceneNode, add: NodeProblem) {
     add('note', 'Invalid Note metadata cannot be exported.')
   if (
     contentPluginData(
-      withoutPluginData(node.pluginData, [
+      withoutPluginData(withoutWrittenBrowserMetadata(node), [
         ...(shaders.length > 0 && shaders.every((shader) => fragmentShaderOf(shader.preset))
           ? [OPEN_PENCIL_PLUGIN_DATA.shader]
           : []),
