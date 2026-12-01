@@ -110,12 +110,11 @@ async function attachBrowserStill() {
     !hasPreviewOverlay()
   attachingStill.value = true
   try {
-    const attached = await store.chatDraft.addCapturedImage(
+    await store.chatDraft.addCapturedImage(
       async () => new File([await session.captureFrame()], name, { type: 'image/png' }),
       isCurrent,
       toast.error
     )
-    if (attached && isCurrent()) toast.info('Browser still attached to Chat.')
   } finally {
     attachingStill.value = false
   }

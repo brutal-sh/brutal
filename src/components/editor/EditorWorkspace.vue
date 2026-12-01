@@ -49,6 +49,8 @@ import splitterTheme from '@/theme/splitter'
 
 import WorkspacePill from './WorkspacePill.vue'
 
+const MIN_CANVAS_WIDTH_FOR_AUTO_INSPECTOR = 540
+
 const emit = defineEmits<{
   openCommandPalette: []
   headerWidth: [width: number]
@@ -99,6 +101,7 @@ provide(openBrowserExportKey, async (path) => {
   else browserOpen.value = true
 })
 const canvasHost = useTemplateRef<HTMLElement>('canvasHost')
+const { width: canvasWidth } = useElementSize(canvasHost)
 const floatingComposer = useTemplateRef<HTMLElement>('floatingComposer')
 const { height: floatingComposerHeight } = useElementSize(floatingComposer)
 const sidebar = useTemplateRef<InstanceType<typeof SplitterPanel>>('sidebar')
@@ -176,7 +179,8 @@ const autoShowInspector = computed(
     commenting.value ||
     historyOpen.value ||
     advancedProperties.value ||
-    store.state.selectedIds.size > 0 ||
+    (store.state.selectedIds.size > 0 &&
+      (!splitBrowser.value || canvasWidth.value >= MIN_CANVAS_WIDTH_FOR_AUTO_INSPECTOR)) ||
     activeTab.value === 'code' ||
     activeTab.value === 'lint'
 )
@@ -353,7 +357,7 @@ const { pending: roomPending } = useRoomActions()
             :class="
               inspectorVisible && !compactInspectorCollapsed
                 ? 'right-[245px] @max-[540px]/canvas:group-data-[stack-inspector=true]/canvas:right-0'
-                : 'right-4 @max-[728px]/canvas:right-13'
+                : 'right-4 @max-[728px]/canvas:right-13 @max-[540px]/canvas:right-0'
             "
           />
         </div>

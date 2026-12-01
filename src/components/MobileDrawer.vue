@@ -63,14 +63,12 @@ const isOpen = computed(() => snap.value !== 'closed')
 function toggleTab(tab: DrawerTab) {
   if (getDrawerTab() === tab && isOpen.value) {
     snap.value = 'closed'
-    targetHeight.value = snapHeight('closed')
     return
   }
 
   setDrawerTab(tab)
   if (!isOpen.value) {
     snap.value = 'half'
-    targetHeight.value = snapHeight('half')
   }
 }
 
@@ -85,12 +83,13 @@ function snapHeight(s: Snap): number {
   }
 }
 
-const targetHeight = ref(snapHeight(snap.value))
+const dragHeight = ref<number | null>(null)
+const targetHeight = computed(() => dragHeight.value ?? snapHeight(snap.value))
 
 function onPan(_e: PointerEvent, info: PanInfo) {
   const maxHeight = snapHeight('full')
   const raw = snapHeight(snap.value) - info.offset.y
-  targetHeight.value = Math.max(headerH.value, Math.min(maxHeight, raw))
+  dragHeight.value = Math.max(headerH.value, Math.min(maxHeight, raw))
 }
 
 function onPanEnd(_e: PointerEvent, info: PanInfo) {
@@ -105,7 +104,7 @@ function onPanEnd(_e: PointerEvent, info: PanInfo) {
     else snap.value = 'closed'
   }
 
-  targetHeight.value = snapHeight(snap.value)
+  dragHeight.value = null
 }
 
 const drawerTransition = useMotionTransition({
