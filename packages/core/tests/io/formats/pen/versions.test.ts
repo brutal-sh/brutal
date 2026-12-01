@@ -14,6 +14,8 @@ import { ownsInstanceChildren, syncInstance } from '@open-pencil/scene-graph/ins
 import { withScript } from '@open-pencil/scene-graph/scripts'
 import { slotScope } from '@open-pencil/scene-graph/slots'
 
+import { buildFigmaClipboardHTML } from '#core/clipboard'
+
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 
 test('Core emits the current schema across document and export scopes without changing bounded interchange', async () => {
@@ -143,8 +145,8 @@ test.each([
   ['2.26', 'brut'],
   ['2.22', 'pen'],
   ['2.22', 'brut']
-])(
-  'reopens Pen %s authored instance children from .%s after writing Pen JSON',
+] as const)(
+  'reopens Pen %s authored instance children through normal .%s save',
   async (version, extension) => {
     const name = `component-instances.${extension}`
     const data = instanceFile(version, component, ordinaryRef, customRef, emptyRef)
@@ -165,8 +167,10 @@ test.each([
     expect(graph.getChildren('control').map((child) => child.text)).toEqual(['Updated component'])
     expect(graph.getChildren('empty')).toEqual([])
 
-    const saved = await io.writeDocument('pen', graph)
-    if (typeof saved.data !== 'string') throw new Error('Expected UTF-8 Pen output')
+    const saved = await io.writeDocument(extension, graph)
+    expect(saved.format).toBe(extension)
+    expect(saved.extension).toBe(extension)
+    if (typeof saved.data !== 'string') throw new Error('Expected editable JSON output')
     const archive = parsePenDocument(saved.data)
     expect(archive.version).toBe(version)
     const layers = version === '2.26' ? archive.children[0]?.children : archive.children
@@ -189,6 +193,22 @@ test.each([
     expect(reopened.getNode('authored')?.text).toBe('Edited locally')
   }
 )
+
+test('reports exports that cannot retain linked instance children and preserves the graph', async () => {
+  const { graph } = await io.readDocument({
+    name: 'instance.pen',
+    data: new TextEncoder().encode(instanceFile('2.26', component, customRef))
+  })
+  const instance = graph.getNode(customRef.id)
+  if (!instance) throw new Error('Expected the authored instance to open')
+  const error = 'has its own child list'
+  await expect(io.writeDocument('fig', graph)).rejects.toThrow(error)
+  await expect(buildFigmaClipboardHTML([instance], graph)).rejects.toThrow(error)
+  expect(graph.getNode(customRef.id)?.componentId).toBe(component.id)
+  expect(graph.getChildren(customRef.id).map((child) => child.text)).toEqual([
+    'Authored replacement'
+  ])
+})
 
 test('refuses unsupported combinations with authored instance children before opening', async () => {
   const ambiguous = { ...customRef, descendants: { default: { content: 'Ambiguous' } } }

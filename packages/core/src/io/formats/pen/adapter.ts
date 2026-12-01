@@ -204,7 +204,7 @@ function hasLegacyLine(node: PenOverride): boolean {
   )
 }
 
-async function penExportResult(graph: SceneGraph, options?: unknown): Promise<ExportResult> {
+export async function penExportResult(graph: SceneGraph, options?: unknown): Promise<ExportResult> {
   const config = options && typeof options === 'object' ? (options as PenWriteOptions) : undefined
   const externalImages = config?.imageAssets === 'external'
   const readExisting = config?.readExistingLinkedImage

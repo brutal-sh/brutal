@@ -1,6 +1,7 @@
 import type { DerivedSymbolOverride } from '#fig/instance-overrides/types'
 
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
 
 import { snapshotInstanceGeometry } from '../instance/geometry'
 import {
@@ -109,6 +110,20 @@ function applyDerivedGeometry(
   }
 }
 
+export class FigAuthoredInstanceChildrenError extends Error {
+  override name = 'FigAuthoredInstanceChildrenError'
+
+  constructor(layerName: string) {
+    super(
+      `The linked layer "${layerName}" has its own child list. Use .pen or .brut to preserve its editable children and component link.`
+    )
+  }
+}
+
+export function assertFigInstanceChildren(node: SceneNode): void {
+  if (ownsInstanceChildren(node)) throw new FigAuthoredInstanceChildrenError(node.name)
+}
+
 export function applyInstancePayload(
   context: SceneNodeToKiwiContext,
   node: SceneNode,
@@ -116,6 +131,7 @@ export function applyInstancePayload(
   localIdCounter: { value: number }
 ): void {
   if (node.type !== 'INSTANCE' || !node.componentId) return
+  assertFigInstanceChildren(node)
   applySymbolData(context, node, nc, localIdCounter)
   applyRetainedAssignments(context, node, nc)
   applyDerivedGeometry(context, node, nc, localIdCounter)
