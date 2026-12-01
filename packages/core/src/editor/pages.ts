@@ -359,14 +359,16 @@ export function createPageActions(
   async function duplicatePage(pageId: string): Promise<string | undefined> {
     const graph = ctx.graph
     const source = graph.getNode(pageId)
-    if (source?.type !== 'CANVAS' || source.internalOnly || source.parentId !== graph.rootId) return
+    if (source?.type !== 'CANVAS' || source.internalOnly || source.parentId !== graph.rootId)
+      return undefined
     if (isReaderPagePending(graph, pageId)) {
       await loadPageNodes(pageId)
-      if (ctx.graph !== graph || graph.getNode(pageId) !== source || ctx.state.readOnly) return
+      if (ctx.graph !== graph || graph.getNode(pageId) !== source || ctx.state.readOnly)
+        return undefined
       if (isReaderPagePending(graph, pageId)) throw new Error('The page could not be loaded.')
     }
     const index = graph.getNode(graph.rootId)?.childIds.indexOf(pageId) ?? -1
-    if (index < 0) return
+    if (index === -1) return undefined
     const copy = recordEdit(
       ctx,
       {
@@ -382,7 +384,7 @@ export function createPageActions(
           return page
         })
     )
-    if (!copy) return
+    if (!copy) return undefined
     try {
       await switchPage(copy.id)
     } catch (error) {
