@@ -1,7 +1,10 @@
 # Brutal product requirements
 
 Decision owner: Jason Poindexter. Implementation/evidence owner: Codex.
-Updated 2026-11-19. The active release goal is a **public beta for supported Apple-silicon Macs**. Full design and functionality parity remains a product roadmap outcome.
+
+The first 0.17 public prerelease for Apple silicon is available through [GitHub Releases](https://github.com/brutal-sh/brutal/releases/tag/v0.17.0-beta.1). [Current roadmap](../ROADMAP.md) · [Release evidence](ACCEPTANCE.md#apple-silicon-prerelease-0170-beta1)
+
+## Planning snapshot · 2026-11-19
 
 Current reference is actual Pen **1.2.23**, ASAR `d0c5c23a3a86ec1802c8754b59e82600d815f0e2b6a383f655319535e6e07925`. The [16 November update audit](pen-feature-reference/update-audit-2026-11-16.md) adds seven welcome screens and reconciles the THEFT-account newsletter. REA 6.9.0 executed a read-only capture of the current editor; full static reconstruction still rejects bundled-helper integrity. Source facts, user screenshots and reported marketing claims remain distinct from executed behavior.
 

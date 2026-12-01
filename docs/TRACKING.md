@@ -1,8 +1,14 @@
 # Tracking
 
+## Current work · 2026-12-01
+
+Use the [public Brutal repository](https://github.com/brutal-sh/brutal) for source and contributions, [GitHub Issues](https://github.com/brutal-sh/brutal/issues) for bugs and feature requests, and [GitHub Releases](https://github.com/brutal-sh/brutal/releases/tag/v0.17.0-beta.1) for the current manual prerelease. The [live-canvas development branch](https://github.com/brutal-sh/brutal/tree/codex/brutal-live-browser-presentation-qa) carries work after the release tag. The [roadmap](../ROADMAP.md) and [release evidence](ACCEPTANCE.md#apple-silicon-prerelease-0170-beta1) explain the active priorities and what was run.
+
+## Planning snapshot · 2026-11-19
+
 Updated: 2026-11-19. Replacement controller goal: **active**, created after Jason cleared its predecessor. [Current priorities](PRIORITIES-2026-11-17.md) and [refreshed instructions](GOAL-REFRESH-2026-11-16.md) govern execution; full independent desktop design and functionality parity remains required.
 
-Repository: [private Brutal](https://github.com/jpoindexter/brutal-editor), branch `feat/open-pen`, open draft PR1. Source `16bbfd9e5` publishes the bounded browser slider-label repair; earlier source-specific numeric, file and native receipts retain their precise limits. Current app work is combined candidate qualification, with the standalone Tailwind fix integrated at `dfd797a60`. Source WIP and the normal installed binary match; six older isolated test executables are absent and are recorded as an artifact gap, not current native qualification.
+At this checkpoint the work was in the former private repository on `feat/open-pen`. Historical board links require project access. Source `16bbfd9e5` publishes the bounded browser slider-label repair; earlier source-specific numeric, file and native receipts retain their precise limits. Current app work is combined candidate qualification, with the standalone Tailwind fix integrated at `dfd797a60`. Source WIP and the normal installed binary match; six older isolated test executables are absent and are recorded as an artifact gap, not current native qualification.
 Board: [Brutal](https://trello.com/b/Z2u82Q4O/open-pen-independent-design-editor).
 
 Current complete Trello readback: **571 cards / 552 required tasks / 1 deferred task / 18 milestones**. **397 Backlog / 1 Ready / 1 Building / 55 Verify / 99 Executed**. PARITY-ALL lists all 551 other required tasks. All milestone exits remain open. [FILE-07](https://trello.com/c/pLxRX3u0) is Building. [FILE-RECOVERY-KEEP](https://trello.com/c/vvn9pBkm) is Executed on the [isolated normal-feature Mac build](RECOVERY-FILE-DECISIONS.md#keep-an-existing-file-recovery-backup-on-macos--2026-11-19). [FILE-WATCH-METADATA](https://trello.com/c/HPooh1BH) is Executed on the [isolated Mac repair](RECOVERY-FILE-DECISIONS.md#installed-file-history-and-metadata-only-changes--2026-11-19). [ENV-01-MAC](https://trello.com/c/hzrysOeC) is Ready. The [beta qualification order](PRIORITIES-2026-11-17.md#public-beta-qualification-order) records the remaining verification and release gates.
@@ -11,7 +17,7 @@ Current complete Trello readback: **571 cards / 552 required tasks / 1 deferred 
 
 ## Historical qualification and scheduling records
 
-The following source-specific records preserve their then-current scheduling and evidence. The current controller, Building owner and counts are above; the active priority sequence is in the final current-priority section. Historical assignments do not reactivate an old owner or supersede newer acceptance.
+The following source-specific records preserve their scheduling and evidence as of the listed dates. See the current work section for active priorities.
 
 Current precision follow-up: source `4e3160432` forwards explicit color commits even when the evaluated result equals the rounded display. Four genuine browser failures reproduce the prior defect; 48 affected Chromium/WebKit controls, 437 Vue cases, strict limits, the complete check and a subsequent serial production build pass. Four further Chromium/WebKit cases qualify shadow-blur and stroke-weight arithmetic; the complete repository check and final documentation/formatting checks pass. Independent review confirms these bounded controls, without accepting other fields or family native/reference/save/visual criteria. The prior native bundle executes field coordinate clicks and exposes the alpha defect; a fresh signed correction bundle executes the rounded-result controls, untouched retention, invalid/cancel and Save/explicit-file native relaunch through WebDriver. REA rejects observation for missing macOS launch time. Physical OS input, Recent UI, exact Pen fractional reference and matched visuals remain unaccepted. [Numeric qualification](NUMERIC-EXPRESSIONS.md) retains source-specific evidence and remaining families.
 

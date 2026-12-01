@@ -4,7 +4,7 @@ Owner: Jason. Started 2026-10-29. Target: independent local-first alternative to
 
 ## Constraints
 - Original implementation or appropriately licensed open-source dependencies; no proprietary code/assets, bypasses, credentials, or service impersonation.
-- Private GitHub repository and private Trello board track all work.
+- The public Brutal repository hosts releases, issues, and contributions. The private Trello board retains internal execution evidence. See [current tracking](docs/TRACKING.md).
 - Keep /Applications/Pen.app and its active design task unchanged.
 - Improve the stack where evidence supports it; reuse existing mature editor capabilities before building new ones.
 - Core editing needs no subscription. External hosted AI may still cost money; local models are an independent option.

@@ -8,11 +8,11 @@ Brutal is a local-first desktop design editor by THEFT Studio, built on the MIT-
 
 Download the latest manual Apple-silicon prerelease from [GitHub Releases](https://github.com/brutal-sh/brutal/releases), choose the asset ending in `macOS-arm64.zip`, and follow the installation steps in the release notes. The website download and **Brutal → Check for Updates…** may offer an older build.
 
-Try placing two live browsers side by side, dragging a web element onto the canvas as editable layers, or opening, editing, and saving a copy of a design.
+Try placing two live browsers side by side or dragging a web element onto the canvas as editable layers. Use a copy when editing and saving `.pen` files. The [current beta notes](https://github.com/brutal-sh/brutal/releases/tag/v0.17.0-beta.1) explain a limit involving custom children on linked component instances.
 
 If something goes wrong, include the version from **Brutal → About Brutal**, a short reproduction, and what you expected to happen. A small redacted sample or screenshot helps. Testing and reporting issues are ways to contribute.
 
-[Brutal website](https://brutal.sh/) · [Help docs](https://brutal.sh/help/#docs) · [Privacy and usage stats](https://brutal.sh/help/privacy/#usage-stats) · [Pen feature audit](docs/pen-feature-reference/2026-11-23/)
+[Brutal website](https://brutal.sh/) · [Help docs](https://brutal.sh/help/#docs) · [Privacy and usage stats](https://brutal.sh/help/privacy/#usage-stats) · [Current roadmap](ROADMAP.md)
 
 ![Brutal desktop editor showing the Field Notes sample](packages/docs/public/screenshot.png)
 

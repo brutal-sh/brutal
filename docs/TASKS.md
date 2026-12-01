@@ -1,6 +1,6 @@
 # Brutal task index
 
-Updated: 2026-11-19 from the complete live-board readback. Controller goal: **active**. Full design/functionality parity remains unaccepted.
+This index is a snapshot of the 2026-11-19 board readback. See [current priorities](../ROADMAP.md) and [public issues](https://github.com/brutal-sh/brutal/issues) for work that testers and contributors can follow.
 
 The board contains **552 required execution tasks**, **one deferred task**, and **18 outcome milestones**, covering the existing **164 catalog requirements**, **22 baseline native screen/menu rows**, and newly discovered applicable states including the seven-screen welcome journey. Counts are workflow inventory, not product-parity percentages.
 

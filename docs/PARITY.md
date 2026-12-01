@@ -1,6 +1,6 @@
-> **User correction, 2026-10-30:** The terminal criterion is **1:1 visual and functional parity with `/Applications/Pen.app` 1.2.21**, excluding subscription/licensing gates. The initial OpenPencil shell is not accepted. The user's screenshot and live Pen UI are the visual references. Floating Agent/history and separate composer at left, vertical tools, document and action pills, inspector states, and embedded right browser must be compared state-for-state. Any remaining mismatch stays open.
+# Pen reference and Brutal parity
 
-# Pen.app reference and Brutal parity
+Pen 2.0.0 on macOS is the active functional reference. Earlier comparisons below retain their original reference versions. See the [current roadmap](../ROADMAP.md) and [release evidence](ACCEPTANCE.md#apple-silicon-prerelease-0170-beta1) for the public beta.
 
 Named icon controls and the remaining all-family export/visual gaps are tracked in
 [Icon comparison](ICON-PARITY.md).

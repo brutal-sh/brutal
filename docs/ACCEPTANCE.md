@@ -2,6 +2,12 @@
 
 Full parity is open. A source implementation, unit check, build, and user workflow establish different things. This ledger records only observed outcomes and the scope of each observation.
 
+## Apple-silicon prerelease 0.17.0-beta.1
+
+The [published build](https://github.com/brutal-sh/brutal/releases/tag/v0.17.0-beta.1) is from source tag `v0.17.0-beta.1` (`0b4227155`). The signed app ran in an isolated macOS 27.2.1 guest. The release replay covered two independent live browser layers after save and restart, editable browser-element drag with Undo and Redo, linked PNG save and reopen, and cold open and first zoom on an 83 MB design. The guest used substitutes for unavailable fonts.
+
+A separate test of the published source reproduced an authored-child loss in a linked Pen 2.26 component instance. The release notes identify the affected files. A development branch [file-open guard](https://github.com/brutal-sh/brutal/pull/5) has passed focused format checks. Signed verification and editable round-trip support for this case remain open.
+
 ## Primitives focus and compact icon structure — 2026-11-04
 
 - Primitives initially focuses Rectangle while retaining the remembered checked Icon. Arrow
