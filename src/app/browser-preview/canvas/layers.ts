@@ -198,11 +198,12 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
       if (!localDocument || disposed || documentRequestId) return false
       const request = crypto.randomUUID()
       documentRequestId = request
+      const requestIsCurrent = () => !disposed && documentRequestId === request && isCurrent()
       try {
         await queue
-        if (disposed || documentRequestId !== request || !isCurrent()) return false
+        if (!requestIsCurrent()) return false
         const selected = await chooseDocumentHTML(callNative, request, document, url, session)
-        const accepted = selected && !disposed && documentRequestId === request && isCurrent()
+        const accepted = selected && requestIsCurrent()
         if (documentRequestId === request) documentAuthorized = accepted
         return accepted
       } finally {
