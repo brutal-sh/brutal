@@ -5,7 +5,7 @@ import { toast } from '@/app/shell/ui'
 interface FeedbackOptions {
   error: () => string
   notice: Ref<string>
-  captureAvailable: () => boolean | undefined
+  captureRequiresMacOS: () => boolean
 }
 
 export function useBrowserFeedback(options: FeedbackOptions) {
@@ -19,7 +19,7 @@ export function useBrowserFeedback(options: FeedbackOptions) {
   watch(options.notice, (message) => {
     if (message) toast.info(message)
   })
-  watch(options.captureAvailable, (available) => {
-    if (available === false) toast.info('Capture requires macOS.')
+  watch(options.captureRequiresMacOS, (required) => {
+    if (required) toast.info('Capture requires macOS.')
   })
 }
