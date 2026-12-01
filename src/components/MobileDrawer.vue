@@ -176,7 +176,9 @@ const drawerTransition = useMotionTransition({
       <div data-test-id="mobile-drawer-content" class="min-h-0 flex-1 overflow-y-auto">
         <TabsContent value="layers" class="mt-0 h-full data-[state=inactive]:hidden">
           <div data-test-id="mobile-drawer-layers" class="flex h-full flex-col">
-            <PagesPanel />
+            <div class="flex min-h-16 flex-1 flex-col">
+              <PagesPanel />
+            </div>
             <div class="border-t border-border" />
             <header class="shrink-0 px-3 py-2 text-[11px] font-semibold text-muted">Layers</header>
             <LayerTree class="min-h-0 flex-1" />
