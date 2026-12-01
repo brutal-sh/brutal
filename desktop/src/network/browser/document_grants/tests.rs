@@ -1,4 +1,9 @@
-use std::{cell::Cell, fs, io::ErrorKind, os::unix::fs::symlink};
+use std::{
+    cell::Cell,
+    fs,
+    io::ErrorKind,
+    os::unix::fs::{symlink, PermissionsExt},
+};
 
 use tempfile::{Builder, TempDir};
 
@@ -50,6 +55,29 @@ fn selected_document_folder_serves_owned_pages_and_assets() {
             .kind(),
         ErrorKind::NotFound
     );
+}
+
+#[test]
+fn selected_folder_does_not_require_read_access_to_its_ancestors() {
+    let fixture = preview_fixture();
+    let parent = fixture.path().canonicalize().unwrap().join("search-only");
+    let site = parent.join("site");
+    fs::create_dir_all(&site).unwrap();
+    fs::write(site.join("page.html"), b"Orchid").unwrap();
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o100)).unwrap();
+
+    let ancestor_read = fs::read_dir(&parent);
+    let grant = DocumentReadGrant::default();
+    let loaded = grant
+        .approve(&site, |_| true)
+        .and_then(|_| grant.read(Path::new("page.html"), |_| true, |bytes| bytes));
+
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        ancestor_read.unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(loaded.unwrap(), b"Orchid");
 }
 
 #[test]
@@ -140,9 +168,13 @@ fn restricted_paths_cannot_be_read_through_the_grant() {
         .unwrap();
     symlink(sibling.join("outside.html"), site.join("link.html")).unwrap();
     symlink(&sibling, site.join("alias")).unwrap();
+    symlink(&root, root.join("ancestor")).unwrap();
 
     let denied = DocumentReadGrant::default();
     assert!(denied.approve(&site.join("alias"), |_| true).is_err());
+    assert!(denied
+        .approve(&root.join("ancestor/site"), |_| true)
+        .is_err());
     assert!(denied.approve(&site, |_| false).is_err());
 
     let grant = DocumentReadGrant::default();

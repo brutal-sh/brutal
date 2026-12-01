@@ -11,7 +11,7 @@ use rustix::fs::{openat, Mode, OFlags, CWD};
 
 const DIRECTORY: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
-    .union(OFlags::NOFOLLOW)
+    .union(OFlags::NOFOLLOW_ANY)
     .union(OFlags::CLOEXEC);
 const REGULAR_FILE: OFlags = OFlags::RDONLY
     .union(OFlags::NOFOLLOW)
@@ -55,7 +55,7 @@ impl DocumentReadGrant {
         if !is_allowed(&path) {
             return Err(denied());
         }
-        let directory = open_folder(&folders)?;
+        let directory = open_selected_folder(&path)?;
         let mut state = self.state()?;
         require_pending(&state)?;
         *state = GrantState::Active(ApprovedRoot { directory, path });
@@ -87,7 +87,7 @@ impl DocumentReadGrant {
         if !allowed_type || !is_allowed(&path) {
             return Err(denied());
         }
-        let mut directory = open_folder(&folder_components(&folder)?)?;
+        let mut directory = open_selected_folder(&folder)?;
         let selected = pinned.metadata()?;
         let current = directory.metadata()?;
         if (selected.dev(), selected.ino()) != (current.dev(), current.ino()) {
@@ -131,12 +131,10 @@ fn folder_components(folder: &Path) -> io::Result<Vec<&OsStr>> {
     visible_components(components)
 }
 
-fn open_folder(folders: &[&OsStr]) -> io::Result<File> {
-    let mut directory = File::from(openat(CWD, "/", DIRECTORY, Mode::empty())?);
-    for folder in folders {
-        directory = File::from(openat(&directory, *folder, DIRECTORY, Mode::empty())?);
-    }
-    Ok(directory)
+fn open_selected_folder(folder: &Path) -> io::Result<File> {
+    // The Open panel grants the selected folder. Traverse its ancestors without opening
+    // them for reading, and let Darwin reject symlinks in any path component.
+    Ok(File::from(openat(CWD, folder, DIRECTORY, Mode::empty())?))
 }
 
 fn visible_components<'a>(path: impl Iterator<Item = Component<'a>>) -> io::Result<Vec<&'a OsStr>> {
