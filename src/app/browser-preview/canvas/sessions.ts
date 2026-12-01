@@ -153,6 +153,7 @@ function createEntry(
 export function createCanvasBrowserPool(editor: Editor) {
   const entries = new Map<string, ReturnType<typeof createEntry>>()
   const generation = ref(0)
+  const presentedIds = ref<readonly string[]>([])
   const textImports = shallowReactive(new Map<string, TextImport>())
   let cancelPicker: (() => boolean) | undefined
   let documentSource: (() => string | null) | undefined
@@ -175,6 +176,7 @@ export function createCanvasBrowserPool(editor: Editor) {
   }
 
   function reset() {
+    presentedIds.value = []
     for (const id of entries.keys()) close(id)
     textImports.clear()
     generation.value++
@@ -196,6 +198,7 @@ export function createCanvasBrowserPool(editor: Editor) {
 
   return {
     generation,
+    presentedIds,
     recordTextImport(
       browserId: string,
       session: CanvasBrowserSession,

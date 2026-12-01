@@ -31,6 +31,56 @@ fn valid_identifier(value: &str) -> bool {
         })
 }
 
+#[tauri::command]
+pub async fn canvas_browser_location(
+    app: tauri::AppHandle,
+    webview: Webview,
+    session: String,
+) -> Result<Option<String>, String> {
+    require_editor(webview.label())?;
+    let Some(view) = app.get_webview(&session_label(&session)?) else {
+        return Ok(None);
+    };
+    let location = page_url::read(&view).await?;
+    if location.loading {
+        return Ok(None);
+    }
+    // Keep virtual file grants and placeholder URLs inside the native preview.
+    Ok(location
+        .url
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .map(|url| url.to_string()))
+}
+
+#[tauri::command]
+pub async fn canvas_browser_navigate(
+    app: tauri::AppHandle,
+    webview: Webview,
+    session: String,
+    url: String,
+) -> Result<(), String> {
+    require_editor(webview.label())?;
+    let label = session_label(&session)?;
+    let view = app
+        .get_webview(&label)
+        .ok_or("The canvas browser closed.")?;
+    #[cfg(target_os = "macos")]
+    if app
+        .state::<document_html::CanvasDocumentHtml>()
+        .get(&label)
+        .is_some_and(|owner| owner.has_active())
+    {
+        return Err("Local HTML previews use the approved document folder.".into());
+    }
+    let approved_origin = worktree_origin(&app, &session)?;
+    let target = canvas_browser_target(
+        &url,
+        app.config().build.dev_url.as_ref(),
+        approved_origin.as_ref(),
+    )?;
+    view.navigate(target).map_err(|error| error.to_string())
+}
+
 fn worktree_origin(app: &tauri::AppHandle, session: &str) -> Result<Option<Origin>, String> {
     app.state::<WorktreePreviews>()
         .get(session)?

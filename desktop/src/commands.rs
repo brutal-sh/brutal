@@ -7,6 +7,8 @@ macro_rules! app_commands {
             crate::network::browser::canvas::canvas_browser_sync,
             crate::network::browser::canvas::canvas_browser_frame,
             crate::network::browser::canvas::canvas_browser_action,
+            crate::network::browser::canvas::canvas_browser_location,
+            crate::network::browser::canvas::canvas_browser_navigate,
             crate::network::browser::canvas::canvas_browser_drag,
             #[cfg(target_os = "macos")]
             crate::network::browser::worktrees::writeback::review_worktree_source_change,

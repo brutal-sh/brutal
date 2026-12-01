@@ -12,6 +12,8 @@ import {
   type CommandPaletteItem
 } from '@open-pencil/vue/primitives/CommandPalette'
 
+import { presentBrowsers, selectedBrowserLayers } from '@/app/browser-preview/canvas/presentation'
+import { useEditorStore } from '@/app/editor/active-store'
 import { usePagePaletteGroup } from '@/app/editor/pages/palette'
 import { shortcutCode } from '@/app/shell/keyboard/layout'
 import { useAppMenu } from '@/app/shell/menu/app-menu'
@@ -24,9 +26,20 @@ import { useCommandPaletteUI } from './ui'
 
 const { commandGroups } = useAppMenu()
 const pageGroup = usePagePaletteGroup()
-const groups = computed(() =>
-  pageGroup.value ? [pageGroup.value, ...commandGroups.value] : commandGroups.value
-)
+const store = useEditorStore()
+const groups = computed(() => {
+  const pages = pageGroup.value ? [pageGroup.value] : []
+  const browsers = selectedBrowserLayers(store)
+  const presentation = browsers.length
+    ? [
+        {
+          id: 'browser-presentation',
+          items: [{ id: 'present-browsers', label: 'Present browsers' }]
+        }
+      ]
+    : []
+  return [...pages, ...presentation, ...commandGroups.value]
+})
 const commands = useCommandMessages()
 const common = useCommonMessages()
 const paletteUI = useCommandPaletteUI()
@@ -40,6 +53,7 @@ const labels = computed(() => ({
 const open = defineModel<boolean>('open', { default: false })
 const designCheckFocus = useEventBus(designCheckFocusRequested)
 let focusDesignChecksOnClose = false
+let presentBrowsersOnClose = false
 
 function close() {
   open.value = false
@@ -47,10 +61,17 @@ function close() {
 
 function select(item: CommandPaletteItem) {
   focusDesignChecksOnClose = item.id === 'inspector-lint'
+  presentBrowsersOnClose = item.id === 'present-browsers'
   close()
 }
 
 function restoreFocus(event: Event) {
+  if (presentBrowsersOnClose) {
+    presentBrowsersOnClose = false
+    event.preventDefault()
+    void nextTick(() => presentBrowsers(store))
+    return
+  }
   if (!focusDesignChecksOnClose) return
   focusDesignChecksOnClose = false
   event.preventDefault()

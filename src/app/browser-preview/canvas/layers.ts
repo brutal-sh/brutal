@@ -241,6 +241,15 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
       if (disposed) return Promise.resolve()
       return enqueue(() => call('canvas_browser_action', { action }))
     },
+    async location() {
+      if (disposed || localDocument) return undefined
+      const location = await call('canvas_browser_location', {})
+      return typeof location === 'string' ? location : undefined
+    },
+    navigate(url: string) {
+      if (disposed || localDocument) return Promise.reject(new Error('This address is read-only.'))
+      return enqueue(() => call('canvas_browser_navigate', { url }))
+    },
     async listen(
       onStatus: (status: CanvasBrowserStatus) => void,
       onEscape: (event: CanvasBrowserEscape) => void,

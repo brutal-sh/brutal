@@ -7,25 +7,38 @@ import { isDocumentRelativeBrowserAddress } from '@open-pencil/scene-graph/plugi
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
 import { canvasBrowserPlacement, placeLiveCanvasBrowser } from '@/app/browser-preview/canvas/layers'
+import { presentBrowsers } from '@/app/browser-preview/canvas/presentation'
 import {
   CANVAS_BROWSER_HEADER_HEIGHT,
   CANVAS_BROWSER_MIN_WIDTH,
   revealCanvasBrowser
 } from '@/app/browser-preview/canvas/viewport'
-import { hasPreviewOverlay } from '@/app/browser-preview/dock'
-import type { CanvasBrowserEscape } from '@/app/browser-preview/schema'
+import { hasPreviewOverlay, previewDockViewport } from '@/app/browser-preview/dock'
+import type { CanvasBrowserEscape, PreviewPreset } from '@/app/browser-preview/schema'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
 import { toast } from '@/app/shell/ui'
+import AppButton from '@/components/ui/button/AppButton.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
+import CanvasBrowserPresentationView from './CanvasBrowserPresentationView.vue'
 import CanvasBrowserTileMenu from './CanvasBrowserTileMenu.vue'
 import type { useCanvasBrowserDrag } from './useCanvasBrowserDrag'
 
 const COMPACT_HEADER_WIDTH = 256
 
-const { browser, canvas, view, suspended, chromeGeometry, drag, readOnly } = defineProps<{
+const {
+  browser,
+  canvas,
+  view,
+  suspended,
+  chromeGeometry,
+  drag,
+  readOnly,
+  presentationTarget,
+  presentationSuspended
+} = defineProps<{
   browser: Rect & { id: string; name: string; url: string }
   canvas: HTMLCanvasElement
   view: ViewportTransform
@@ -33,7 +46,10 @@ const { browser, canvas, view, suspended, chromeGeometry, drag, readOnly } = def
   chromeGeometry: string
   drag: ReturnType<typeof useCanvasBrowserDrag>
   readOnly: boolean
+  presentationTarget?: HTMLElement
+  presentationSuspended: boolean
 }>()
+const emit = defineEmits<{ stopPresentation: [] }>()
 const store = useEditorStore()
 const activeStore = useActiveEditorStoreRef()
 const lease = store.canvasBrowsers.acquire(browser.id, browser.url)
@@ -55,6 +71,21 @@ const canAttachStill = computed(
 )
 const compact = computed(() => browser.width * view.zoom < COMPACT_HEADER_WIDTH)
 const body = useTemplateRef<HTMLElement>('body')
+const presentationBody = useTemplateRef<HTMLElement>('presentationBody')
+const presentationBounds = useElementBounding(presentationBody)
+const preset = ref<PreviewPreset['value']>('desktop')
+const local = computed(() => isDocumentRelativeBrowserAddress(browser.url))
+let openedLocalForPresentation = false
+watch(
+  () => presentationTarget,
+  (target, previousTarget) => {
+    if (!target && previousTarget) {
+      if (openedLocalForPresentation) live.value = false
+      openedLocalForPresentation = false
+      preset.value = 'desktop'
+    }
+  }
+)
 const canvasBounds = useElementBounding(() => canvas)
 const browserBounds = useElementBounding(body)
 const style = computed(() => ({
@@ -64,6 +95,24 @@ const style = computed(() => ({
   height: `${browser.height * view.zoom}px`
 }))
 function placementAfterReveal() {
+  if (presentationTarget) {
+    const body = presentationBody.value
+    if (
+      !body ||
+      presentationSuspended ||
+      hasPreviewOverlay('browser-presentation') ||
+      (local.value && !live.value)
+    )
+      return null
+    const placement = previewDockViewport({
+      rect: body.getBoundingClientRect(),
+      preset: preset.value,
+      windowWidth: window.innerWidth,
+      windowHeight: window.innerHeight,
+      zoom: 1
+    })
+    return placement && { bounds: placement.bounds, viewport: placement.viewport }
+  }
   const visibleBody = live.value && !suspended && !hasPreviewOverlay() ? body.value : null
   if (!visibleBody) return null
   const placement = canvasBrowserPlacement(
@@ -123,6 +172,8 @@ async function attachBrowserStill() {
 function handleBrowserEscape(event: CanvasBrowserEscape) {
   if (event.kind === 'picker-cancelled') {
     drag.cancelled(browser.id, event.token)
+  } else if (presentationTarget) {
+    if (!presentationSuspended && placed.value) emit('stopPresentation')
   } else if (placed.value && !suspended && document.hasFocus() && !hasPreviewOverlay()) {
     canvas.focus({ preventScroll: true })
   }
@@ -151,7 +202,7 @@ function scheduleSync() {
         placed.value = placement !== null
         error.value = ''
         if (wasPlaced && !placement) refreshParkedStill()
-        if (pickerAfterMenu && !suspended && !hasPreviewOverlay()) {
+        if (pickerAfterMenu && !presentationTarget && !suspended && !hasPreviewOverlay()) {
           pickerAfterMenu = false
           if (placement && !failed.value && !readOnly) togglePicker()
         }
@@ -176,6 +227,14 @@ watch(
     () => chromeGeometry,
     style,
     body,
+    () => presentationTarget,
+    () => presentationSuspended,
+    presentationBody,
+    presentationBounds.x,
+    presentationBounds.y,
+    presentationBounds.width,
+    presentationBounds.height,
+    preset,
     canvasBounds.x,
     canvasBounds.y,
     canvasBounds.width,
@@ -216,8 +275,8 @@ const still = useTimeoutFn(
   STILL_DELAY_MS,
   { immediate: false }
 )
-watch([placed, status, () => browser.width, () => browser.height], () => {
-  if (placed.value && status.value === 'ready') still.start()
+watch([placed, status, () => browser.width, () => browser.height, () => presentationTarget], () => {
+  if (!presentationTarget && placed.value && status.value === 'ready') still.start()
   else still.stop()
 })
 watch(failed, (isFailed) => {
@@ -283,6 +342,16 @@ function toggleBrowser() {
   live.value = !live.value
 }
 
+function presentBrowser() {
+  store.select([browser.id])
+  presentBrowsers(store)
+}
+
+function openPresentationHTML() {
+  openedLocalForPresentation = true
+  live.value = true
+}
+
 onScopeDispose(() => {
   disposed = true
   cancelAnimationFrame(frame)
@@ -292,8 +361,30 @@ onScopeDispose(() => {
 </script>
 
 <template>
+  <Teleport v-if="presentationTarget" :to="presentationTarget">
+    <CanvasBrowserPresentationView
+      v-model:preset="preset"
+      :name="browser.name"
+      :url="browser.url"
+      :session="session"
+      :status="status"
+      :placed="placed"
+      :error="error"
+      @navigate="navigate"
+    >
+      <div
+        ref="presentationBody"
+        class="relative flex min-h-0 flex-1 items-center justify-center bg-canvas"
+        :aria-busy="status === 'loading' && (!local || live)"
+      >
+        <AppButton v-if="local && !live" size="sm" @click="openPresentationHTML">
+          Open local HTML
+        </AppButton>
+      </div>
+    </CanvasBrowserPresentationView>
+  </Teleport>
   <div
-    v-if="
+    v-else-if="
       browser.width * view.zoom >= CANVAS_BROWSER_MIN_WIDTH &&
       browser.height * view.zoom > CANVAS_BROWSER_HEADER_HEIGHT
     "
@@ -306,7 +397,9 @@ onScopeDispose(() => {
       :style="{ height: `${CANVAS_BROWSER_HEADER_HEIGHT}px` }"
     >
       <Tip :label="compact ? `${browser.name} (${browser.url})` : browser.url">
-        <span class="min-w-0 flex-1 truncate text-xs">{{ browser.name }}</span>
+        <span class="min-w-0 flex-1 truncate text-xs" @dblclick="presentBrowser">{{
+          browser.name
+        }}</span>
       </Tip>
       <CanvasBrowserTileMenu
         v-if="compact && live"

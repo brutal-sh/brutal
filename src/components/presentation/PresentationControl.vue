@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onScopeDispose } from 'vue'
 
+import { presentBrowsers } from '@/app/browser-preview/canvas/presentation'
 import { useEditorStore } from '@/app/editor/active-store'
 import { createPresentationSession } from '@/app/presentation/session'
 import { collectPresentationSlides } from '@/app/presentation/slides'
@@ -11,7 +12,7 @@ import AppAlert from '@/components/ui/feedback/AppAlert.vue'
 import AppPlaceholder from '@/components/ui/feedback/AppPlaceholder.vue'
 import AppSkeleton from '@/components/ui/feedback/AppSkeleton.vue'
 
-defineProps<{ label?: boolean }>()
+const { label } = defineProps<{ label?: boolean }>()
 
 const store = useEditorStore()
 const presentation = createPresentationSession({
@@ -22,6 +23,7 @@ const { open, slides, index, current, imageURL, loading, failed } = presentation
 let trigger: HTMLElement | null = null
 
 function start(event: MouseEvent) {
+  if (!label && presentBrowsers(store)) return
   trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   presentation.start()
 }
