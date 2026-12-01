@@ -11,6 +11,7 @@ export const supportsCanvasBrowsers = IS_TAURI && platform() === 'macos'
 export const CANVAS_BROWSER_HEADER_HEIGHT = 32
 
 const INITIAL_BROWSER_SIZE = { width: 430, height: 332 }
+const BROWSER_PLACEMENT_GAP = 24
 
 export function canPlaceCanvasBrowser(url: string): boolean {
   if (!supportsCanvasBrowsers) return false
@@ -33,9 +34,15 @@ export function placeCanvasBrowser(store: EditorStore, url: string, title: strin
   const canvas = store.renderer
   const x = ((canvas?.viewportWidth ?? window.innerWidth) / 2 - panX) / zoom - width / 2
   const y = ((canvas?.viewportHeight ?? window.innerHeight) / 2 - panY) / zoom - height / 2
-  const siblings = store.graph.getChildren(currentPageId)
+  const row = store.graph
+    .getChildren(currentPageId)
+    .filter((child) => child.visible && child.y < y + height && y < child.y + child.height)
+    .toSorted((a, b) => a.x - b.x)
   let left = x
-  while (siblings.some((child) => child.x === left && child.y === y)) left += width + 24
+  for (const child of row) {
+    const next = child.x + child.width + BROWSER_PLACEMENT_GAP
+    if (left < next && child.x < left + width + BROWSER_PLACEMENT_GAP) left = next
+  }
   const id = store.createShape('FRAME', left, y, width, height, currentPageId, title)
   const node = store.graph.getNode(id)
   if (!node) return

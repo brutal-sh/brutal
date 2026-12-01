@@ -23,7 +23,7 @@ impl Size {
 #[cfg(target_os = "macos")]
 mod platform {
     use super::*;
-    use objc2::{rc::Retained, MainThreadMarker};
+    use objc2::{MainThreadMarker, rc::Retained};
     use objc2_app_kit::{NSUserInterfaceItemIdentification, NSView};
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
     use objc2_web_kit::WKWebView;
@@ -133,6 +133,20 @@ mod platform {
         .await
     }
 
+    pub(crate) async fn park(view: &tauri::Webview) -> Result<bool, String> {
+        with_view(view, |view, _| {
+            let focused = view
+                .window()
+                .and_then(|window| window.firstResponder())
+                .and_then(|responder| responder.downcast::<NSView>().ok())
+                .is_some_and(|focus| focus.isDescendantOf(view));
+            host(view)?.setHidden(true);
+            view.setHidden(true);
+            Ok(focused)
+        })
+        .await
+    }
+
     pub(crate) async fn detach(view: &tauri::Webview) -> Result<(), String> {
         with_view(view, |view, _| {
             let Ok(wrapper) = host(view) else {
@@ -154,7 +168,7 @@ mod platform {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) use platform::{bounds, detach, set_bounds, visible};
+pub(super) use platform::{bounds, detach, park, set_bounds, visible};
 
 #[cfg(not(target_os = "macos"))]
 pub(super) async fn set_bounds(
@@ -193,6 +207,12 @@ pub(super) async fn bounds(view: &tauri::Webview) -> Result<Option<DockBounds>, 
 #[cfg(not(target_os = "macos"))]
 pub(super) async fn visible(view: &tauri::Webview, visible: bool) -> Result<(), String> {
     (if visible { view.show() } else { view.hide() }).map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) async fn park(view: &tauri::Webview) -> Result<bool, String> {
+    visible(view, false).await?;
+    Ok(false)
 }
 
 #[cfg(not(target_os = "macos"))]

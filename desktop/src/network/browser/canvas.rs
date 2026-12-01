@@ -1,8 +1,8 @@
 use serde::Deserialize;
-use tauri::{LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl, webview::WebviewBuilder};
+use tauri::{webview::WebviewBuilder, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl};
 
 use super::{
-    policy::{CANVAS_BROWSER_PREFIX, DockBounds, preview_url, require_editor},
+    policy::{preview_url, require_editor, DockBounds, CANVAS_BROWSER_PREFIX},
     validate_bounds, viewport,
 };
 
@@ -42,7 +42,10 @@ pub async fn canvas_browser_sync(
     let view = app.get_webview(&label);
     let Some(placement) = placement else {
         if let Some(view) = view {
-            viewport::visible(&view, false).await?;
+            let returned_focus = viewport::park(&view).await?;
+            if returned_focus {
+                webview.set_focus().map_err(|error| error.to_string())?;
+            }
         }
         return Ok(());
     };
