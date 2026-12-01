@@ -1,6 +1,8 @@
 use serde::Deserialize;
 use tauri::{webview::WebviewBuilder, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl};
 
+#[cfg(target_os = "macos")]
+use super::canvas_navigation;
 use super::{
     extract, page_url,
     picker::{self, PickerAction},
@@ -62,21 +64,36 @@ pub async fn canvas_browser_sync(
     } else {
         let dev_url = app.config().build.dev_url.clone();
         let target = preview_url(&url, dev_url.as_ref())?;
-        let builder = WebviewBuilder::new(label, WebviewUrl::External(target))
+        // Install the navigation observer before starting the first real request.
+        let initial = if cfg!(target_os = "macos") {
+            url::Url::parse("about:blank").map_err(|error| error.to_string())?
+        } else {
+            target.clone()
+        };
+        let builder = WebviewBuilder::new(label, WebviewUrl::External(initial))
             .incognito(true)
             .disable_drag_drop_handler()
             .on_navigation(move |url| preview_url(url.as_str(), dev_url.as_ref()).is_ok())
             .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
             .on_download(|_, _| false)
             .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny);
-        webview
+        let child = webview
             .window()
             .add_child(
                 builder,
                 LogicalPosition::new(bounds.x, bounds.y),
                 LogicalSize::new(bounds.width, bounds.height),
             )
-            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())?;
+        #[cfg(target_os = "macos")]
+        if let Err(error) = canvas_navigation::attach(&child, &webview, &session)
+            .await
+            .and_then(|_| child.navigate(target).map_err(|error| error.to_string()))
+        {
+            let _ = child.close();
+            return Err(error);
+        }
+        child
     };
     viewport::set_bounds(&view, bounds, size).await?;
     viewport::visible(&view, true).await
@@ -170,7 +187,13 @@ pub async fn canvas_browser_action(
         }
         CanvasBrowserAction::Back => view.eval("history.back()"),
         CanvasBrowserAction::Forward => view.eval("history.forward()"),
-        CanvasBrowserAction::Reload => view.reload(),
+        CanvasBrowserAction::Reload => {
+            #[cfg(target_os = "macos")]
+            if let Some(target) = canvas_navigation::failed_url(&view).await? {
+                return view.navigate(target).map_err(|error| error.to_string());
+            }
+            view.reload()
+        }
     }
     .map_err(|error| error.to_string())
 }

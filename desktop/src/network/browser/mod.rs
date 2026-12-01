@@ -1,5 +1,7 @@
 //! An isolated child webview. Visited content has no app commands or plugin capabilities.
 pub mod canvas;
+#[cfg(target_os = "macos")]
+mod canvas_navigation;
 mod capture;
 mod clear;
 pub mod exports;

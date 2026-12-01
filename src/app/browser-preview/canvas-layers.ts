@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { platform } from '@tauri-apps/plugin-os'
 import * as v from 'valibot'
 
@@ -124,6 +125,11 @@ export function createCanvasBrowserSession(url: string) {
     action(action: Exclude<CanvasBrowserAction, 'close'>) {
       if (disposed) return Promise.resolve()
       return enqueue('canvas_browser_action', { action })
+    },
+    onFailure(callback: (failed: boolean) => void): Promise<UnlistenFn> {
+      return listen<unknown>(`canvas-browser-failed:${session}`, ({ payload }) => {
+        if (!disposed && typeof payload === 'boolean') callback(payload)
+      })
     },
     drag,
     async extractDrag(token: string, url: string) {

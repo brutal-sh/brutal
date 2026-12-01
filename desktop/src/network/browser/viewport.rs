@@ -30,7 +30,7 @@ mod platform {
 
     const HOST: &str = "open-pen-browser-viewport";
 
-    async fn with_view<T: Send + 'static>(
+    pub(crate) async fn with_view<T: Send + 'static>(
         view: &tauri::Webview,
         operation: impl FnOnce(&WKWebView, MainThreadMarker) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
@@ -168,7 +168,7 @@ mod platform {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) use platform::{bounds, detach, park, set_bounds, visible};
+pub(super) use platform::{bounds, detach, park, set_bounds, visible, with_view};
 
 #[cfg(not(target_os = "macos"))]
 pub(super) async fn set_bounds(

@@ -26,6 +26,7 @@ const { browser, canvas, view, suspended, chromeGeometry, drag, readOnly } = def
 }>()
 const live = ref(false)
 const error = ref('')
+const failed = ref(false)
 const placed = ref(false)
 const body = useTemplateRef<HTMLElement>('body')
 const canvasBounds = useElementBounding(() => canvas)
@@ -54,6 +55,7 @@ let frame = 0
 let requested = 0
 let running = false
 let disposed = false
+let listening: ReturnType<typeof session.onFailure> | undefined
 
 function scheduleSync() {
   if (disposed || running || frame) return
@@ -64,6 +66,18 @@ function scheduleSync() {
     const placement = currentPlacement()
     if (!placement) drag.stop(browser.id)
     try {
+      if (placement) {
+        listening ??= session
+          .onFailure((status) => {
+            failed.value = status
+            if (status) drag.stop(browser.id)
+          })
+          .catch((reason: unknown) => {
+            listening = undefined
+            throw reason
+          })
+        await listening
+      }
       await session.sync(placement)
       if (!disposed && revision === requested) {
         placed.value = placement !== null
@@ -116,6 +130,7 @@ onScopeDispose(() => {
   disposed = true
   cancelAnimationFrame(frame)
   drag.stop(browser.id)
+  void listening?.then((unlisten) => unlisten()).catch(() => undefined)
   void session.dispose().catch((reason: unknown) => console.warn('[Canvas browser]', reason))
 })
 </script>
@@ -139,7 +154,7 @@ onScopeDispose(() => {
           size="sm"
           toggle
           :active="drag.activeId.value === browser.id"
-          :disabled="readOnly"
+          :disabled="readOnly || failed"
           @click="drag.toggle(browser.id, session, () => body?.getBoundingClientRect())"
         >
           <icon-lucide-mouse-pointer-square-dashed class="size-3.5" />
@@ -150,7 +165,16 @@ onScopeDispose(() => {
         <IconButton label="Go forward" size="sm" @click="navigate('forward')">
           <icon-lucide-arrow-right class="size-3.5" />
         </IconButton>
-        <IconButton label="Reload browser" size="sm" @click="navigate('reload')">
+        <button
+          v-if="failed"
+          type="button"
+          class="shrink-0 rounded px-2 py-0.5 text-xs text-error hover:bg-accent"
+          aria-label="Retry failed browser page"
+          @click="navigate('reload')"
+        >
+          Retry
+        </button>
+        <IconButton v-else label="Reload browser" size="sm" @click="navigate('reload')">
           <icon-lucide-rotate-cw class="size-3.5" />
         </IconButton>
       </template>
