@@ -265,17 +265,27 @@ pub async fn canvas_browser_frame(
         .min(420.0)
         .min(bounds.width * 420.0 / bounds.height);
     let location = page_url::read(&view).await?;
-    if location.loading || location.url.is_none() {
-        return Err("Wait for the canvas browser to finish loading.".into());
-    }
+    let url = location
+        .url
+        .filter(|url| !location.loading && matches!(url.scheme(), "http" | "https"))
+        .ok_or("Wait for the canvas browser to finish loading.")?;
+    const CHANGED: &str = "The canvas browser changed during capture.";
+    #[cfg(target_os = "macos")]
+    let page = canvas_navigation::source_page(&view, url.to_string())
+        .await
+        .map_err(|_| CHANGED)?;
     let bytes = if parked {
         capture::parked_backdrop(&view, width).await?
     } else {
         capture::backdrop(&view, width).await?
     };
     let after = page_url::read(&view).await?;
-    if after.loading || after.url != location.url {
-        return Err("The canvas browser changed during capture.".into());
+    if after.loading || after.url.as_ref() != Some(&url) {
+        return Err(CHANGED.into());
+    }
+    #[cfg(target_os = "macos")]
+    if !page.is_current() {
+        return Err(CHANGED.into());
     }
     Ok(tauri::ipc::Response::new(bytes))
 }

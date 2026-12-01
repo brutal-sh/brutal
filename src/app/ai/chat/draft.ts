@@ -36,17 +36,21 @@ async function addFile(
   }
   const image = isSVGFile(file) ? await rasterizeSVGAttachment(file) : file
   if (generation !== state.generation) return
+  addImage(state, image, reportError)
+}
+
+function addImage(state: DraftState, file: File, reportError: ReportError): boolean {
   if (state.images.value.length >= MAX_IMAGE_ATTACHMENTS) {
     reportError(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} images.`)
-    return
+    return false
   }
-  const error = validateImageAttachmentFile(image)
-  if (error) reportError(error)
-  else
-    state.images.value.push({
-      file: image,
-      previewURL: createImagePreviewURL(image)
-    })
+  const error = validateImageAttachmentFile(file)
+  if (error) {
+    reportError(error)
+    return false
+  }
+  state.images.value.push({ file, previewURL: createImagePreviewURL(file) })
+  return true
 }
 
 async function addFiles(state: DraftState, files: File[], reportError: ReportError): Promise<void> {
@@ -111,6 +115,25 @@ export function createChatDraft() {
     textFiles: state.textFiles,
     preparing: computed(() => state.pending.value > 0),
     addFiles: (files: File[], reportError: ReportError) => addFiles(state, files, reportError),
+    async addCapturedImage(
+      capture: () => Promise<File>,
+      isSourceCurrent: () => boolean,
+      reportError: ReportError
+    ) {
+      if (disposed) return false
+      const generation = state.generation
+      const isCurrent = () => generation === state.generation && isSourceCurrent()
+      state.pending.value++
+      try {
+        const file = await capture()
+        return isCurrent() && addImage(state, file, reportError)
+      } catch (error) {
+        if (isCurrent()) reportError(error instanceof Error ? error.message : String(error))
+        return false
+      } finally {
+        state.pending.value--
+      }
+    },
     take: () => takeDraft(state),
     restore: (submission: ChatSubmission) => restoreDraft(state, submission),
     restoreUnsent(submission: ChatSubmission) {
