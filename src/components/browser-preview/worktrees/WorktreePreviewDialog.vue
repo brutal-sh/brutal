@@ -152,7 +152,7 @@ async function submit(): Promise<void> {
           Enter an HTTP or HTTPS address at 127.0.0.1 with a non-default port.
         </p>
         <p v-else :id="urlHintId" class="text-xs text-muted">
-          Copy the address from the running preview and enter its port.
+          Use the address shown by the server running in this worktree.
         </p>
       </div>
       <AppAlert

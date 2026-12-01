@@ -1,12 +1,13 @@
-//! Associate canvas browser sessions with user-selected local Git worktrees and running servers.
-//! The probe checks the worktree and endpoint independently. It does not own the server process
-//! or establish which working directory the server uses.
+//! Associate canvas browser sessions with servers running in user-selected local Git worktrees.
+
+#[cfg(target_os = "macos")]
+mod listener;
 
 use std::{
     collections::HashMap,
     env, fs,
     io::{self, Read},
-    net::{Ipv4Addr, SocketAddrV4, TcpStream},
+    net::Ipv4Addr,
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::{Arc, Mutex, MutexGuard},
@@ -15,8 +16,9 @@ use std::{
 };
 use url::{Host, Url};
 
-const GIT_TIMEOUT: Duration = Duration::from_secs(3);
-const MAX_GIT_OUTPUT_BYTES: u64 = 16 * 1024;
+const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_PROBE_OUTPUT_BYTES: u64 = 16 * 1024;
+#[cfg(target_os = "macos")]
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
 
 /// The editor must authorize the worktree through a native folder selection or an already
@@ -57,9 +59,7 @@ impl WorktreePreviews {
         }
         let (url, port) = local_url(&input.endpoint, editor_dev_url)?;
         let worktree_root = verified_worktree(&input.worktree_root)?;
-        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
-        TcpStream::connect_timeout(&address.into(), CONNECT_TIMEOUT)
-            .map_err(|_| "Start the worktree's preview server and try again.")?;
+        verify_server_worktree(port, &worktree_root)?;
         let preview = WorktreePreview {
             session: input.session,
             worktree_root,
@@ -105,6 +105,16 @@ impl WorktreePreviews {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn verify_server_worktree(port: u16, worktree_root: &Path) -> Result<(), String> {
+    listener::verify_worktree(port, worktree_root)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn verify_server_worktree(_port: u16, _worktree_root: &Path) -> Result<(), String> {
+    Err("Worktree previews are available on macOS.".into())
+}
+
 fn local_url(input: &str, editor_dev_url: Option<&Url>) -> Result<(Url, u16), String> {
     let url = Url::parse(input.trim()).map_err(|_| "Enter a full local preview URL.")?;
     if !matches!(url.scheme(), "http" | "https")
@@ -133,47 +143,56 @@ fn verified_worktree(path: &Path) -> Result<PathBuf, String> {
     if !root.is_dir() || !root.join(".git").exists() {
         return Err("Select the root of an existing Git worktree.".into());
     }
+    if git_worktree_root(&root, &root).as_ref() != Some(&root) {
+        return Err("Select the root of an existing Git worktree.".into());
+    }
+    Ok(root)
+}
+
+/// Canonical repository root of either a selected folder or a listener's working directory.
+fn git_worktree_root(directory: &Path, selected_root: &Path) -> Option<PathBuf> {
     let git = which::which("git")
         .ok()
         .and_then(|path| path.canonicalize().ok())
-        .filter(|path| !path.starts_with(&root))
-        .ok_or("Could not find a Git installation outside the selected worktree.")?;
-    let mut child = git_command(&git, &root)
-        .args(["rev-parse", "--show-toplevel"])
-        .spawn()
-        .map_err(|_| "Could not check the selected Git worktree.")?;
-    let status = match wait_for_git(&mut child) {
-        Ok(status) => status,
-        Err(_) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err("Could not finish checking the selected Git worktree.".into());
-        }
-    };
-    let mut stdout = Vec::new();
-    child
-        .stdout
-        .take()
-        .ok_or("Could not read the selected Git worktree.")?
-        .take(MAX_GIT_OUTPUT_BYTES + 1)
-        .read_to_end(&mut stdout)
-        .map_err(|_| "Could not read the selected Git worktree.")?;
-    if !status.success() || stdout.len() as u64 > MAX_GIT_OUTPUT_BYTES {
-        return Err("Select the root of an existing Git worktree.".into());
-    }
-    let reported = std::str::from_utf8(&stdout)
+        .filter(|path| !path.starts_with(selected_root))?;
+    let output =
+        probe_output(git_command(&git, directory).args(["rev-parse", "--show-toplevel"])).ok()?;
+    let reported = std::str::from_utf8(&output)
         .ok()
         .and_then(|path| path.strip_suffix('\n'));
     #[cfg(windows)]
     let reported = reported.map(|path| path.strip_suffix('\r').unwrap_or(path));
-    if reported
-        .and_then(|path| fs::canonicalize(path).ok())
-        .as_ref()
-        != Some(&root)
-    {
-        return Err("Select the root of an existing Git worktree.".into());
+    reported.and_then(|path| fs::canonicalize(path).ok())
+}
+
+fn probe_output(command: &mut Command) -> io::Result<Vec<u8>> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let status = match wait_for_probe(&mut child) {
+        Ok(status) => status,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+    };
+    if !status.success() {
+        return Err(io::Error::other("Process probe exited unsuccessfully."));
     }
-    Ok(root)
+    let mut output = Vec::new();
+    child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("Process probe output is missing."))?
+        .take(MAX_PROBE_OUTPUT_BYTES + 1)
+        .read_to_end(&mut output)?;
+    if output.len() as u64 > MAX_PROBE_OUTPUT_BYTES {
+        return Err(io::Error::other("Process probe output is too large."));
+    }
+    Ok(output)
 }
 
 fn git_command(git: &Path, root: &Path) -> Command {
@@ -195,10 +214,7 @@ fn git_command(git: &Path, root: &Path) -> Command {
             if cfg!(windows) { "NUL" } else { "/dev/null" },
         )
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .env("GIT_OPTIONAL_LOCKS", "0");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -208,8 +224,8 @@ fn git_command(git: &Path, root: &Path) -> Command {
     command
 }
 
-fn wait_for_git(child: &mut Child) -> io::Result<ExitStatus> {
-    let deadline = Instant::now() + GIT_TIMEOUT;
+fn wait_for_probe(child: &mut Child) -> io::Result<ExitStatus> {
+    let deadline = Instant::now() + PROBE_TIMEOUT;
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(status);
@@ -246,7 +262,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn attaches_two_real_worktrees_and_detaches_without_stopping_either_server() {
-        use std::{io::Write, net::TcpListener};
+        use std::net::{TcpListener, TcpStream};
 
         fn run_git(root: &Path, args: &[&str]) {
             let git = which::which("git").unwrap();
@@ -254,28 +270,40 @@ mod tests {
             assert!(result.success(), "{args:?}");
         }
 
-        fn listen() -> (TcpListener, String) {
-            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-            let url = format!("http://{}", listener.local_addr().unwrap());
-            (listener, url)
+        struct TestServer {
+            process: Child,
+            url: String,
         }
 
-        fn assert_serves(listener: &TcpListener, body: &str) {
-            let address = listener.local_addr().unwrap();
-            let mut connection = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).unwrap();
-            connection.set_read_timeout(Some(CONNECT_TIMEOUT)).unwrap();
-            listener.set_nonblocking(true).unwrap();
-            // Close the attach check's connection before answering the actual client.
-            loop {
-                let (mut client, peer) = listener.accept().unwrap();
-                if peer == connection.local_addr().unwrap() {
-                    client.write_all(body.as_bytes()).unwrap();
-                    break;
-                }
+        impl Drop for TestServer {
+            fn drop(&mut self) {
+                let _ = self.process.kill();
+                let _ = self.process.wait();
             }
-            let mut response = String::new();
-            connection.read_to_string(&mut response).unwrap();
-            assert_eq!(response, body);
+        }
+
+        fn listen(directory: &Path) -> TestServer {
+            let allocation = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let address = allocation.local_addr().unwrap();
+            drop(allocation);
+            let mut server = TestServer {
+                process: Command::new("/usr/bin/nc")
+                    .args(["-l", "-k", "127.0.0.1", &address.port().to_string()])
+                    .current_dir(directory)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap(),
+                url: format!("http://{address}"),
+            };
+            let deadline = Instant::now() + PROBE_TIMEOUT;
+            while TcpStream::connect_timeout(&address, CONNECT_TIMEOUT).is_err() {
+                assert!(server.process.try_wait().unwrap().is_none());
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(10));
+            }
+            server
         }
 
         let fixture = tempfile::tempdir().unwrap();
@@ -317,8 +345,8 @@ mod tests {
         assert!(verified_worktree(&nested).is_err());
 
         let previews = WorktreePreviews::default();
-        let (first_server, first_url) = listen();
-        let (second_server, second_url) = listen();
+        let mut first_server = listen(&main);
+        let mut second_server = listen(&nested);
         let attach = |session: &str, root: &Path, endpoint: &str| {
             previews.attach(
                 WorktreePreviewInput {
@@ -329,19 +357,24 @@ mod tests {
                 None,
             )
         };
-        let first = attach("first", &main, &first_url).unwrap();
-        assert!(attach("wrong worktree", &main, &second_url).is_err());
-        let second = attach("second", &linked, &second_url).unwrap();
+        assert!(attach("wrong worktree", &main, &second_server.url)
+            .unwrap_err()
+            .contains("outside the selected Git worktree"));
+        let first = attach("first", &main, &first_server.url).unwrap();
+        let second = attach("second", &linked, &second_server.url).unwrap();
         assert_eq!(first.worktree_root, main.canonicalize().unwrap());
         assert_eq!(second.worktree_root, linked.canonicalize().unwrap());
-        assert!(attach("wrong port", &linked, &first_url).is_err());
-        assert!(attach("first", &linked, &second_url).is_err());
-        assert_eq!(attach("second", &linked, &second_url).unwrap(), second);
+        assert!(attach("wrong port", &linked, &first_server.url).is_err());
+        assert!(attach("first", &linked, &second_server.url).is_err());
+        assert_eq!(
+            attach("second", &linked, &second_server.url).unwrap(),
+            second
+        );
         assert_eq!(previews.detach("first").unwrap(), Some(first));
         assert!(previews.get("first").unwrap().is_none());
         assert_eq!(previews.get("second").unwrap(), Some(second));
-        assert_serves(&first_server, "First worktree");
-        assert_serves(&second_server, "Second worktree");
+        assert!(first_server.process.try_wait().unwrap().is_none());
+        assert!(second_server.process.try_wait().unwrap().is_none());
         assert!(main.join(".git").is_dir());
         assert!(linked.join(".git").is_file());
     }
