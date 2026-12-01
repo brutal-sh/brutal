@@ -91,6 +91,32 @@ fn ui_monospace_path(italic: bool) -> &'static std::path::Path {
 #[cfg(target_os = "macos")]
 const UI_MONOSPACE_WEIGHT_RANGE: (f32, f32) = (300.0, 900.0);
 
+#[cfg(target_os = "macos")]
+const SYSTEM_UI_ALIASES: [&str; 2] = ["system-ui", "-apple-system"];
+
+#[cfg(target_os = "macos")]
+fn system_ui_faces() -> &'static [FontInfo] {
+    use fontique::{SourceId, SourceInfo, SourceKind};
+    use std::{path::Path, sync::Arc};
+
+    static FACES: OnceLock<Vec<FontInfo>> = OnceLock::new();
+    FACES.get_or_init(|| {
+        [
+            "/System/Library/Fonts/SFNS.ttf",
+            "/System/Library/Fonts/SFNSItalic.ttf",
+        ]
+        .into_iter()
+        .filter_map(|path| {
+            let source = SourceInfo::new(
+                SourceId::new(),
+                SourceKind::Path(Arc::from(Path::new(path))),
+            );
+            FontInfo::from_source(source, 0)
+        })
+        .collect()
+    })
+}
+
 /// Visible family names with the traits of each face.
 pub fn families() -> Vec<(String, Vec<FaceTraits>)> {
     let mut families: Vec<_> = with_catalog(|catalog| {
@@ -114,6 +140,7 @@ pub fn families() -> Vec<(String, Vec<FaceTraits>)> {
         families.retain(|(name, _)| {
             !SYSTEM_MONOSPACE_ALIASES
                 .iter()
+                .chain(&SYSTEM_UI_ALIASES)
                 .any(|alias| name.eq_ignore_ascii_case(alias))
         });
         let faces: Vec<_> = [false, true]
@@ -130,6 +157,14 @@ pub fn families() -> Vec<(String, Vec<FaceTraits>)> {
                 SYSTEM_MONOSPACE_ALIASES
                     .into_iter()
                     .map(|alias| (alias.into(), faces.clone())),
+            );
+        }
+        let system_faces: Vec<_> = system_ui_faces().iter().map(FaceTraits::of).collect();
+        if !system_faces.is_empty() {
+            families.extend(
+                SYSTEM_UI_ALIASES
+                    .into_iter()
+                    .map(|alias| (alias.into(), system_faces.clone())),
             );
         }
     }
@@ -153,6 +188,19 @@ pub fn load_face(family: &str, weight: f32, italic: bool) -> Option<Face> {
         });
     }
     with_catalog(|catalog| {
+        #[cfg(target_os = "macos")]
+        if SYSTEM_UI_ALIASES
+            .iter()
+            .any(|alias| family.eq_ignore_ascii_case(alias))
+        {
+            let fonts = system_ui_faces();
+            let traits: Vec<_> = fonts.iter().map(FaceTraits::of).collect();
+            let font = &fonts[choose_face(&traits, weight, italic)?];
+            return Some(Face {
+                data: font.load(Some(&mut catalog.cache))?,
+                index: font.index(),
+            });
+        }
         let family = catalog.collection.family_by_name(family)?;
         let traits: Vec<FaceTraits> = family.fonts().iter().map(FaceTraits::of).collect();
         let font = &family.fonts()[choose_face(&traits, weight, italic)?];
