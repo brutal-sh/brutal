@@ -1,5 +1,11 @@
 # Roadmap
 
+## Current work
+
+The [0.17.0-beta.1 prerelease](https://github.com/brutal-sh/brutal/releases/tag/v0.17.0-beta.1) is available for Apple-silicon Macs through GitHub Releases. The immediate priority is protecting linked component children during file open, editing, save, and recovery. Live-canvas development follows the core local design workflow, including independent browser layers, editable drag, worktree previews, controlled source write-back, and capacity. [Release evidence](docs/ACCEPTANCE.md#apple-silicon-prerelease-0170-beta1) · [Work tracking](docs/TRACKING.md)
+
+## Long-term scope
+
 Terminal condition: full functional parity excluding subscriptions/licensing; no claim of parity before real behavior checks.
 
 1. Evidence: REA/Hopper identity, read-only UI observation, official feature/schema inventory.
