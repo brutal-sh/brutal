@@ -6,6 +6,9 @@ mod canvas_input;
 mod canvas_navigation;
 mod capture;
 mod clear;
+// Exercise the native grant boundary before an app transport can issue or consume grants.
+#[cfg(all(test, target_os = "macos"))]
+mod document_grants;
 pub mod exports;
 mod extract;
 pub mod history;
