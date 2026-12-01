@@ -1,4 +1,7 @@
 //! A web page can request a destination, but only the editor can accept it.
+#[cfg(target_os = "macos")]
+mod native_close;
+
 use serde::{Deserialize, Serialize};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -264,11 +267,14 @@ async fn route(
                 .get_webview_window(&request.window_label)
                 .ok_or("The popup was closed.")?;
             #[cfg(target_os = "macos")]
-            if request.approved_origin.is_some() {
+            {
                 let guest = app
                     .get_webview(&request.window_label)
                     .ok_or("The popup was closed.")?;
-                super::canvas_navigation::constrain_popup(&guest, target.clone()).await?;
+                if request.approved_origin.is_some() {
+                    super::canvas_navigation::constrain_popup(&guest, target.clone()).await?;
+                }
+                native_close::attach(&guest).await?;
             }
             request.accepted.store(true, Ordering::Release);
             window.navigate(target).map_err(|error| error.to_string())?;
