@@ -116,3 +116,26 @@ test('failed decoding keeps the previous valid backdrop and leaves preparation r
     backdrop.dispose()
   }
 })
+
+test('an unavailable parked capture keeps the last frame', async () => {
+  const backdrop = createBrowserBackdrop(
+    async () => frame,
+    async () => undefined
+  )
+  try {
+    await backdrop.prepare(() => true)
+    const previous = backdrop.src.value
+    await expect(
+      backdrop.prepare(
+        () => true,
+        async () => {
+          throw new Error('Parked capture unavailable')
+        }
+      )
+    ).rejects.toThrow('Parked capture unavailable')
+    expect(backdrop.src.value).toBe(previous)
+    expect(backdrop.pending.value).toBe(false)
+  } finally {
+    backdrop.dispose()
+  }
+})

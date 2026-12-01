@@ -152,10 +152,10 @@ export function createCanvasBrowserSession(url: string) {
         }
       })
     },
-    async captureFrame() {
+    async captureFrame(parked = false) {
       if (disposed) throw new Error('The canvas browser closed.')
       // A slow capture must never delay hiding or closing the native view.
-      return captureBytes(await call('canvas_browser_frame', {}))
+      return captureBytes(await call('canvas_browser_frame', { parked }))
     },
     drag,
     async extractDrag(token: string, url: string) {

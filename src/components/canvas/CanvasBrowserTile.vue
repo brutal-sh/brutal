@@ -69,8 +69,10 @@ function scheduleSync() {
       if (!lease.isCurrent()) return
       await session.sync(placement)
       if (lease.isCurrent() && revision === requested) {
+        const wasPlaced = placed.value
         placed.value = placement !== null
         error.value = ''
+        if (wasPlaced && !placement) refreshParkedStill()
       }
     } catch (reason) {
       if (!disposed) {
@@ -106,6 +108,16 @@ watch(
   },
   { flush: 'post', immediate: true }
 )
+
+function refreshParkedStill() {
+  if (status.value !== 'ready') return
+  void backdrop
+    .prepare(
+      () => lease.isCurrent() && !placed.value && status.value === 'ready',
+      () => session.captureFrame(true)
+    )
+    .catch(() => undefined)
+}
 
 const STILL_DELAY_MS = 250
 const still = useTimeoutFn(

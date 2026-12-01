@@ -26,13 +26,13 @@ export function createBrowserBackdrop(
   return {
     src,
     pending,
-    async prepare(isCurrent: () => boolean) {
+    async prepare(isCurrent: () => boolean, captureFrame = capture) {
       if (disposed) return false
       const request = ++revision
       pending.value = true
       let candidate: string | undefined
       try {
-        const captured = await capture()
+        const captured = await captureFrame()
         if (request !== revision || !isCurrent()) return false
         candidate = URL.createObjectURL(new Blob([captured], { type: 'image/png' }))
         await decode(candidate)

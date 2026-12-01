@@ -25,17 +25,25 @@ pub(super) async fn pixel_ratio(_view: &tauri::Webview) -> Result<f64, String> {
 
 #[cfg(target_os = "macos")]
 pub async fn snapshot(window: &tauri::Webview) -> Result<Vec<u8>, String> {
-    snapshot_options(window, None, None).await
+    snapshot_options(window, None, None, false).await
 }
 
 #[cfg(target_os = "macos")]
 pub(super) async fn backdrop(window: &tauri::Webview, width: f64) -> Result<Vec<u8>, String> {
-    snapshot_options(window, None, Some(width)).await
+    snapshot_options(window, None, Some(width), false).await
+}
+
+#[cfg(target_os = "macos")]
+pub(super) async fn parked_backdrop(
+    window: &tauri::Webview,
+    width: f64,
+) -> Result<Vec<u8>, String> {
+    snapshot_options(window, None, Some(width), true).await
 }
 
 #[cfg(target_os = "macos")]
 pub(super) async fn region(window: &tauri::Webview, rect: CaptureRect) -> Result<Vec<u8>, String> {
-    snapshot_options(window, Some(rect), None).await
+    snapshot_options(window, Some(rect), None, false).await
 }
 
 #[cfg(target_os = "macos")]
@@ -43,6 +51,7 @@ async fn snapshot_options(
     window: &tauri::Webview,
     rect: Option<CaptureRect>,
     width: Option<f64>,
+    parked: bool,
 ) -> Result<Vec<u8>, String> {
     use block2::RcBlock;
     use objc2::{AnyThread, MainThreadMarker};
@@ -66,6 +75,10 @@ async fn snapshot_options(
                 let _ = sender.send(Err(
                     "Wait for the page to finish loading, then capture again.".into(),
                 ));
+                return;
+            }
+            if parked && !view.isHidden() {
+                let _ = sender.send(Err("The canvas browser is visible again.".into()));
                 return;
             }
             let size = view.bounds().size;
@@ -151,7 +164,7 @@ async fn snapshot_options(
                 }
             });
             unsafe {
-                configuration.setAfterScreenUpdates(true);
+                configuration.setAfterScreenUpdates(!parked);
                 view.takeSnapshotWithConfiguration_completionHandler(
                     Some(&configuration),
                     &completion,
@@ -174,6 +187,14 @@ pub async fn snapshot(_window: &tauri::Webview) -> Result<Vec<u8>, String> {
 pub(super) async fn backdrop(window: &tauri::Webview, _width: f64) -> Result<Vec<u8>, String> {
     snapshot(window).await
 }
+#[cfg(not(target_os = "macos"))]
+pub(super) async fn parked_backdrop(
+    window: &tauri::Webview,
+    width: f64,
+) -> Result<Vec<u8>, String> {
+    backdrop(window, width).await
+}
+
 #[cfg(not(target_os = "macos"))]
 pub(super) async fn region(window: &tauri::Webview, _rect: CaptureRect) -> Result<Vec<u8>, String> {
     snapshot(window).await

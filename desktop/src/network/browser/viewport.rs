@@ -23,7 +23,7 @@ impl Size {
 #[cfg(target_os = "macos")]
 mod platform {
     use super::*;
-    use objc2::{MainThreadMarker, rc::Retained};
+    use objc2::{rc::Retained, MainThreadMarker};
     use objc2_app_kit::{NSUserInterfaceItemIdentification, NSView};
     use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
     use objc2_web_kit::WKWebView;
@@ -124,27 +124,40 @@ mod platform {
         .await
     }
 
-    pub(crate) async fn visible(view: &tauri::Webview, visible: bool) -> Result<(), String> {
-        with_view(view, move |view, _| {
-            host(view)?.setHidden(!visible);
-            view.setHidden(!visible);
-            Ok(())
-        })
-        .await
-    }
-
-    pub(crate) async fn park(view: &tauri::Webview) -> Result<bool, String> {
-        with_view(view, |view, _| {
-            let focused = view
+    fn set_visibility(
+        view: &WKWebView,
+        visible: bool,
+        suspend_media: bool,
+    ) -> Result<bool, String> {
+        let focused = !visible
+            && view
                 .window()
                 .and_then(|window| window.firstResponder())
                 .and_then(|responder| responder.downcast::<NSView>().ok())
                 .is_some_and(|focus| focus.isDescendantOf(view));
-            host(view)?.setHidden(true);
-            view.setHidden(true);
-            Ok(focused)
+        let wrapper = host(view)?;
+        let was_hidden = wrapper.isHidden();
+        wrapper.setHidden(!visible);
+        view.setHidden(!visible);
+        // WebKit balances interruptions and resumes sessions it suspended itself.
+        if suspend_media && was_hidden == visible {
+            unsafe { view.setAllMediaPlaybackSuspended_completionHandler(!visible, None) };
+        }
+        Ok(focused)
+    }
+
+    pub(crate) async fn visible(view: &tauri::Webview, visible: bool) -> Result<(), String> {
+        with_view(view, move |view, _| {
+            set_visibility(view, visible, false).map(|_| ())
         })
         .await
+    }
+
+    pub(crate) async fn canvas_visibility(
+        view: &tauri::Webview,
+        visible: bool,
+    ) -> Result<bool, String> {
+        with_view(view, move |view, _| set_visibility(view, visible, true)).await
     }
 
     pub(crate) async fn detach(view: &tauri::Webview) -> Result<(), String> {
@@ -168,7 +181,7 @@ mod platform {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) use platform::{bounds, detach, park, set_bounds, visible, with_view};
+pub(super) use platform::{bounds, canvas_visibility, detach, set_bounds, visible, with_view};
 
 #[cfg(not(target_os = "macos"))]
 pub(super) async fn set_bounds(
@@ -210,8 +223,8 @@ pub(super) async fn visible(view: &tauri::Webview, visible: bool) -> Result<(), 
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) async fn park(view: &tauri::Webview) -> Result<bool, String> {
-    visible(view, false).await?;
+pub(super) async fn canvas_visibility(view: &tauri::Webview, shown: bool) -> Result<bool, String> {
+    visible(view, shown).await?;
     Ok(false)
 }
 

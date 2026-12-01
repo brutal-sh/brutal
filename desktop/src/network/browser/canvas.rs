@@ -49,7 +49,7 @@ pub async fn canvas_browser_sync(
     let view = app.get_webview(&label);
     let Some(placement) = placement else {
         if let Some(view) = view {
-            let returned_focus = viewport::park(&view).await?;
+            let returned_focus = viewport::canvas_visibility(&view, false).await?;
             if returned_focus {
                 webview.set_focus().map_err(|error| error.to_string())?;
             }
@@ -96,7 +96,7 @@ pub async fn canvas_browser_sync(
         child
     };
     viewport::set_bounds(&view, bounds, size).await?;
-    viewport::visible(&view, true).await
+    viewport::canvas_visibility(&view, true).await.map(|_| ())
 }
 
 /// Read a small still from the existing child without blocking its placement queue.
@@ -105,6 +105,7 @@ pub async fn canvas_browser_frame(
     app: tauri::AppHandle,
     webview: Webview,
     session: String,
+    parked: bool,
 ) -> Result<tauri::ipc::Response, String> {
     require_editor(webview.label())?;
     static CAPTURES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
@@ -121,7 +122,19 @@ pub async fn canvas_browser_frame(
         .width
         .min(420.0)
         .min(bounds.width * 420.0 / bounds.height);
-    let bytes = capture::backdrop(&view, width).await?;
+    let location = page_url::read(&view).await?;
+    if location.loading || location.url.is_none() {
+        return Err("Wait for the canvas browser to finish loading.".into());
+    }
+    let bytes = if parked {
+        capture::parked_backdrop(&view, width).await?
+    } else {
+        capture::backdrop(&view, width).await?
+    };
+    let after = page_url::read(&view).await?;
+    if after.loading || after.url != location.url {
+        return Err("The canvas browser changed during capture.".into());
+    }
     Ok(tauri::ipc::Response::new(bytes))
 }
 
