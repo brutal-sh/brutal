@@ -86,11 +86,23 @@ test.each([
   ['file:///private/data.html', '/url'],
   ['https://user:pass@example.invalid', '/url'],
   ['http://tauri.localhost/', '/url'],
+  ['brutal-document-html://localhost/session/document/site/local.html', '/url'],
+  ['../Shared%20Site/parent.html', '/url'],
+  ['./site/%2e%2e/local.html', '/url'],
   [42, '/url']
 ])('rejects unsupported browser addresses %s', (url, suffix) => {
   expect(inspectPenCompatibility(document({ ...browser, url }))).toContainEqual(
     expect.objectContaining({ code: 'unsupported-field', path: `/children/0/children/0${suffix}` })
   )
+})
+
+test('preserves only the relative Browser definition across Pen save and reopen', () => {
+  const url = './site/sub%20folder/local.html?view=sample#heading'
+  const graph = parsePenFile(JSON.stringify(document({ ...browser, url })))
+  const saved = writePenFile(graph)
+  const reopened = parsePenFile(saved)
+  expect(readPluginData(reopened.getNode(browser.id)?.pluginData, browserURL)).toBe(url)
+  expect(writePenDocument(reopened).children[0]?.children).toEqual([{ ...browser, url }])
 })
 
 test('rejects nested or legacy Browser layers and refuses unknown Browser fields', () => {

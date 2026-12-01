@@ -1,0 +1,150 @@
+import { expect, test } from 'bun:test'
+
+import type { invoke } from '@tauri-apps/api/core'
+
+import type { Editor } from '@open-pencil/core'
+
+import { createCanvasBrowserSession } from '@/app/browser-preview/canvas/layers'
+import { createCanvasBrowserPool } from '@/app/browser-preview/canvas/sessions'
+import { createDeferred } from '@/app/runtime/deferred'
+
+import { asDouble } from '#tests/helpers/doubles'
+
+const address = './site/local.html'
+const placement = {
+  bounds: { x: 25, y: 25, width: 430, height: 300 },
+  viewport: { width: 430, height: 300 }
+}
+
+test('canvas consent is fresh after reopen and waits for serialized native close', async () => {
+  const firstConsent = createDeferred<boolean>()
+  const firstChooser = createDeferred<undefined>()
+  const firstClose = createDeferred<undefined>()
+  const closeStarted = createDeferred<undefined>()
+  const choices: string[] = []
+  const closed: string[] = []
+  const opened: string[] = []
+  const discarded: string[] = []
+  const callNative: typeof invoke = async <T>(
+    command: string,
+    args?: Parameters<typeof invoke>[1]
+  ): Promise<T> => {
+    if (command === 'browser_preview_choose_document_html') {
+      if (!args || !('requestId' in args) || typeof args.requestId !== 'string')
+        throw new Error('Missing canvas authorization identity')
+      choices.push(args.requestId)
+      expect(args).toMatchObject({
+        address,
+        canvasSession: expect.any(String),
+        document: choices.length === 1 ? '/owned/First.pen' : '/owned/Reopened.pen'
+      })
+      if (choices.length === 1) {
+        firstChooser.resolve(undefined)
+        return (await firstConsent.promise) as T
+      }
+      return true as T
+    }
+    if (command === 'browser_preview_discard_document_html') {
+      if (args && 'requestId' in args && typeof args.requestId === 'string')
+        discarded.push(args.requestId)
+    }
+    if (command === 'canvas_browser_sync') {
+      if (args && 'documentRequestId' in args && typeof args.documentRequestId === 'string')
+        opened.push(args.documentRequestId)
+    }
+    if (
+      command === 'canvas_browser_action' &&
+      args &&
+      'session' in args &&
+      typeof args.session === 'string'
+    ) {
+      closed.push(args.session)
+      if (closed.length === 1) {
+        closeStarted.resolve(undefined)
+        await firstClose.promise
+      }
+    }
+    return undefined as T
+  }
+  const session = createCanvasBrowserSession(address, callNative)
+  await session.sync(placement)
+  expect(opened).toEqual([])
+  const first = session.authorizeDocumentHTML('/owned/First.pen', () => true)
+  await firstChooser.promise
+
+  const closing = session.closeDocumentHTML()
+  await closeStarted.promise
+  expect(discarded).toEqual(choices)
+  const reopened = session.authorizeDocumentHTML('/owned/Reopened.pen', () => true)
+  expect(choices).toHaveLength(1)
+  firstClose.resolve(undefined)
+  await closing
+  expect(await reopened).toBe(true)
+  firstConsent.resolve(true)
+  expect(await first).toBe(false)
+  await session.sync(placement)
+  expect(choices).toHaveLength(2)
+  expect(choices[0]).not.toBe(choices[1])
+  expect(opened).toEqual([choices[1]])
+  await session.dispose()
+  expect(closed).toHaveLength(2)
+  expect(discarded).toContain(choices[1])
+})
+
+test('a restored local canvas tile requires explicit consent on each open', async () => {
+  let documentPath = '/owned/First.pen'
+  const oldChoice = createDeferred<boolean>()
+  const oldChooserOpened = createDeferred<undefined>()
+  const choices: unknown[] = []
+  const displayed: unknown[] = []
+  const callNative: typeof invoke = async <T>(
+    command: string,
+    args?: Parameters<typeof invoke>[1]
+  ): Promise<T> => {
+    if (command === 'browser_preview_choose_document_html') {
+      choices.push(args)
+      if (choices.length === 2) {
+        oldChooserOpened.resolve(undefined)
+        return (await oldChoice.promise) as T
+      }
+      return (choices.length > 1) as T
+    }
+    if (command === 'canvas_browser_sync') displayed.push(args)
+    return undefined as T
+  }
+  const pool = createCanvasBrowserPool(asDouble<Editor>({}))
+  const stop = pool.registerDocumentSource(() => documentPath)
+  pool.adopt('tile', address, createCanvasBrowserSession(address, callNative))
+  const lease = pool.acquire('tile', address)
+  await lease.session.sync(placement)
+  expect(lease.live.value).toBe(false)
+  expect(choices).toEqual([])
+
+  lease.live.value = true
+  await lease.session.sync(placement)
+  expect(lease.live.value).toBe(false)
+  expect(displayed).toEqual([])
+
+  lease.live.value = true
+  const obsolete = lease.session.sync(placement)
+  await oldChooserOpened.promise
+  documentPath = '/owned/Second.pen'
+  pool.invalidateDocumentHTML()
+  lease.live.value = true
+  await lease.session.sync(placement)
+  oldChoice.resolve(true)
+  await obsolete
+  expect(lease.live.value).toBe(true)
+  expect(choices).toEqual([
+    expect.objectContaining({ address, document: '/owned/First.pen' }),
+    expect.objectContaining({ address, document: '/owned/First.pen' }),
+    expect.objectContaining({ address, document: '/owned/Second.pen' })
+  ])
+  expect(displayed).toHaveLength(1)
+  expect(displayed[0]).toMatchObject({ placement })
+
+  stop()
+  expect(lease.live.value).toBe(false)
+  lease.release()
+  pool.dispose()
+})

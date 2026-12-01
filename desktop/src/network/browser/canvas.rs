@@ -4,7 +4,7 @@ use tauri_plugin_fs::FsExt;
 use url::{Origin, Url};
 
 #[cfg(target_os = "macos")]
-use super::{canvas_input, canvas_navigation};
+use super::{canvas_input, canvas_navigation, document_html};
 use super::{
     capture, extract, page_url,
     picker::{self, PickerAction},
@@ -110,6 +110,7 @@ pub async fn canvas_browser_sync(
     session: String,
     url: String,
     placement: Option<CanvasBrowserPlacement>,
+    document_request_id: Option<String>,
 ) -> Result<(), String> {
     require_editor(webview.label())?;
     let label = session_label(&session)?;
@@ -126,12 +127,36 @@ pub async fn canvas_browser_sync(
     let bounds = placement.bounds;
     validate_bounds(&webview, &bounds)?;
     let size = placement.viewport.validate()?;
+    if url.starts_with("./") != document_request_id.is_some() {
+        return Err("The canvas browser needs a current local HTML grant.".into());
+    }
+    #[cfg(target_os = "macos")]
+    let local_target = document_request_id
+        .as_deref()
+        .map(|request| {
+            app.state::<document_html::CanvasDocumentHtml>()
+                .target(&label, request, &url)
+        })
+        .transpose()?;
+    #[cfg(not(target_os = "macos"))]
+    if document_request_id.is_some() {
+        return Err("Local HTML previews are available on macOS.".into());
+    }
     let view = if let Some(view) = view {
         view
     } else {
         let dev_url = app.config().build.dev_url.clone();
         let approved_origin = worktree_origin(&app, &session)?;
+        #[cfg(target_os = "macos")]
+        let target = match local_target {
+            Some(target) if approved_origin.is_none() => target,
+            Some(_) => return Err("A worktree preview cannot use a local HTML grant.".into()),
+            None => canvas_browser_target(&url, dev_url.as_ref(), approved_origin.as_ref())?,
+        };
+        #[cfg(not(target_os = "macos"))]
         let target = canvas_browser_target(&url, dev_url.as_ref(), approved_origin.as_ref())?;
+        #[cfg(target_os = "macos")]
+        let local = document_request_id.is_some();
         // Install the navigation observer before starting the first real request.
         let initial = if cfg!(target_os = "macos") {
             url::Url::parse("about:blank").map_err(|error| error.to_string())?
@@ -144,10 +169,21 @@ pub async fn canvas_browser_sync(
         #[cfg(target_os = "macos")]
         let (popup_app, popup_owner, popup_origin) =
             (app.clone(), label.clone(), approved_origin.clone());
+        #[cfg(target_os = "macos")]
+        let (local_app, local_label) = (app.clone(), label.clone());
         let builder = WebviewBuilder::new(label, WebviewUrl::External(initial))
             .incognito(true)
             .disable_drag_drop_handler()
             .on_navigation(move |url| {
+                #[cfg(target_os = "macos")]
+                if let Some(request) = document_request_id.as_deref() {
+                    return local_app
+                        .state::<document_html::CanvasDocumentHtml>()
+                        .get(&local_label)
+                        .and_then(|owner| owner.navigation_owner(url))
+                        .as_deref()
+                        == Some(request);
+                }
                 canvas_browser_target(url.as_str(), dev_url.as_ref(), policy_origin.as_ref())
                     .is_ok()
             })
@@ -158,13 +194,18 @@ pub async fn canvas_browser_sync(
             })
             .on_new_window(move |_url, _features| {
                 #[cfg(target_os = "macos")]
-                return popups::offer(
-                    &popup_app,
-                    &popup_owner,
-                    _url,
-                    popup_origin.as_ref(),
-                    _features,
-                );
+                {
+                    if local {
+                        return tauri::webview::NewWindowResponse::Deny;
+                    }
+                    return popups::offer(
+                        &popup_app,
+                        &popup_owner,
+                        _url,
+                        popup_origin.as_ref(),
+                        _features,
+                    );
+                }
                 #[cfg(not(target_os = "macos"))]
                 tauri::webview::NewWindowResponse::Deny
             })
@@ -352,6 +393,23 @@ pub async fn canvas_browser_action(
 ) -> Result<(), String> {
     require_editor(webview.label())?;
     let label = session_label(&session)?;
+    #[cfg(target_os = "macos")]
+    if matches!(action, CanvasBrowserAction::Close) {
+        app.state::<document_html::CanvasDocumentHtml>()
+            .close(&label);
+    } else if matches!(
+        action,
+        CanvasBrowserAction::Back | CanvasBrowserAction::Forward
+    ) && app
+        .state::<document_html::CanvasDocumentHtml>()
+        .get(&label)
+        .is_some_and(|owner| owner.has_active())
+    {
+        if let Some(view) = app.get_webview(&label) {
+            return viewport::navigate_history(&view, matches!(action, CanvasBrowserAction::Back))
+                .await;
+        }
+    }
     match (action, app.get_webview(&label)) {
         (CanvasBrowserAction::Close, view) => {
             popups::close_owned(&app, &label);

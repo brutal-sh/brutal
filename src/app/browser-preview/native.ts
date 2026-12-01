@@ -5,6 +5,7 @@ import { imageHeader } from '@open-pencil/scene-graph/images'
 
 import { readBrowserCapture, type BrowserCapture, type BrowserCaptureScope } from './capture'
 import type { PreviewViewport } from './dock'
+import { chooseDocumentHTML, discardDocumentHTML } from './document-html'
 import { validateExtractedPage, type ExtractedPage } from './dom/schema'
 import { nativePreviewViewport } from './layout'
 import type { BrowserPickerNative } from './picker/controller'
@@ -57,8 +58,8 @@ export function createBrowserPreviewNative(
     if (disposed || !result) throw new Error('The browser dock is not visible. Try again.')
     return result
   }
-  const discardDocumentHTML = (requestId: string) =>
-    callNative('browser_preview_discard_document_html', { requestId }).catch((reason: unknown) =>
+  const discard = (requestId: string) =>
+    discardDocumentHTML(callNative, requestId).catch((reason: unknown) =>
       console.warn('[Browser preview] Could not revoke local HTML access', reason)
     )
   function revokeDocumentHTML() {
@@ -66,8 +67,8 @@ export function createBrowserPreviewNative(
     const pending = pendingDocumentHTML
     pendingDocumentHTML = undefined
     activeDocumentHTML = undefined
-    if (pending) void discardDocumentHTML(pending)
-    if (active && active !== pending) void discardDocumentHTML(active)
+    if (pending) void discard(pending)
+    if (active && active !== pending) void discard(active)
     return !!active || openingDocumentHTML
   }
   async function openDocumentHTML(address: string) {
@@ -81,14 +82,7 @@ export function createBrowserPreviewNative(
     try {
       // Selection must not hold the shared window queue. Disposing another workspace
       // must be able to revoke the pending grant and close the child while it is open.
-      const selected = v.parse(
-        v.boolean(),
-        await callNative('browser_preview_choose_document_html', {
-          requestId,
-          document,
-          address
-        })
-      )
+      const selected = await chooseDocumentHTML(callNative, requestId, document, address)
       if (!selected || !isCurrent()) return null
       return await enqueue(async () => {
         if (!isCurrent()) return null
@@ -111,7 +105,7 @@ export function createBrowserPreviewNative(
       })
     } finally {
       if (pendingDocumentHTML === requestId) pendingDocumentHTML = undefined
-      if (activeDocumentHTML !== requestId) await discardDocumentHTML(requestId)
+      if (activeDocumentHTML !== requestId) await discard(requestId)
     }
   }
   async function close() {

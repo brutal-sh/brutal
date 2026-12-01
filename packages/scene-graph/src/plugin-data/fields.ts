@@ -31,6 +31,7 @@ import {
   type TextDirection,
   type TokenUnit
 } from '../types'
+import { isDocumentRelativeBrowserAddress } from './browser-address'
 import {
   jsonPluginDataField,
   textPluginDataField,
@@ -191,7 +192,18 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   canvasBrowserUrl: jsonPluginDataField(
     'brutal:canvas-browser-url',
     'content',
-    v.pipe(v.string(), v.maxLength(16384), v.url())
+    v.pipe(
+      v.string(),
+      v.maxLength(16384),
+      v.union([
+        v.pipe(
+          v.string(),
+          v.url(),
+          v.check((address) => /^https?:\/\//i.test(address))
+        ),
+        v.pipe(v.string(), v.check(isDocumentRelativeBrowserAddress))
+      ])
+    )
   ),
   note: jsonPluginDataField('note', 'content', noteDefinitionSchema),
   shaderSlots: jsonPluginDataField(
