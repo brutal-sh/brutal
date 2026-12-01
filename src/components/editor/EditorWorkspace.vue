@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useDocumentVisibility, useLocalStorage } from '@vueuse/core'
+import { useDocumentVisibility, useElementSize, useLocalStorage } from '@vueuse/core'
 import { SplitterGroup, SplitterPanel, SplitterResizeHandle, ToolbarButton } from 'reka-ui'
 import { tv } from 'tailwind-variants'
 import { computed, nextTick, onScopeDispose, provide, ref, useTemplateRef, watch } from 'vue'
@@ -100,6 +100,7 @@ provide(openBrowserExportKey, async (path) => {
 })
 const canvasHost = useTemplateRef<HTMLElement>('canvasHost')
 const floatingComposer = useTemplateRef<HTMLElement>('floatingComposer')
+const { height: floatingComposerHeight } = useElementSize(floatingComposer)
 const sidebar = useTemplateRef<InstanceType<typeof SplitterPanel>>('sidebar')
 const browserPane = useTemplateRef<InstanceType<typeof SplitterPanel>>('browserPane')
 const browserTarget = useTemplateRef<HTMLElement>('browserTarget')
@@ -253,8 +254,19 @@ const { pending: roomPending } = useRoomActions()
     <SplitterPanel id="canvas" :style="{ flexGrow: layout[1] }" :min-size="30" class="isolate flex">
       <div
         ref="canvasHost"
-        class="@container/canvas relative flex min-w-0 flex-1"
-        :style="{ '--workspace-inspector-width': inspectorVisible ? '221px' : '0px' }"
+        class="group/canvas @container/canvas relative flex min-w-0 flex-1"
+        :data-stack-inspector="
+          layout[0] === 0 &&
+          inspectorVisible &&
+          !compactInspectorCollapsed &&
+          floatingComposerHeight > 0
+            ? true
+            : undefined
+        "
+        :style="{
+          '--workspace-inspector-width': inspectorVisible ? '221px' : '0px',
+          '--workspace-composer-height': `${floatingComposerHeight}px`
+        }"
       >
         <div
           data-test-id="editor-canvas-surface"
@@ -309,7 +321,11 @@ const { pending: roomPending } = useRoomActions()
           <div
             v-show="inspectorVisible"
             data-canvas-obstacle
-            :class="compactInspectorCollapsed ? 'h-10' : 'bottom-0 @max-[340px]/canvas:bottom-10'"
+            :class="
+              compactInspectorCollapsed
+                ? 'h-10'
+                : 'bottom-0 @max-[340px]/canvas:bottom-10 @max-[540px]/canvas:group-data-[stack-inspector=true]/canvas:bottom-[calc(var(--workspace-composer-height)+3.5rem)]'
+            "
             class="absolute top-[calc(var(--workspace-header-inset)+2px)] right-0 z-10 flex w-(--workspace-inspector-width) max-w-[calc(100%-3.25rem)] flex-col overflow-hidden rounded-[14px] bg-panel shadow-lg after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-island-border after:ring-inset"
           >
             <PropertiesPanel v-model:collapsed="inspectorCollapsed" :agent-on-left="true" />
@@ -319,7 +335,7 @@ const { pending: roomPending } = useRoomActions()
             class="absolute bottom-0 z-10 flex items-center gap-1 rounded-[20px] border border-island-border bg-panel p-0.5"
             :class="
               inspectorVisible && !compactInspectorCollapsed
-                ? 'right-[229px] @max-[340px]/canvas:right-0'
+                ? 'right-[229px] @max-[340px]/canvas:right-0 @max-[540px]/canvas:group-data-[stack-inspector=true]/canvas:right-0'
                 : 'right-0'
             "
           >
@@ -336,7 +352,7 @@ const { pending: roomPending } = useRoomActions()
             class="pointer-events-none absolute bottom-12 left-4 z-10 flex justify-center @max-[728px]/canvas:left-13"
             :class="
               inspectorVisible && !compactInspectorCollapsed
-                ? 'right-[245px]'
+                ? 'right-[245px] @max-[540px]/canvas:group-data-[stack-inspector=true]/canvas:right-0'
                 : 'right-4 @max-[728px]/canvas:right-13'
             "
           />
