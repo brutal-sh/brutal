@@ -1,7 +1,13 @@
 import { expect, test } from 'bun:test'
 
 import { BUILTIN_IO_FORMATS, IORegistry, type ExportTarget } from '@open-pencil/core/io'
-import { parsePenDocument, writePenDocument, writePenFile, PenExportError } from '@open-pencil/pen'
+import {
+  parsePenDocument,
+  writePenDocument,
+  writePenFile,
+  PenExportError,
+  PenImportError
+} from '@open-pencil/pen'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { withScript } from '@open-pencil/scene-graph/scripts'
 
@@ -53,7 +59,10 @@ test('Core preserves prior legacy line output until current-schema line conversi
 
 test('current-schema policy does not bypass structured export refusals', async () => {
   const graph = new SceneGraph()
-  graph.addPage('Unsupported extra page')
+  graph.createNode('TEXT', graph.getPages()[0].id, {
+    text: 'Unsupported font feature',
+    fontFeatures: [{ tag: 'DLIG', enabled: true }]
+  })
   await expect(io.writeDocument('pen', graph)).rejects.toThrow(PenExportError)
 })
 
@@ -104,6 +113,54 @@ test.each([1, 3])(
     }
   }
 )
+
+test('refuses Pen 2.26 component instances with authored children before opening', async () => {
+  const component = {
+    id: 'component',
+    type: 'frame',
+    reusable: true,
+    width: 200,
+    height: 100,
+    children: [{ id: 'default', type: 'text', content: 'Default text' }]
+  }
+  const ordinaryRef = { id: 'control', type: 'ref', ref: component.id }
+  const page = { id: 'cover', type: 'page', name: 'Cover', children: [component, ordinaryRef] }
+  const input = (children: unknown[]) => ({
+    name: 'component-instances.pen',
+    data: new TextEncoder().encode(JSON.stringify({ version: '2.26', children }))
+  })
+  const { graph } = await io.readDocument(input([page]))
+  expect(graph.getNode(ordinaryRef.id)).toMatchObject({
+    type: 'INSTANCE',
+    componentId: component.id
+  })
+  expect(graph.getChildren(ordinaryRef.id).map((child) => child.text)).toEqual(['Default text'])
+
+  const customRef = {
+    ...ordinaryRef,
+    id: 'custom',
+    children: [{ id: 'authored', type: 'text', content: 'Authored replacement' }]
+  }
+  const emptyRef = { ...ordinaryRef, id: 'empty', children: [] }
+  try {
+    await io.readDocument(input([{ ...page, children: [...page.children, customRef, emptyRef] }]))
+    throw new Error('Expected the editor to refuse the authored instance children')
+  } catch (error) {
+    if (!(error instanceof PenImportError)) throw error
+    expect(error.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'unsupported-component',
+        nodeId: customRef.id,
+        path: '/children/0/children/2/children'
+      }),
+      expect.objectContaining({
+        code: 'unsupported-component',
+        nodeId: emptyRef.id,
+        path: '/children/0/children/3/children'
+      })
+    ])
+  }
+})
 
 test('ordinary Script inputs do not trigger the legacy line exception', async () => {
   const graph = new SceneGraph()

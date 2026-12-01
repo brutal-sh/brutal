@@ -88,7 +88,7 @@ function inspectSlots(node: PenOverride, location: NodeLocation, context: Inspec
 }
 
 function inspectNodeType(node: PenOverride, location: NodeLocation, add: DiagnosticReporter) {
-  const { path, nodeId } = location
+  const { path, nodeId, override } = location
   if (node.type !== undefined && !NODE_TYPES.has(node.type))
     add(
       'unsupported-node',
@@ -101,6 +101,13 @@ function inspectNodeType(node: PenOverride, location: NodeLocation, add: Diagnos
       'unsupported-node',
       `${path}/children`,
       'Script output is derived; authored children are not supported.',
+      nodeId
+    )
+  if (!override && node.type === 'ref' && node.children !== undefined)
+    add(
+      'unsupported-component',
+      `${path}/children`,
+      'The editor cannot preserve authored children on this component instance.',
       nodeId
     )
 }
