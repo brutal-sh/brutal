@@ -1,3 +1,5 @@
+import * as v from 'valibot'
+
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import {
@@ -21,7 +23,8 @@ export function captureRecoveryGraph(graph: SceneGraph): EditorRecoveryGraph {
 }
 
 export function restoreRecoveryGraph(checkpoint: EditorRecoveryGraph): SceneGraph {
-  if (checkpoint.encoding !== 'brutal-scene-v1') throw new Error('Unsupported backup format.')
+  if (!v.is(v.literal('brutal-scene-v1'), checkpoint.encoding))
+    throw new Error('Unsupported backup format.')
   const graph = deserializeSceneGraph(checkpoint.state)
   if (!graph.getNode(graph.rootId) || !graph.getPages().length)
     throw new Error('The backup is missing its document or pages.')
