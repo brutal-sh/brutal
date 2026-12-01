@@ -1,0 +1,1 @@
+- Preserve custom and explicitly empty children of linked Pen instances when saving Pen and Brutal files or restoring unsaved work.
