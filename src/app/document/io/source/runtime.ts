@@ -42,7 +42,7 @@ export function createSourceContext(input: DocumentSourceOptions): SourceContext
     version: changes.capture,
     hasUnsavedChanges: changes.hasUnsavedChanges,
     isEnabled: () => recoveryEnabled.value,
-    buildFigFile: builders.buildRecoveryFigFile,
+    buildSnapshot: builders.buildRecoverySnapshot,
     hasWritableSource: options.hasWritableSource,
     getSource: () => getRecoveryFileSource(options, nativeSource.getHash)
   })

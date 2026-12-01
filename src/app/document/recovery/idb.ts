@@ -1,5 +1,7 @@
 import type { DBSchema } from 'idb'
 
+import type { EditorRecoveryGraph } from '@open-pencil/core/io'
+
 import { createRecoveryMetadata } from '@/app/document/recovery/metadata'
 import type {
   RecoverySnapshot,
@@ -36,7 +38,7 @@ interface RecoveryDatabase extends DBSchema {
   }
   fig: {
     key: string
-    value: StoredBinary
+    value: StoredBinary | EditorRecoveryGraph
   }
 }
 
@@ -57,8 +59,12 @@ export function createIdbRecoveryStore(): RecoveryStore {
         transaction.objectStore('fig').get(id)
       ])
       await transaction.done
+      if (!metadata || !stored) return null
+      if ('encoding' in stored)
+        return metadata.formatVersion === 2 ? { ...metadata, graph: stored } : null
+      if (metadata.formatVersion !== 1) return null
       const figBytes = await readStoredBinary(stored)
-      return metadata && figBytes ? ({ ...metadata, figBytes } satisfies RecoverySnapshot) : null
+      return figBytes ? ({ ...metadata, figBytes } satisfies RecoverySnapshot) : null
     },
 
     write: (input) => writeSnapshot(database, input),
@@ -105,11 +111,11 @@ async function writeSnapshot(
 ) {
   const metadata = createRecoveryMetadata(input)
   const db = await database.open()
-  const storeBinary = await binaryStorage()
+  const stored = input.graph ?? (await binaryStorage())(input.figBytes)
   const transaction = db.transaction(['meta', 'fig'], 'readwrite')
   await Promise.all([
     transaction.objectStore('meta').put(metadata),
-    transaction.objectStore('fig').put(storeBinary(input.figBytes), input.id),
+    transaction.objectStore('fig').put(stored, input.id),
     transaction.done
   ])
   return metadata

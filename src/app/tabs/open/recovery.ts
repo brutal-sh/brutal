@@ -1,3 +1,5 @@
+import { restoreRecoveryGraph } from '@open-pencil/core/io'
+
 import { validateRecoveryFileSource } from '@/app/document/io/source/recovery'
 import type { DocumentSourceIdentity } from '@/app/document/io/types'
 import { getRecoveryStore } from '@/app/document/recovery'
@@ -54,12 +56,14 @@ export async function showRecoverySnapshot(
   const source = snapshot.source === undefined ? null : validateRecoveryFileSource(snapshot.source)
   load.update({ phase: 'reading', detail: snapshot.documentName })
   load.update({ phase: 'decoding', detail: snapshot.documentName })
-  const imported = await readFigBytes(
-    snapshot.figBytes,
-    snapshot.documentName,
-    load.signal,
-    parseRecoveryLayerIds(snapshot.layerIds)
-  )
+  const imported = snapshot.graph
+    ? restoreRecoveryGraph(snapshot.graph)
+    : await readFigBytes(
+        snapshot.figBytes,
+        snapshot.documentName,
+        load.signal,
+        parseRecoveryLayerIds(snapshot.layerIds)
+      )
   await showImportedGraph(
     store,
     imported,

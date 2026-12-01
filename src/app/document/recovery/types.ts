@@ -1,5 +1,7 @@
 import type * as v from 'valibot'
 
+import type { EditorRecoveryGraph } from '@open-pencil/core/io'
+
 import type {
   recoveryFileSourceSchema,
   recoveryLayerIdsSchema
@@ -12,23 +14,24 @@ export interface RecoverySnapshotMeta {
   id: string
   documentName: string
   updatedAt: string
-  byteLength: number
-  formatVersion: 1
+  byteLength?: number
+  formatVersion: 1 | 2
   source?: RecoveryFileSource
   retainedOnClose?: true
   layerIds?: RecoveryLayerIds
 }
 
-export interface RecoverySnapshot extends RecoverySnapshotMeta {
-  figBytes: Uint8Array
-}
+type RecoveryPayload =
+  | { figBytes: Uint8Array; graph?: never }
+  | { graph: EditorRecoveryGraph; figBytes?: never }
 
-export interface RecoverySnapshotData {
-  figBytes: Uint8Array
+export type RecoverySnapshot = RecoverySnapshotMeta & RecoveryPayload
+
+export type RecoverySnapshotData = RecoveryPayload & {
   layerIds?: RecoveryLayerIds
 }
 
-export interface RecoverySnapshotInput extends RecoverySnapshotData {
+export type RecoverySnapshotInput = RecoverySnapshotData & {
   source?: RecoveryFileSource
   id: string
   documentName: string
@@ -47,7 +50,10 @@ export interface DocumentRecoveryOptions {
   state: { documentName: string }
   /** The document's content revision; rendering and layout do not advance it. */
   version: () => number
-  buildFigFile: () => RecoverySnapshotData | Uint8Array | Promise<RecoverySnapshotData | Uint8Array>
+  buildSnapshot: () =>
+    | RecoverySnapshotData
+    | Uint8Array
+    | Promise<RecoverySnapshotData | Uint8Array>
   hasWritableSource: () => boolean
   /** Confirmed local-file identity; absent for drafts and managed/provisional targets. */
   getSource?: () => RecoveryFileSource | null

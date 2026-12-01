@@ -22,15 +22,17 @@ export function parseRecoveryFileSource(input: unknown): RecoveryFileSource {
 }
 
 export function createRecoveryMetadata(input: RecoverySnapshotInput): RecoverySnapshotMeta {
-  const layerIds = parseRecoveryLayerIds(input.layerIds)
   const metadata: RecoverySnapshotMeta = {
     id: input.id,
     documentName: input.documentName || 'Untitled',
     updatedAt: new Date().toISOString(),
-    byteLength: input.figBytes.byteLength,
-    formatVersion: 1
+    formatVersion: input.graph ? 2 : 1
   }
-  if (layerIds?.length) metadata.layerIds = layerIds
+  if (input.figBytes) {
+    metadata.byteLength = input.figBytes.byteLength
+    const layerIds = parseRecoveryLayerIds(input.layerIds)
+    if (layerIds?.length) metadata.layerIds = layerIds
+  }
   if (input.source !== undefined) metadata.source = parseRecoveryFileSource(input.source)
   return metadata
 }

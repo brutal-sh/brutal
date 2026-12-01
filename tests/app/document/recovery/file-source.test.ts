@@ -4,6 +4,9 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { IDBFactory } from 'fake-indexeddb'
 import { ref } from 'vue'
 
+import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
+import { ownsInstanceChildren, syncInstance } from '@open-pencil/scene-graph/instances'
+
 import { createDocumentRecovery } from '@/app/document/recovery/controller'
 import { createIdbRecoveryStore } from '@/app/document/recovery/idb'
 import { createMemoryRecoveryStore } from '@/app/document/recovery/memory'
@@ -13,6 +16,8 @@ import {
   isRecoveryStoreMemoryFallback,
   resetRecoveryStoreForTests
 } from '@/app/document/recovery/store'
+import { createEditorStore } from '@/app/editor/session/create'
+import { showRecoverySnapshot } from '@/app/tabs/open/recovery'
 
 const originalFactory = indexedDB
 const source = { fileName: 'original.pen', identity: { handle: null, path: '/owned/original.pen' } }
@@ -94,7 +99,7 @@ test('local file edits persist while a provisional managed save keeps the prior 
     version: () => version.value,
     hasWritableSource: () => true,
     getSource: () => (managed.value ? null : source),
-    buildFigFile: () => new Uint8Array([version.value]),
+    buildSnapshot: () => new Uint8Array([version.value]),
     recoveryId: 'owned',
     store
   })
@@ -111,6 +116,83 @@ test('local file edits persist while a provisional managed save keeps the prior 
     expect(await store.read('owned')).toMatchObject({ source, figBytes: new Uint8Array([2]) })
   } finally {
     recovery.disposeRecovery()
+  }
+})
+
+test('editor persists authored children by graph and continues to read older FIG backups', async () => {
+  const io = new IORegistry(BUILTIN_IO_FORMATS)
+  const input = JSON.stringify({
+    version: '2.26',
+    children: [
+      {
+        id: 'page',
+        type: 'page',
+        children: [
+          {
+            id: 'source',
+            type: 'frame',
+            reusable: true,
+            children: [{ id: 'default', type: 'text', content: 'Default' }]
+          },
+          {
+            id: 'instance',
+            type: 'ref',
+            ref: 'source',
+            children: [{ id: 'authored', type: 'text', content: 'Original' }]
+          }
+        ]
+      }
+    ]
+  })
+  const { graph } = await io.readDocument({
+    name: 'recovery.pen',
+    data: new TextEncoder().encode(input)
+  })
+  const legacy = {
+    id: 'older',
+    documentName: 'Older FIG backup',
+    figBytes: new Uint8Array([1, 2, 3]),
+    layerIds: [['0:1', 'original-layer']] satisfies [string, string][]
+  }
+  await getRecoveryStore().write(legacy)
+  const editor = createEditorStore(graph)
+  const freshEditor = createEditorStore()
+  const stopPresentation = freshEditor.onPreparationEvent('preparation:updated', (preparation) => {
+    if (preparation.phase === 'preparing-render')
+      freshEditor.preparationController.acknowledgePresentation(freshEditor.state.sceneVersion)
+  })
+  try {
+    editor.graph.updateNode('authored', { text: 'Unsaved edit' })
+    await editor.persistRecoveryNow()
+    const restarted = createIdbRecoveryStore()
+    const latest = await restarted.read(editor.getRecoveryId())
+    expect(await restarted.read(legacy.id)).toMatchObject({ ...legacy, formatVersion: 1 })
+    expect(await restarted.list()).toContainEqual(
+      expect.objectContaining({
+        id: editor.getRecoveryId(),
+        formatVersion: 2
+      })
+    )
+    if (!latest?.graph) throw new Error('Expected editable graph recovery')
+    expect(latest.formatVersion).toBe(2)
+    expect(latest.byteLength).toBeUndefined()
+    expect(latest.layerIds).toBeUndefined()
+    const preparation = freshEditor.preparationController.begin({
+      kind: 'recovery-restore',
+      subject: latest.documentName
+    })
+    await showRecoverySnapshot(freshEditor, preparation, latest)
+    const restored = freshEditor.graph
+    const linked = restored.getNode('instance')
+    if (!linked) throw new Error('Expected linked instance in recovery')
+    expect(ownsInstanceChildren(linked)).toBe(true)
+    expect(linked.componentId).toBe('source')
+    syncInstance(restored, linked.id)
+    expect(restored.getChildren(linked.id).map((child) => child.text)).toEqual(['Unsaved edit'])
+  } finally {
+    stopPresentation()
+    freshEditor.dispose()
+    editor.dispose()
   }
 })
 

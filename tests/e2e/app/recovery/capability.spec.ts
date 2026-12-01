@@ -31,7 +31,8 @@ test('recovery storage retains a real file capability across reload', async ({ p
     const { createIdbRecoveryStore }: typeof RecoveryStoreModule = await import(moduleURL)
     const snapshot = await createIdbRecoveryStore().read('retained')
     const handle = snapshot?.source?.identity.handle
-    if (!snapshot || !handle) throw new Error('Retained file handle missing')
+    if (!snapshot?.figBytes || !handle)
+      throw new Error('Retained FIG backup or file handle missing')
     return { bytes: Array.from(snapshot.figBytes), file: await (await handle.getFile()).text() }
   })
   expect(retained).toEqual({ bytes: [1, 2], file: 'original bytes' })
