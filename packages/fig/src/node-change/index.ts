@@ -5,7 +5,11 @@ export * from './derived-text/build'
 export * from './derived-text/data'
 export * from './derived-text/glyphs'
 export { parseGuidOrNull } from './export/context'
-export { assertFigInstanceChildren, FigAuthoredInstanceChildrenError } from './export/instance'
+export {
+  assertFigInstanceChildren,
+  FigAuthoredInstanceChildrenError,
+  requiresPenInstanceEncoding
+} from './export/instance'
 export { relinkConnectorEnds } from './generated/connector'
 export * from './export/node'
 export * from './export/runtime'

@@ -1,1 +1,2 @@
 - Preserve custom and explicitly empty children of linked Pen instances when saving Pen and Brutal files or restoring unsaved work.
+- Preserve Pen component root slots, missing slot recommendations, and per-color variable overrides when editing and saving linked tables.

@@ -2,7 +2,7 @@ import { platform } from '@tauri-apps/plugin-os'
 
 import { captureRecoveryGraph, type ReadDocumentInput } from '@open-pencil/core/io'
 import { exportFigFile } from '@open-pencil/core/io/formats/fig'
-import { ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
+import { requiresPenInstanceEncoding } from '@open-pencil/fig/node-change'
 
 import type { DocumentSaveFormat } from '@/app/document/io/save/format'
 import type { BuiltDocument } from '@/app/document/io/save/types'
@@ -36,7 +36,7 @@ export function createSourceBuilders({ io, editor, state, getRenderer }: Documen
 
   async function buildRecoverySnapshot(): Promise<RecoverySnapshotData> {
     for (const node of editor.graph.nodes.values())
-      if (ownsInstanceChildren(node)) return { graph: captureRecoveryGraph(editor.graph) }
+      if (requiresPenInstanceEncoding(node)) return { graph: captureRecoveryGraph(editor.graph) }
     let layerIds: RecoverySnapshotData['layerIds']
     const figBytes = await exportFigFile(editor.graph, {
       pageId: state.currentPageId,

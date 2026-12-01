@@ -30,7 +30,7 @@ import {
   exportNodeTransform,
   nodeForGeometryExport
 } from './geometry'
-import { applyInstancePayload } from './instance'
+import { applyInstancePayload, assertFigInstanceChildren } from './instance'
 import { exportOrderKey } from './order'
 import { applyRawFigmaNodeFields } from './raw-payload'
 import { applyVariableModes } from './variables'
@@ -150,6 +150,7 @@ export function sceneNodeToKiwiWithContext(
   context: SceneNodeToKiwiContext
 ): KiwiNodeChange[] {
   const node = nodeToSerialize(context, source)
+  assertFigInstanceChildren(node)
   const guid = getOrCreateNodeGuid(context, node.id, localIdCounter) ?? {
     sessionID: 1,
     localID: localIdCounter.value++

@@ -117,7 +117,9 @@ export function useSlotProperties() {
     if (!owner) return []
     const frames = instanceSlotFrames(editor.graph, owner)
     return definitions.value.flatMap((definition) => {
-      const frame = frames.find((candidate) => slotPropertyId(candidate) === definition.id)
+      const frame = frames.find(
+        (candidate) => slotPropertyId(candidate, editor.graph) === definition.id
+      )
       if (!frame) return []
       const content = editor.graph.getChildren(frame.id)
       const { limits, offendingIds } = slotLimits(editor.graph, definition, content)

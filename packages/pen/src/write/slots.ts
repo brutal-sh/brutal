@@ -60,11 +60,11 @@ export function createSlotWriter(graph: SceneGraph, diagnostics: PenExportDiagno
     index: number
   ) {
     const frames = framesFor(owner, definition.id)
-    if (frames.length !== 1 || frames[0].type !== 'FRAME' || frames[0].childIds.length) {
+    if (frames.length !== 1 || (frames[0].type !== 'FRAME' && frames[0].id !== owner.id)) {
       add(
         owner,
         'componentPropertyDefinitions',
-        'Each .pen slot needs one empty frame in its main component.'
+        'Each .pen slot needs one frame, which can be the component itself.'
       )
       return
     }
@@ -100,18 +100,12 @@ export function createSlotWriter(graph: SceneGraph, diagnostics: PenExportDiagno
         'componentPropertyDefinitions',
         'Slot limits and insertion behavior cannot be represented by .pen suggestions.'
       )
-    const preferred = (definition.preferredValues ?? []).map(
-      (id) => graph.getNode(id) ?? linked.get(id)
-    )
-    if (preferred.some((target) => target?.type !== 'COMPONENT'))
-      add(
-        owner,
-        'componentPropertyDefinitions',
-        'Slot suggestions must name components in this document by ID.'
-      )
     suggestions.set(
       frame.id,
-      preferred.flatMap((target) => (target ? [sourceLayerId(target)] : []))
+      (definition.preferredValues ?? []).map((id) => {
+        const target = graph.getNode(id) ?? linked.get(id)
+        return target ? sourceLayerId(target) : id
+      })
     )
   }
 
@@ -142,7 +136,7 @@ export function createSlotWriter(graph: SceneGraph, diagnostics: PenExportDiagno
       )
       const source = owner && framesFor(owner, references[0].propertyId)
       if (
-        node.type === 'FRAME' &&
+        (node.type === 'FRAME' || node.id === owner?.id) &&
         definition &&
         source?.length === 1 &&
         (scope.kind !== 'slot' || copiesFrame(node, scope.instance, source[0].id))

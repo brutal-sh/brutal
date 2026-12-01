@@ -6,7 +6,7 @@ import type { Build } from './nodes'
 /** Bind authored slot frames before instances copy their component's descendants. */
 export function installPenSlots(build: Build): void {
   for (const [id, source] of build.effective) {
-    if (!Array.isArray(source.slot)) continue
+    if (!Array.isArray(source.slot) || build.instances.has(id)) continue
     const frame = build.graph.getNode(id)
     const owner = frame && slotOwner(build.graph, frame)
     const property = owner && createSlotProperty(build.graph, id, createComponentPropertyId())

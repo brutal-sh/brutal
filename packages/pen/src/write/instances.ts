@@ -207,7 +207,7 @@ export function writeInstance(
       const claims = claimsFor(owner, sourceOwner, copy, original)
       inspectClaims(copy, authored, claims, `descendants/${key}`)
       const override = delta(authored, inherited, claims, false)
-      if (slotPropertyId(defined) && ownsSlotContent(graph, copy)) {
+      if (slotPropertyId(defined, graph) && ownsSlotContent(graph, copy)) {
         override.children = graph
           .getChildren(copy.id)
           .map((child, index) => write(child, `${at}/children/${index}`))
@@ -236,7 +236,7 @@ export function writeInstance(
       } else children(original, copy, defined, owner, sourceOwner, prefix)
     }
   }
-  if (ownsInstanceChildren(instance)) {
+  if (ownsInstanceChildren(instance) || ownsSlotContent(graph, instance)) {
     own.children = graph
       .getChildren(instance.id)
       .map((child, index) => write(child, `${path}/children/${index}`))

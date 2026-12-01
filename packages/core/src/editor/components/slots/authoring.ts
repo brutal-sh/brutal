@@ -63,7 +63,7 @@ function recordDefinitionEdit(
 
 /** Frames bound to this slot property in the component that defines it. */
 function boundFrames(ctx: EditorContext, owner: SceneNode, propertyId: string): SceneNode[] {
-  const frames: SceneNode[] = []
+  const frames: SceneNode[] = slotPropertyId(owner) === propertyId ? [owner] : []
   const visit = (node: SceneNode): void => {
     for (const child of ctx.graph.getChildren(node.id)) {
       if (slotPropertyId(child) === propertyId) frames.push(child)

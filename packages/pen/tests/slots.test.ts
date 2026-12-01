@@ -9,10 +9,15 @@ import {
   type PenNode
 } from '@open-pencil/pen'
 import type { SceneGraph, SceneNode, SlotSettings } from '@open-pencil/scene-graph'
-import { instanceMainComponent, syncInstance } from '@open-pencil/scene-graph/instances'
+import {
+  instanceMainComponent,
+  swapInstanceComponent,
+  syncInstance
+} from '@open-pencil/scene-graph/instances'
 import {
   claimSlotContent,
   ownsSlotContent,
+  resetSlotContent,
   slotPropertyId,
   slotScope
 } from '@open-pencil/scene-graph/slots'
@@ -316,19 +321,128 @@ describe('.pen slots bridge', () => {
     }
   )
 
-  test('refuses malformed slot ownership, suggestions, and populated origins before conversion', () => {
+  test('retains inherited, empty and replaced content in a component root slot', () => {
+    const root: PenNode = {
+      ...card,
+      slot: ['row', 'unavailable'],
+      children: [{ id: 'fallback', type: 'rectangle', name: 'Fallback' }]
+    }
+    const graph = read([
+      row,
+      root,
+      { id: 'inherit', type: 'ref', ref: 'card' },
+      { id: 'empty', type: 'ref', ref: 'card', children: [] },
+      {
+        id: 'custom',
+        type: 'ref',
+        ref: 'card',
+        children: [{ id: 'entry', type: 'ref', ref: 'row' }]
+      }
+    ])
+    graph.updateNode('fallback', { opacity: 0.5 })
+    graph.syncInstances('card')
+    expect(graph.getChildren('inherit')[0].opacity).toBe(0.5)
+    expect(graph.getChildren('empty')).toHaveLength(0)
+    expect(graph.getChildren('custom')[0]).toMatchObject({
+      id: 'entry',
+      type: 'INSTANCE',
+      componentId: 'row'
+    })
+    const output = writePenDocument(graph)
+    expect(output.children.find((entry) => entry.id === 'card')?.slot).toEqual([
+      'row',
+      'unavailable'
+    ])
+    expect(output.children.find((entry) => entry.id === 'inherit')?.children).toBeUndefined()
+    expect(output.children.find((entry) => entry.id === 'empty')?.children).toEqual([])
+    const reopened = parsePenFile(writePenFile(graph))
+    expect(node(reopened, 'entry').parentId).toBe('custom')
+    const scope = slotScope(reopened, 'custom')
+    if (scope.kind !== 'slot') throw new Error('Root slot should be editable')
+    resetSlotContent(reopened, scope)
+    expect(reopened.getChildren('custom')[0]).toMatchObject({ name: 'Fallback', opacity: 0.5 })
+    expect(ownsSlotContent(reopened, scope.frame)).toBe(false)
+  })
+
+  test('a component swap keeps same-named root slot content, including its nested instance', () => {
+    const graph = read([
+      row,
+      { ...card, slot: [], children: [] },
+      {
+        ...card,
+        id: 'replacement',
+        slot: [],
+        children: [{ id: 'new-default', type: 'rectangle' }]
+      },
+      { id: 'copy', type: 'ref', ref: 'card', children: [{ id: 'entry', type: 'ref', ref: 'row' }] }
+    ])
+    swapInstanceComponent(graph, 'copy', 'replacement')
+    expect(node(graph, 'copy').componentId).toBe('replacement')
+    expect(graph.getChildren('copy').map((entry) => entry.id)).toEqual(['entry'])
+    const reopened = parsePenFile(writePenFile(graph))
+    expect(node(reopened, 'entry')).toMatchObject({ parentId: 'copy', componentId: 'row' })
+  })
+
+  test('a root replacement retains edited interior content after swapping and reopening', () => {
+    const component = (id: string): PenNode => ({
+      id,
+      type: 'frame',
+      name: 'Root',
+      reusable: true,
+      slot: [],
+      children: [{ id: id + '-body', type: 'frame', name: 'Body', slot: [] }]
+    })
+    const graph = read([
+      component('original'),
+      component('replacement'),
+      { id: 'copy', type: 'ref', ref: 'original' }
+    ])
+    const body = slot(graph, 'copy')
+    const inner = slotScope(graph, body.id)
+    const root = slotScope(graph, 'copy')
+    if (inner.kind !== 'slot' || root.kind !== 'slot') throw new Error('Missing editable slots')
+    claimSlotContent(graph, inner)
+    const inside = graph.createNode('RECTANGLE', body.id, { name: 'Inside', width: 10, height: 10 })
+    claimSlotContent(graph, root)
+    const sibling = graph.createNode('RECTANGLE', 'copy', {
+      name: 'At root',
+      width: 10,
+      height: 10
+    })
+    swapInstanceComponent(graph, 'copy', 'replacement')
+    const reopened = parsePenFile(writePenFile(graph))
+    expect(node(reopened, 'copy').componentId).toBe('replacement')
+    expect(reopened.getChildren('copy').map((child) => child.id)).toEqual([body.id, sibling.id])
+    expect(reopened.getChildren(body.id).map((child) => child.id)).toEqual([inside.id])
+  })
+
+  test('keeps default children and unavailable recommendations in an interior slot', () => {
+    const graph = read([
+      {
+        ...card,
+        children: [
+          {
+            id: 'slot',
+            type: 'frame',
+            slot: ['unavailable', 'fallback'],
+            children: [{ id: 'fallback', type: 'rectangle', name: 'Fallback' }]
+          }
+        ]
+      },
+      { id: 'copy', type: 'ref', ref: 'card' }
+    ])
+    const reopened = parsePenFile(writePenFile(graph))
+    expect(reopened.getChildren(slot(reopened, 'copy').id)[0].name).toBe('Fallback')
+    expect(node(reopened, 'card').componentPropertyDefinitions[0].preferredValues).toEqual([
+      'unavailable',
+      'fallback'
+    ])
+  })
+
+  test('refuses malformed slot ownership before conversion', () => {
     for (const children of [
       [{ id: 'outside', type: 'frame', slot: [] }],
-      [{ ...card, children: [{ id: 'bad', type: 'rectangle', slot: [] }] }],
-      [{ ...card, children: [{ id: 'bad', type: 'frame', slot: ['missing'] }] }],
-      [
-        {
-          ...card,
-          children: [
-            { id: 'bad', type: 'frame', slot: [], children: [{ id: 'default', type: 'rectangle' }] }
-          ]
-        }
-      ]
+      [{ ...card, children: [{ id: 'bad', type: 'rectangle', slot: [] }] }]
     ] satisfies PenNode[][])
       expect(() => read(children)).toThrow(PenImportError)
   })

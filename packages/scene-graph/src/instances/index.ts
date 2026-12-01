@@ -186,7 +186,10 @@ function replaceInstanceChildren(
 ): void {
   const childIds = Array.from(instance.childIds)
   const slotContent = detachOwnedSlotContent(graph, instance)
-  for (const childId of childIds) graph.deleteNode(childId)
+  const parkedChildren = new Set(slotContent.slots.flatMap((slot) => slot.content))
+  for (const childId of childIds) {
+    if (!parkedChildren.has(childId)) graph.deleteNode(childId)
+  }
   graph.updateNode(instance.id, updates)
   cloneChildrenWithMapping(graph, componentId, instance.id)
   restoreOwnedSlotContent(graph, instance, slotContent)

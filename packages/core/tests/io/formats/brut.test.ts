@@ -5,6 +5,8 @@ import { fromUint8Array } from 'js-base64'
 import { type Fill, SceneGraph } from '@open-pencil/scene-graph'
 import { withIcon } from '@open-pencil/scene-graph/icons'
 import { computeImageHash } from '@open-pencil/scene-graph/images'
+import { recordInstanceOverride, syncInstance } from '@open-pencil/scene-graph/instances'
+import { ownsSlotContent } from '@open-pencil/scene-graph/slots'
 
 import { CANVAS_BG_COLOR } from '#core/constants'
 import { hasStoredBackground, setPageBackgrounds } from '#core/figma-api/page-backgrounds'
@@ -91,6 +93,69 @@ async function saveBrut(graph: SceneGraph): Promise<string> {
   if (typeof saved.data !== 'string') throw new Error('Expected a native JSON document')
   return saved.data
 }
+
+test('preserves a root slot, nested edits, and separate color overrides across native saves', async () => {
+  const { graph } = await readBrut(
+    JSON.stringify({
+      version: '2.26',
+      variables: { accent: { type: 'color', value: '#4094D0' } },
+      children: [
+        {
+          type: 'page',
+          id: 'page',
+          children: [
+            { type: 'frame', reusable: true, id: 'table', slot: ['cell', 'unavailable'] },
+            {
+              type: 'frame',
+              reusable: true,
+              id: 'cell',
+              fill: '$accent',
+              children: [{ type: 'text', id: 'label', content: 'Original' }]
+            },
+            {
+              type: 'ref',
+              id: 'rows',
+              ref: 'table',
+              children: [
+                {
+                  type: 'ref',
+                  id: 'custom-cell',
+                  ref: 'cell',
+                  fill: [],
+                  stroke: '$accent',
+                  strokeWidth: 1
+                }
+              ]
+            },
+            { type: 'ref', id: 'empty', ref: 'table', children: [] }
+          ]
+        }
+      ]
+    })
+  )
+  const [label] = graph.getChildren('custom-cell')
+  graph.updateNode(label.id, { text: 'Edited cell' })
+  recordInstanceOverride(graph, label.id, ['text'])
+  syncInstance(graph, 'custom-cell')
+
+  const { graph: reopened } = await readBrut(await saveBrut(graph))
+  const root = reopened.getNode('rows')
+  if (!root) throw new Error('Missing root slot instance')
+  expect(ownsSlotContent(reopened, root)).toBe(true)
+  expect(reopened.getNode('table')?.componentPropertyDefinitions[0].preferredValues).toEqual([
+    'cell',
+    'unavailable'
+  ])
+  expect(reopened.getChildren(root.id).map((child) => child.id)).toEqual(['custom-cell'])
+  const cell = reopened.getNode('custom-cell')
+  const accent = reopened.getNode('cell')?.boundVariables['fills/0/color']
+  expect(accent).toBeDefined()
+  expect(cell?.componentId).toBe('cell')
+  expect(cell?.boundVariables).toEqual({ 'strokes/0/color': accent })
+  expect(reopened.getChildren('custom-cell')[0]?.text).toBe('Edited cell')
+  expect(reopened.getChildren('empty')).toEqual([])
+  await expect(exportFigFile(reopened)).rejects.toThrow('defines a slot at its root')
+})
 
 test('restores inherited backgrounds from older saves without losing authored page paint', async () => {
   const graph = new SceneGraph()

@@ -14,6 +14,7 @@ export const DEFAULT_SLOT_SETTINGS: SlotSettings = {
  * instance are not authored there, so a layer under an instance has none.
  */
 export function slotOwner(graph: SceneGraph, node: SceneNode): SceneNode | undefined {
+  if (node.type === 'COMPONENT') return node
   let current = node.parentId ? graph.getNode(node.parentId) : undefined
   while (current && current.type !== 'CANVAS') {
     if (current.type === 'COMPONENT') return current
@@ -25,7 +26,11 @@ export function slotOwner(graph: SceneGraph, node: SceneNode): SceneNode | undef
 
 /** Whether a frame inside a main component can become a slot. */
 export function canCreateSlot(graph: SceneGraph, node: SceneNode): boolean {
-  return node.type === 'FRAME' && !slotPropertyId(node) && !!slotOwner(graph, node)
+  return (
+    (node.type === 'FRAME' || node.type === 'COMPONENT') &&
+    !slotPropertyId(node) &&
+    !!slotOwner(graph, node)
+  )
 }
 
 function uniqueSlotName(owner: SceneNode, base: string): string {

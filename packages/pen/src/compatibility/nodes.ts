@@ -49,34 +49,21 @@ function collectComponents(nodes: PenOverride[], components: Set<string>) {
 
 function validSlot(node: PenOverride, location: NodeLocation): boolean {
   return (
-    !location.override &&
-    location.inComponent &&
-    node.type === 'frame' &&
-    !node.reusable &&
-    !node.children?.length
+    !location.override && node.type === 'frame' && (location.inComponent || node.reusable === true)
   )
 }
 
 function inspectSlots(node: PenOverride, location: NodeLocation, context: InspectionContext) {
   const { path, nodeId, override } = location
-  const { add, components } = context
+  const { add } = context
   if (Array.isArray(node.slot)) {
     if (!validSlot(node, location))
       add(
         'unsupported-slot',
         `${path}/slot`,
-        'Slots must be empty frames inside a component definition.',
+        'Slots must be frames in a component definition or at its root.',
         nodeId
       )
-    for (const [index, suggestion] of node.slot.entries()) {
-      if (!components.has(suggestion))
-        add(
-          'unsupported-slot',
-          `${path}/slot/${index}`,
-          'Slot suggestions must reference a frame component in this document.',
-          nodeId
-        )
-    }
   } else if (override && node.slot !== undefined) {
     add(
       'unsupported-slot',

@@ -226,7 +226,13 @@ export function syncChildren(
 
   const compParent = graph.nodes.get(compParentId)
   const instParent = graph.nodes.get(instParentId)
-  if (!compParent || !instParent || scriptOfNode(compParent) || ownsInstanceChildren(instParent))
+  if (
+    !compParent ||
+    !instParent ||
+    scriptOfNode(compParent) ||
+    ownsInstanceChildren(instParent) ||
+    (instParent.type === 'INSTANCE' && ownsSlotContent(graph, instParent))
+  )
     return
 
   const instChildMap = new Map<string, SceneNode>()
