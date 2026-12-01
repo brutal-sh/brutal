@@ -185,7 +185,8 @@ useBrowserFeedback({
     browserHistoryError.value ||
     browserViewportPreferenceError.value,
   notice,
-  captureAvailable: () => status.value?.captureAvailable
+  captureRequiresMacOS: () =>
+    status.value?.captureAvailable === false && !status.value.documentRelative
 })
 async function importPage() {
   if (busy.value || status.value?.documentRelative) return
