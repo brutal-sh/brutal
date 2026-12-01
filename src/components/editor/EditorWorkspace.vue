@@ -157,13 +157,10 @@ const browserPane = useTemplateRef<InstanceType<typeof SplitterPanel>>('browserP
 const browserTarget = useTemplateRef<HTMLElement>('browserTarget')
 const expandedBrowserTarget = useTemplateRef<HTMLElement>('expandedBrowserTarget')
 const compactBrowserTarget = useTemplateRef<HTMLElement>('compactBrowserTarget')
-const browserHost = computed(() =>
-  isMobile.value
-    ? compactBrowserTarget.value
-    : expandedBrowser.value
-      ? expandedBrowserTarget.value
-      : browserTarget.value
-)
+const browserHost = computed(() => {
+  if (isMobile.value) return compactBrowserTarget.value
+  return expandedBrowser.value ? expandedBrowserTarget.value : browserTarget.value
+})
 let browserWidth = 32
 let layoutRevision = 0
 watch(
