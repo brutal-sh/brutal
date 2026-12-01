@@ -211,6 +211,30 @@ impl WorktreePreviews {
             .map(|entry| entry.preview.clone()))
     }
 
+    /// Revalidate the attached listener before accepting a new main-frame response.
+    #[cfg(target_os = "macos")]
+    pub(super) fn verify_listener(&self, session: &str) -> Result<(), String> {
+        const CLOSED: &str = "The worktree preview is no longer attached.";
+        let (preview, process) = {
+            let state = self.lock()?;
+            let entry = state.entries.get(session).ok_or(CLOSED)?;
+            (
+                entry.preview.clone(),
+                entry.owned.as_ref().map(|owned| owned.process.id()),
+            )
+        };
+        match process {
+            Some(process) => {
+                listener::verify_managed_worktree(preview.port, &preview.worktree_root, process)?
+            }
+            None => listener::verify_worktree(preview.port, &preview.worktree_root)?,
+        }
+        if self.get(session)?.as_ref() != Some(&preview) {
+            return Err(CLOSED.into());
+        }
+        Ok(())
+    }
+
     /// Releases the association and stops any server started by Brutal for this session.
     pub fn detach(&self, session: &str) -> Result<Option<WorktreePreview>, String> {
         let entry = self.lock()?.entries.remove(session);
@@ -393,7 +417,7 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn attaches_two_real_worktrees_and_detaches_without_stopping_either_server() {
+    fn keeps_two_worktrees_authorized_across_a_recycled_listener_port() {
         use std::net::{TcpListener, TcpStream};
 
         fn run_git(root: &Path, args: &[&str]) {
@@ -414,8 +438,8 @@ mod tests {
             }
         }
 
-        fn listen(directory: &Path) -> TestServer {
-            let allocation = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        fn listen(directory: &Path, port: u16) -> TestServer {
+            let allocation = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).unwrap();
             let address = allocation.local_addr().unwrap();
             drop(allocation);
             let mut server = TestServer {
@@ -477,8 +501,8 @@ mod tests {
         assert!(verified_worktree(&nested).is_err());
 
         let previews = WorktreePreviews::default();
-        let mut first_server = listen(&main);
-        let mut second_server = listen(&nested);
+        let first_server = listen(&main, 0);
+        let mut second_server = listen(&nested, 0);
         let attach = |session: &str, root: &Path, endpoint: &str| {
             previews.attach(
                 WorktreePreviewInput {
@@ -503,10 +527,27 @@ mod tests {
             attach("second", &linked, &second_server.url).unwrap(),
             second
         );
+        assert!(previews.verify_listener("first").is_ok());
+        drop(first_server);
+        assert!(previews.verify_listener("first").is_err());
+        let restarted = listen(&main, first.port);
+        assert!(previews.verify_listener("first").is_ok());
+        drop(restarted);
+        let recycled = listen(&nested, first.port);
+        assert_eq!(Url::parse(&recycled.url).unwrap().as_str(), first.url);
+        assert!(previews
+            .verify_listener("first")
+            .unwrap_err()
+            .contains("outside the selected Git worktree"));
+        assert!(previews.verify_listener("second").is_ok());
+        drop(recycled);
+        let mut recovered = listen(&main, first.port);
+        assert!(previews.verify_listener("first").is_ok());
         assert_eq!(previews.detach("first").unwrap(), Some(first));
+        assert!(previews.verify_listener("first").is_err());
         assert!(previews.get("first").unwrap().is_none());
         assert_eq!(previews.get("second").unwrap(), Some(second));
-        assert!(first_server.process.try_wait().unwrap().is_none());
+        assert!(recovered.process.try_wait().unwrap().is_none());
         assert!(second_server.process.try_wait().unwrap().is_none());
         assert!(main.join(".git").is_dir());
         assert!(linked.join(".git").is_file());
