@@ -1,4 +1,5 @@
 //! Observe main-frame navigation while preserving Wry's delegate and policies.
+use dispatch2::{run_on_main, MainThreadBound};
 use objc2::{
     define_class, ffi, msg_send,
     rc::Retained,
@@ -25,7 +26,9 @@ use std::{
 use tauri::{Emitter, EventTarget, Manager, Webview};
 use url::{Origin, Url};
 
-use super::{canvas::canvas_browser_target, viewport};
+use super::{canvas::canvas_browser_target, viewport, worktrees::WorktreePreviews};
+
+type ResponseHandler = block2::Block<dyn Fn(WKNavigationResponsePolicy)>;
 
 struct NavigationState {
     original: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
@@ -35,6 +38,7 @@ struct NavigationState {
     editor_dev_url: Option<Url>,
     approved_origin: Option<Origin>,
     approved_target: Option<Url>,
+    worktree: Option<(WorktreePreviews, String)>,
     report: Box<dyn Fn(&'static str)>,
     open_link: Option<Box<dyn Fn(Url)>>,
 }
@@ -110,39 +114,30 @@ define_class!(
             &self,
             view: &WKWebView,
             response: &WKNavigationResponse,
-            handler: &block2::Block<dyn Fn(WKNavigationResponsePolicy)>,
+            handler: &ResponseHandler,
         ) {
             let state = self.ivars();
             if state.approved_origin.is_some() && unsafe { response.isForMainFrame() } {
-                let allowed = unsafe { response.response().URL() }
+                let target = unsafe { response.response().URL() }
                     .and_then(|url| url.absoluteString())
-                    .is_some_and(|url| {
+                    .and_then(|url| {
                         canvas_browser_target(
                             &url.to_string(),
                             state.editor_dev_url.as_ref(),
                             state.approved_origin.as_ref(),
                         )
-                        .is_ok()
+                        .ok()
                     });
-                if !allowed {
-                    state.navigation.borrow_mut().take();
-                    state.failed.replace(state.approved_target.clone());
-                    (state.report)("failed");
-                    handler.call((WKNavigationResponsePolicy::Cancel,));
+                let Some(target) = target else {
+                    self.reject_response(state.approved_target.clone(), handler);
+                    return;
+                };
+                if let Some(worktree) = state.worktree.clone() {
+                    self.check_worktree_response(view, response, handler, target, worktree);
                     return;
                 }
             }
-            if state.original.respondsToSelector(sel!(
-                webView:decidePolicyForNavigationResponse:decisionHandler:
-            )) {
-                unsafe {
-                    state.original.webView_decidePolicyForNavigationResponse_decisionHandler(
-                        view, response, handler,
-                    )
-                };
-            } else {
-                handler.call((WKNavigationResponsePolicy::Allow,));
-            }
+            self.forward_response(view, response, handler);
         }
 
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
@@ -191,6 +186,71 @@ define_class!(
 );
 
 impl CanvasNavigation {
+    fn forward_response(
+        &self,
+        view: &WKWebView,
+        response: &WKNavigationResponse,
+        handler: &ResponseHandler,
+    ) {
+        let original = &self.ivars().original;
+        if original.respondsToSelector(sel!(
+            webView:decidePolicyForNavigationResponse:decisionHandler:
+        )) {
+            unsafe {
+                original.webView_decidePolicyForNavigationResponse_decisionHandler(
+                    view, response, handler,
+                )
+            };
+        } else {
+            handler.call((WKNavigationResponsePolicy::Allow,));
+        }
+    }
+
+    fn reject_response(&self, target: Option<Url>, handler: &ResponseHandler) {
+        let state = self.ivars();
+        state.navigation.borrow_mut().take();
+        state.failed.replace(target);
+        (state.report)("failed");
+        handler.call((WKNavigationResponsePolicy::Cancel,));
+    }
+
+    fn check_worktree_response(
+        &self,
+        view: &WKWebView,
+        response: &WKNavigationResponse,
+        handler: &ResponseHandler,
+        target: Url,
+        (previews, session): (WorktreePreviews, String),
+    ) {
+        let revision = self.ivars().revision.load(Ordering::SeqCst);
+        let decision = MainThreadBound::new(
+            (
+                self.retain(),
+                view.retain(),
+                response.retain(),
+                handler.copy(),
+            ),
+            self.mtm(),
+        );
+        tauri::async_runtime::spawn(async move {
+            let allowed = tauri::async_runtime::spawn_blocking(move || {
+                previews.verify_listener(&session).is_ok()
+            })
+            .await
+            .unwrap_or(false);
+            run_on_main(move |mtm| {
+                let (delegate, view, response, handler) = decision.into_inner(mtm);
+                if delegate.ivars().revision.load(Ordering::SeqCst) != revision {
+                    handler.call((WKNavigationResponsePolicy::Cancel,));
+                } else if allowed {
+                    delegate.forward_response(&view, &response, &handler);
+                } else {
+                    delegate.reject_response(Some(target), &handler);
+                }
+            });
+        });
+    }
+
     fn matches(&self, navigation: Option<&WKNavigation>) -> bool {
         match (self.ivars().navigation.borrow().as_deref(), navigation) {
             (Some(current), Some(navigation)) => ptr::eq(current, navigation),
@@ -242,9 +302,16 @@ pub(super) async fn attach(
     let link_event = format!("canvas-browser-link:{session}");
     let link_app = app.clone();
     let link_target = editor_target.clone();
+    let worktree = approved_target.as_ref().map(|_| {
+        (
+            app.state::<WorktreePreviews>().inner().clone(),
+            session.to_owned(),
+        )
+    });
     install(
         view,
         approved_target,
+        worktree,
         move |status| {
             let _ = app.emit_to(editor_target.clone(), &status_event, status);
         },
@@ -257,12 +324,13 @@ pub(super) async fn attach(
 }
 
 pub(super) async fn constrain_popup(view: &Webview, target: Url) -> Result<(), String> {
-    install(view, Some(target), |_| {}, None::<fn(Url)>).await
+    install(view, Some(target), None, |_| {}, None::<fn(Url)>).await
 }
 
 async fn install(
     view: &Webview,
     approved_target: Option<Url>,
+    worktree: Option<(WorktreePreviews, String)>,
     report: impl Fn(&'static str) + Send + 'static,
     open_link: Option<impl Fn(Url) + Send + 'static>,
 ) -> Result<(), String> {
@@ -279,6 +347,7 @@ async fn install(
             editor_dev_url,
             approved_origin,
             approved_target,
+            worktree,
             report: Box::new(report),
             open_link: open_link.map(|route| Box::new(route) as Box<dyn Fn(Url)>),
         });
