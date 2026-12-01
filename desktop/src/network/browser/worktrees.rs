@@ -18,6 +18,9 @@ use std::{
 };
 use url::{Host, Url};
 
+#[cfg(target_os = "macos")]
+pub(crate) mod refs;
+
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_PROBE_OUTPUT_BYTES: u64 = 16 * 1024;
 #[cfg(target_os = "macos")]

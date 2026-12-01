@@ -15,6 +15,8 @@ import AppAlert from '@/components/ui/feedback/AppAlert.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
 import AppCheckbox from '@/components/ui/toggle/AppCheckbox.vue'
 
+import WorktreeBranches from './WorktreeBranches.vue'
+
 const { busy = false, error } = defineProps<{ busy?: boolean; error?: string | null }>()
 const open = defineModel<boolean>('open', { default: false })
 const emit = defineEmits<{ attach: [attachment: WorktreePreviewAttachment] }>()
@@ -37,6 +39,7 @@ const address = ref('')
 const launch = ref(false)
 const scriptName = ref('dev')
 const choosing = ref(false)
+const changingBranch = ref(false)
 const pickerError = ref(false)
 const attempted = ref(false)
 const preview = computed(() => worktreePreviewURL(address.value))
@@ -67,11 +70,12 @@ onScopeDispose(() => {
 })
 
 function setOpen(visible: boolean): void {
+  if (changingBranch.value) return
   open.value = visible
 }
 
 async function chooseFolder(): Promise<void> {
-  if (!open.value || choosing.value || busy) return
+  if (!open.value || choosing.value || busy || changingBranch.value) return
   const revision = ++pickerRevision
   choosing.value = true
   pickerError.value = false
@@ -86,7 +90,7 @@ async function chooseFolder(): Promise<void> {
 }
 
 async function submit(): Promise<void> {
-  if (!open.value || busy || choosing.value) return
+  if (!open.value || busy || choosing.value || changingBranch.value) return
   attempted.value = true
   const url = preview.value
   if (root.value && url && !invalidScript.value) {
@@ -108,6 +112,7 @@ async function submit(): Promise<void> {
     heading="Worktree preview"
     description="Attach a running local preview or start one from a Git worktree."
     :close-label="common.close"
+    :show-close="!changingBranch"
     size="sm"
     @update:open="setOpen"
   >
@@ -119,7 +124,7 @@ async function submit(): Promise<void> {
           size="md"
           variant="outline"
           :aria-describedby="folderStatusId"
-          :disabled="busy"
+          :disabled="busy || changingBranch"
           :loading="choosing"
           @click="chooseFolder"
         >
@@ -136,6 +141,13 @@ async function submit(): Promise<void> {
             (invalidFolder ? 'Choose the Git worktree’s root folder.' : 'No folder selected.')
           }}
         </p>
+        <WorktreeBranches
+          v-if="root"
+          :key="root"
+          v-model:changing="changingBranch"
+          :root="root"
+          :disabled="busy || choosing"
+        />
         <AppAlert
           v-if="pickerError"
           tone="error"
@@ -216,7 +228,7 @@ async function submit(): Promise<void> {
       />
     </form>
     <template #footer>
-      <AppButton size="md" variant="outline" @click="setOpen(false)">
+      <AppButton size="md" variant="outline" :disabled="changingBranch" @click="setOpen(false)">
         {{ common.cancel }}
       </AppButton>
       <AppButton
@@ -225,7 +237,7 @@ async function submit(): Promise<void> {
         size="md"
         color="primary"
         variant="solid"
-        :disabled="choosing"
+        :disabled="choosing || changingBranch"
         :loading="busy"
       >
         {{ launch ? 'Start preview' : 'Attach preview' }}
