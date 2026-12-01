@@ -38,9 +38,9 @@ it from the public release and check the digest again. Link the approved release
 
 ## Updates
 
-The Apple-silicon beta build checks the [Brutal update feed](https://brutal.sh/download/mac-updater.json).
-The window shows the release summary, opens the matching GitHub release, and installs the signed app.
-Install Beta 10 manually once if you have a previous beta. Use **Brutal → Check for Updates…** for later betas.
+Use [GitHub Releases](https://github.com/brutal-sh/brutal/releases) for manual Apple-silicon prereleases. Download the signed `macOS-arm64.zip` and follow the release notes.
+
+**Brutal → Check for Updates…** checks the [Brutal update feed](https://brutal.sh/download/mac-updater.json), opens the matching release notes, and installs builds published to that feed. The feed and website download may offer an older build while a manual prerelease is available on GitHub.
 
 ### Organization Code Signing
 

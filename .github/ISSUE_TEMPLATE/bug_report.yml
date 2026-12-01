@@ -53,7 +53,8 @@ body:
       options:
         - App UI
         - Canvas rendering
-        - .fig import/export
+        - Live browsers on canvas
+        - .fig or .pen import/export
         - SVG/PDF/raster export
         - CLI
         - MCP / automation
@@ -67,8 +68,8 @@ body:
     id: version
     attributes:
       label: Version or build
-      description: App version, commit SHA, package version, or “latest web app”.
-      placeholder: v0.13.2, latest web app, commit abc123
+      description: For the Mac beta, include the version from Brutal → About Brutal and your macOS version. For a source build, include its commit SHA.
+      placeholder: 0.17.0-beta.1 on macOS 26.1, or commit abc123
 
   - type: input
     id: browser
@@ -80,7 +81,7 @@ body:
     id: files
     attributes:
       label: Files, screenshots, or links
-      description: Attach relevant .fig/.pen/SVG files, screenshots, screen recordings, or link to a Figma file if possible.
+      description: Attach a sample design, screenshot, or recording you can share publicly. Remove private names, data, and URLs before posting.
       placeholder: Drag files here or paste links.
 
   - type: textarea

@@ -1,19 +1,19 @@
 name: PR closed by mistake
-description: Ask us to re-check a low-effort PR closure
+description: Ask a maintainer to review a pull request closure
 title: "PR closure review: "
 labels: [question]
 body:
   - type: markdown
     attributes:
       value: |
-        Use this when you believe CodeRabbit or maintainers closed your PR by mistake. If you are not sure how to fix something, open a regular bug report or feature request instead.
+        Use this form if you believe a pull request was closed by mistake. Include the pull request and any context that would help a maintainer review the decision.
 
   - type: input
     id: pr-link
     attributes:
       label: Closed PR
       description: Link to the PR that was closed.
-      placeholder: https://github.com/jpoindexter/brutal-editor/pull/123
+      placeholder: https://github.com/brutal-sh/brutal/pull/123
     validations:
       required: true
 
@@ -21,7 +21,7 @@ body:
     id: reason
     attributes:
       label: Why was this closed by mistake?
-      description: Explain what the PR does, why it is not low-effort, and which PR Hygiene finding you believe was wrong.
+      description: Explain what the pull request changes and which part of the closure decision you would like reviewed.
     validations:
       required: true
 

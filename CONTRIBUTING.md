@@ -19,6 +19,8 @@ Use the [privacy disclosure](https://brutal.sh/help/privacy/#usage-stats) when e
 ```sh
 git clone https://github.com/brutal-sh/brutal.git
 cd brutal
+git lfs install
+git lfs pull
 bun --version  # Match packageManager in package.json
 bun install --frozen-lockfile
 bun run build:packages
@@ -39,7 +41,9 @@ APPLE_SIGNING_IDENTITY=- bun run tauri build -c '{"bundle": { "createUpdaterArti
 
 ## Making a change
 
-Fork the repository, branch from Brutal’s current `main`, and open a pull request against `brutal-sh/brutal:main`. If an issue names a release branch, use that branch as the base. To reproduce a prerelease from source, check out its Git tag in a separate worktree. Link the issue in your pull request and include the steps or focused check that verifies the fix.
+Fork the repository, branch from Brutal’s current `main`, and open a pull request against `brutal-sh/brutal:main`. If an issue names a release branch, use that branch as the base. To reproduce a prerelease from source, check out its Git tag in a separate worktree. On Apple silicon, `bun run build:macos-beta` uses the tagged `desktop/tauri.macos-beta.json` configuration for a locally signed build. Link the issue in your pull request and include the steps or focused check that verifies the fix.
+
+The live-browser canvas prerelease is ahead of `main`. If you want to contribute to that area, use the [live-canvas development branch](https://github.com/brutal-sh/brutal/tree/codex/brutal-live-browser-presentation-qa) to reproduce current behavior and use the issue to coordinate the PR base.
 
 Check OpenPencil and the owning Brutal package for an existing implementation first. When adapting an upstream fix, link the original change and preserve its license and attribution.
 
@@ -47,11 +51,11 @@ Check OpenPencil and the owning Brutal package for an existing implementation fi
 - Keep package boundaries and public exports intact. Keep pull requests focused: no temporary scaffolding, unrelated refactors, or changelog claims not represented by the diff.
 - For user-facing changes add a changelog fragment under `changes/<PR>/` instead of editing `CHANGELOG.md`, following `changes/README.md` and the rules in `AGENTS.md` (Documentation and changelog).
 - Tests follow the [testing architecture](packages/docs/development/testing.md) and `tests/AGENTS.md`. Extend an existing `tests/engine/**` suite until its domain migrates; do not create a duplicate home.
-- `.fig` fixtures in `tests/fixtures/` are Git LFS. Use `git push --no-verify` to skip the slow LFS pre-push hook unless you changed `.fig` files.
+- `.fig` fixtures in `tests/fixtures/` use Git LFS. Retrieve them before running fixture-dependent tests.
 
 ## Quality checks
 
-Run all of these before submitting a PR:
+Run the smallest local checks that verify your change. For documentation, check links and run `git diff --check`. For code, reproduce the affected workflow and run the relevant focused tests. Use the broader checks below when a change crosses package boundaries or shared behavior.
 
 ```sh
 bun run check        # lint, type checks, architecture, docs, package, duplication, and tooling checks

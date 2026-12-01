@@ -6,7 +6,9 @@ Brutal is a local-first desktop design editor by THEFT Studio, built on the MIT-
 
 ## Try the beta
 
-Open the newest prerelease on [GitHub Releases](https://github.com/brutal-sh/brutal/releases), download the asset ending in `macOS-arm64.zip`, and open the extracted app on an Apple silicon Mac. Try an everyday workflow, such as opening a copy of a design, editing it, then saving and reopening it. The release notes list more checks for each build.
+Download the latest manual Apple-silicon prerelease from [GitHub Releases](https://github.com/brutal-sh/brutal/releases), choose the asset ending in `macOS-arm64.zip`, and follow the installation steps in the release notes. The website download and **Brutal → Check for Updates…** may offer an older build.
+
+Try placing two live browsers side by side, dragging a web element onto the canvas as editable layers, or opening, editing, and saving a copy of a design.
 
 If something goes wrong, include the version from **Brutal → About Brutal**, a short reproduction, and what you expected to happen. A small redacted sample or screenshot helps. Testing and reporting issues are ways to contribute.
 
@@ -34,11 +36,11 @@ bun run build:packages
 
 Launch the desktop app with `bun run tauri dev`. This requires Tauri 2’s Rust and platform development tools. Use `bun run dev` for browser development and `bun run storybook` for component checks. Both are contributor tools.
 
-Brutal has its own bundle identity, credential service, deep links and local MCP endpoint. The signed Apple-silicon beta uses the [Brutal update feed](https://brutal.sh/download/mac-updater.json). See [desktop configuration](docs/DESKTOP.md).
+Brutal has its own bundle identity, credential service, deep links and local MCP endpoint. See [desktop configuration](docs/DESKTOP.md) for signing and update channels.
 
 Cloud and usage sharing are off in the supplied development environment. Core editing requires no account. Optional external AI and image providers use their own authentication and billing.
 
-Follow [the full feature catalog](docs/pen-feature-reference/README.md), [the parity matrix](docs/PARITY.md), [execution evidence](docs/ACCEPTANCE.md), and [the private tracking board](https://trello.com/b/Z2u82Q4O/open-pen-independent-design-editor). New local documents save as **Brutal documents (`.brut`)**. They use the same encoding as `.pen`. Supported `.pen` and `.fig` files can still be opened, edited and saved under their original extensions. Remote storage uses `.fig`. Unsupported content is reported before writing. See [format limits](packages/pen/README.md).
+Follow [the full feature catalog](docs/pen-feature-reference/README.md), [the parity matrix](docs/PARITY.md), [execution evidence](docs/ACCEPTANCE.md), and [public issues](https://github.com/brutal-sh/brutal/issues). New local documents save as **Brutal documents (`.brut`)**. They use the same encoding as `.pen`. Supported `.pen` and `.fig` files can still be opened, edited and saved under their original extensions. Remote storage uses `.fig`. Unsupported content is reported before writing. See [format limits](packages/pen/README.md).
 
 On desktop, **File → Open** imports supported FigJam layers from a local `.jam` archive. Save an imported board to a separate `.fig` design copy.
 
