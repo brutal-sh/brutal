@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "macos")]
 mod listener;
+#[cfg(target_os = "macos")]
+mod managed;
 
 use std::{
     collections::HashMap,
@@ -29,6 +31,7 @@ pub struct WorktreePreviewInput {
     pub session: String,
     pub worktree_root: PathBuf,
     pub endpoint: String,
+    pub script: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
@@ -43,7 +46,63 @@ pub struct WorktreePreview {
 
 #[derive(Clone, Default)]
 pub struct WorktreePreviews {
-    previews: Arc<Mutex<HashMap<String, WorktreePreview>>>,
+    state: Arc<Mutex<PreviewState>>,
+}
+
+#[derive(Default)]
+struct PreviewState {
+    entries: HashMap<String, PreviewEntry>,
+    #[cfg(target_os = "macos")]
+    closed: bool,
+}
+
+struct PreviewEntry {
+    preview: WorktreePreview,
+    #[cfg(target_os = "macos")]
+    owned: Option<OwnedPreview>,
+}
+
+#[cfg(target_os = "macos")]
+struct OwnedPreview {
+    process: managed::ManagedProcess,
+    startup: Option<Arc<()>>,
+}
+
+impl PreviewState {
+    fn check_available(&self, preview: &WorktreePreview) -> Result<(), String> {
+        #[cfg(target_os = "macos")]
+        if self.closed {
+            return Err("The editor is closing.".into());
+        }
+        if self.entries.contains_key(&preview.session) {
+            return Err("Close this canvas browser before choosing another worktree.".into());
+        }
+        if self
+            .entries
+            .values()
+            .any(|entry| entry.preview.port == preview.port)
+        {
+            return Err("Another canvas browser is using that preview port.".into());
+        }
+        if self
+            .entries
+            .values()
+            .any(|entry| entry.preview.worktree_root == preview.worktree_root)
+        {
+            return Err("Another canvas browser is attached to that worktree.".into());
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn pending(&mut self, session: &str, ticket: &Arc<()>) -> Option<&mut OwnedPreview> {
+        let owned = self.entries.get_mut(session)?.owned.as_mut()?;
+        owned
+            .startup
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(active, ticket))
+            .then_some(owned)
+    }
 }
 
 impl WorktreePreviews {
@@ -59,47 +118,110 @@ impl WorktreePreviews {
         }
         let (url, port) = local_url(&input.endpoint, editor_dev_url)?;
         let worktree_root = verified_worktree(&input.worktree_root)?;
-        verify_server_worktree(port, &worktree_root)?;
         let preview = WorktreePreview {
             session: input.session,
             worktree_root,
             url: url.into(),
             port,
         };
-        let mut previews = self.lock()?;
-        if let Some(attached) = previews.get(&preview.session) {
-            if attached == &preview {
-                return Ok(attached.clone());
+        if let Some(script) = input.script {
+            #[cfg(target_os = "macos")]
+            return self.start(preview, script);
+            #[cfg(not(target_os = "macos"))]
+            {
+                drop(script);
+                return Err("Worktree previews are available on macOS.".into());
             }
-            return Err("Detach this canvas browser before choosing another worktree.".into());
         }
-        if previews
-            .values()
-            .any(|attached| attached.port == preview.port)
+        verify_server_worktree(preview.port, &preview.worktree_root)?;
+        let mut state = self.lock()?;
+        if state
+            .entries
+            .get(&preview.session)
+            .is_some_and(|entry| entry.preview == preview)
         {
-            return Err("Another canvas browser is using that preview port.".into());
+            return Ok(preview);
         }
-        if previews
-            .values()
-            .any(|attached| attached.worktree_root == preview.worktree_root)
-        {
-            return Err("Another canvas browser is attached to that worktree.".into());
+        state.check_available(&preview)?;
+        state.entries.insert(
+            preview.session.clone(),
+            PreviewEntry {
+                preview: preview.clone(),
+                #[cfg(target_os = "macos")]
+                owned: None,
+            },
+        );
+        Ok(preview)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn start(&self, preview: WorktreePreview, script: String) -> Result<WorktreePreview, String> {
+        let launch = managed::Launch::prepare(&preview.worktree_root, script, preview.port)?;
+        let ticket = Arc::new(());
+        let pid = {
+            let mut state = self.lock()?;
+            state.check_available(&preview)?;
+            let process = launch.spawn()?;
+            let pid = process.id();
+            state.entries.insert(
+                preview.session.clone(),
+                PreviewEntry {
+                    preview: preview.clone(),
+                    owned: Some(OwnedPreview {
+                        process,
+                        startup: Some(Arc::clone(&ticket)),
+                    }),
+                },
+            );
+            pid
+        };
+        let ready = managed::wait_for_listener(preview.port, &preview.worktree_root, pid, || {
+            self.lock()
+                .is_ok_and(|mut state| state.pending(&preview.session, &ticket).is_some())
+        });
+        let mut state = self.lock()?;
+        let Some(owned) = state.pending(&preview.session, &ticket) else {
+            return Err("The worktree preview was canceled.".into());
+        };
+        if let Err(error) = ready {
+            let failed = state.entries.remove(&preview.session);
+            drop(state);
+            drop(failed);
+            return Err(error);
         }
-        previews.insert(preview.session.clone(), preview.clone());
+        owned.startup = None;
         Ok(preview)
     }
 
     pub fn get(&self, session: &str) -> Result<Option<WorktreePreview>, String> {
-        Ok(self.lock()?.get(session).cloned())
+        Ok(self
+            .lock()?
+            .entries
+            .get(session)
+            .map(|entry| entry.preview.clone()))
     }
 
-    /// Releases the association. The user still owns the server and worktree.
+    /// Releases the association and stops any server started by Brutal for this session.
     pub fn detach(&self, session: &str) -> Result<Option<WorktreePreview>, String> {
-        Ok(self.lock()?.remove(session))
+        let entry = self.lock()?.entries.remove(session);
+        Ok(entry.map(|entry| entry.preview))
     }
 
-    fn lock(&self) -> Result<MutexGuard<'_, HashMap<String, WorktreePreview>>, String> {
-        self.previews
+    #[cfg(target_os = "macos")]
+    pub(crate) fn shutdown(&self) {
+        let Ok(mut state) = self.lock() else { return };
+        state.closed = true;
+        let entries = std::mem::take(&mut state.entries);
+        drop(state);
+        managed::stop_all(
+            entries
+                .into_values()
+                .filter_map(|entry| entry.owned.map(|owned| owned.process)),
+        );
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, PreviewState>, String> {
+        self.state
             .lock()
             .map_err(|_| "Could not read the worktree previews.".into())
     }
@@ -353,6 +475,7 @@ mod tests {
                     session: session.into(),
                     worktree_root: root.into(),
                     endpoint: endpoint.into(),
+                    script: None,
                 },
                 None,
             )

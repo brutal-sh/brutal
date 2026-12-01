@@ -19,8 +19,25 @@ pub(super) fn verify_worktree(port: u16, root: &Path) -> Result<(), String> {
     let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
     TcpStream::connect_timeout(&address.into(), CONNECT_TIMEOUT)
         .map_err(|_| "Start the worktree's preview server and try again.")?;
+    verify_owners(port, root, None)
+}
+
+pub(super) fn verify_managed_worktree(port: u16, root: &Path, process: u32) -> Result<(), String> {
+    verify_owners(port, root, Some(process))
+}
+
+fn verify_owners(port: u16, root: &Path, process: Option<u32>) -> Result<(), String> {
     let pids = owners_of_port(port)?;
     for pid in &pids {
+        if let Some(group) = process {
+            let actual = unsafe { libc::getpgid(*pid as libc::pid_t) };
+            if actual <= 0 || actual as u32 != group {
+                return Err(
+                    "The preview port was opened by a different process. Choose another port."
+                        .into(),
+                );
+            }
+        }
         let directory = working_directory(*pid)?;
         // Check the Git identity as well as containment. A separate nested repository can also
         // have a valid listening socket within the selected directory.

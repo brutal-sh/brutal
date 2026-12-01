@@ -137,7 +137,7 @@ const menu = useMenuUI({
           :class="menu.item"
           @select="worktreeRequested = true"
         >
-          Attach worktree preview…
+          Worktree preview…
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenuPortal>

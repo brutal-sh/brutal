@@ -42,6 +42,13 @@ fn worktree_origin(app: &tauri::AppHandle, session: &str) -> Result<Option<Origi
         .transpose()
 }
 
+async fn detach_worktree(app: &tauri::AppHandle, session: String) -> Result<(), String> {
+    let previews = app.state::<WorktreePreviews>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || previews.detach(&session).map(|_| ()))
+        .await
+        .map_err(|_| "Could not close the worktree preview.")?
+}
+
 pub(super) fn canvas_browser_target(
     input: &str,
     editor_dev_url: Option<&Url>,
@@ -82,7 +89,7 @@ pub async fn canvas_browser_attach_worktree(
     .await
     .map_err(|_| "Could not check the worktree preview.")??;
     if app.get_webview(&label).is_some() {
-        app.state::<WorktreePreviews>().detach(&session)?;
+        detach_worktree(&app, session).await?;
         return Err("Attach the worktree before opening the canvas browser.".into());
     }
     Ok(())
@@ -334,7 +341,7 @@ pub async fn canvas_browser_action(
             } else {
                 Ok(())
             };
-            let released = app.state::<WorktreePreviews>().detach(&session).map(|_| ());
+            let released = detach_worktree(&app, session).await;
             return close.and(released);
         }
         (_, None) => return Ok(()),

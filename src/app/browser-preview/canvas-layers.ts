@@ -107,6 +107,7 @@ export function createCanvasBrowserSession(url: string) {
   const session = crypto.randomUUID()
   let queue: Promise<unknown> = Promise.resolve()
   let disposed = false
+  let startingWorktree = false
   let appliedPlacement: CanvasBrowserPlacement | null | undefined = null
   function enqueue<Result>(operation: () => Promise<Result>) {
     const next = queue.then(operation)
@@ -131,12 +132,17 @@ export function createCanvasBrowserSession(url: string) {
   }
 
   return {
-    attachWorktree(root: string) {
-      return enqueue(() => {
+    attachWorktree(root: string, script?: string) {
+      return enqueue(async () => {
         if (disposed) throw new Error('The canvas browser closed.')
-        return invoke('canvas_browser_attach_worktree', {
-          input: { session, worktreeRoot: root, endpoint: url }
-        })
+        startingWorktree = script !== undefined
+        try {
+          await invoke('canvas_browser_attach_worktree', {
+            input: { session, worktreeRoot: root, endpoint: url, script }
+          })
+        } finally {
+          startingWorktree = false
+        }
       })
     },
     sync(placement: CanvasBrowserPlacement | null) {
@@ -206,6 +212,9 @@ export function createCanvasBrowserSession(url: string) {
     dispose() {
       if (disposed) return Promise.resolve()
       disposed = true
+      // Interrupt a launch in flight. The queued close also handles a launch just entering IPC.
+      if (startingWorktree)
+        void call('canvas_browser_action', { action: 'close' }).catch(() => undefined)
       return enqueue(() =>
         call('canvas_browser_action', { action: 'close' satisfies CanvasBrowserAction })
       )

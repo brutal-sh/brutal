@@ -5,6 +5,7 @@ import { useCommonMessages } from '@open-pencil/vue/i18n'
 
 import {
   chooseWorktreeFolder,
+  worktreePreviewScript,
   worktreePreviewURL,
   type WorktreePreviewAttachment
 } from '@/app/browser-preview/worktrees/attach'
@@ -12,6 +13,7 @@ import AppButton from '@/components/ui/button/AppButton.vue'
 import { AppDialog } from '@/components/ui/dialog'
 import AppAlert from '@/components/ui/feedback/AppAlert.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
+import AppCheckbox from '@/components/ui/toggle/AppCheckbox.vue'
 
 const { busy = false, error } = defineProps<{ busy?: boolean; error?: string | null }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -25,15 +27,23 @@ const urlId = `${id}-url`
 const urlHintId = `${id}-url-hint`
 const urlErrorId = `${id}-url-error`
 const urlInput = useTemplateRef('urlInput')
+const launchId = `${id}-launch`
+const scriptId = `${id}-script`
+const scriptHintId = `${id}-script-hint`
+const scriptInput = useTemplateRef('scriptInput')
 
 const root = ref('')
 const address = ref('')
+const launch = ref(false)
+const scriptName = ref('dev')
 const choosing = ref(false)
 const pickerError = ref(false)
 const attempted = ref(false)
 const preview = computed(() => worktreePreviewURL(address.value))
 const invalidFolder = computed(() => attempted.value && !root.value)
 const invalidURL = computed(() => attempted.value && !preview.value)
+const script = computed(() => (launch.value ? worktreePreviewScript(scriptName.value) : null))
+const invalidScript = computed(() => attempted.value && launch.value && !script.value)
 let pickerRevision = 0
 
 watch(
@@ -43,6 +53,8 @@ watch(
     if (!visible) return
     root.value = ''
     address.value = ''
+    launch.value = false
+    scriptName.value = 'dev'
     choosing.value = false
     pickerError.value = false
     attempted.value = false
@@ -55,7 +67,7 @@ onScopeDispose(() => {
 })
 
 function setOpen(visible: boolean): void {
-  if (visible || !busy) open.value = visible
+  open.value = visible
 }
 
 async function chooseFolder(): Promise<void> {
@@ -77,8 +89,8 @@ async function submit(): Promise<void> {
   if (!open.value || busy || choosing.value) return
   attempted.value = true
   const url = preview.value
-  if (root.value && url) {
-    emit('attach', { root: root.value, url })
+  if (root.value && url && !invalidScript.value) {
+    emit('attach', { root: root.value, url, ...(script.value ? { script: script.value } : {}) })
     return
   }
   const revision = pickerRevision
@@ -86,16 +98,16 @@ async function submit(): Promise<void> {
   if (!open.value || revision !== pickerRevision) return
   if (invalidFolder.value) document.getElementById(folderId)?.focus()
   else if (invalidURL.value) urlInput.value?.focus()
+  else if (invalidScript.value) scriptInput.value?.focus()
 }
 </script>
 
 <template>
   <AppDialog
     :open="open"
-    heading="Attach worktree preview"
-    description="Choose a Git worktree folder and enter the address of its running preview."
+    heading="Worktree preview"
+    description="Attach a running local preview or start one from a Git worktree."
     :close-label="common.close"
-    :show-close="!busy"
     size="sm"
     @update:open="setOpen"
   >
@@ -152,18 +164,59 @@ async function submit(): Promise<void> {
           Enter an HTTP or HTTPS address at 127.0.0.1 with a non-default port.
         </p>
         <p v-else :id="urlHintId" class="text-xs text-muted">
-          Use the address shown by the server running in this worktree.
+          {{
+            launch
+              ? 'Enter the loopback address and port for the new server.'
+              : 'Use the address shown by the server running in this worktree.'
+          }}
         </p>
+      </div>
+      <div class="space-y-2">
+        <div class="flex items-center gap-2">
+          <AppCheckbox
+            :id="launchId"
+            v-model="launch"
+            :ariaLabelledby="`${launchId}-label`"
+            :disabled="busy"
+          />
+          <label :id="`${launchId}-label`" :for="launchId" class="text-sm font-medium">
+            Start an npm script
+          </label>
+        </div>
+        <template v-if="launch">
+          <label :for="scriptId" class="block text-sm font-medium">Script name</label>
+          <AppInput
+            :id="scriptId"
+            ref="scriptInput"
+            v-model="scriptName"
+            size="md"
+            class="w-full"
+            autocomplete="off"
+            :spellcheck="false"
+            :disabled="busy"
+            :state="invalidScript ? 'invalid' : 'idle'"
+            :aria-invalid="invalidScript"
+            :aria-describedby="scriptHintId"
+          />
+          <p v-if="invalidScript" :id="scriptHintId" class="text-xs text-error">
+            Enter a script name from package.json, such as dev.
+          </p>
+          <p v-else :id="scriptHintId" class="text-xs text-muted">
+            Run a trusted script from this worktree's package.json. Brutal sets HOST and PORT.
+          </p>
+        </template>
       </div>
       <AppAlert
         v-if="error"
         tone="error"
-        heading="Could not attach the worktree preview"
+        :heading="
+          launch ? 'Could not start the worktree preview' : 'Could not attach the worktree preview'
+        "
         :description="error"
       />
     </form>
     <template #footer>
-      <AppButton size="md" variant="outline" :disabled="busy" @click="setOpen(false)">
+      <AppButton size="md" variant="outline" @click="setOpen(false)">
         {{ common.cancel }}
       </AppButton>
       <AppButton
@@ -175,7 +228,7 @@ async function submit(): Promise<void> {
         :disabled="choosing"
         :loading="busy"
       >
-        Attach preview
+        {{ launch ? 'Start preview' : 'Attach preview' }}
       </AppButton>
     </template>
   </AppDialog>

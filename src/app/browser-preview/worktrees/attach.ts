@@ -4,6 +4,12 @@ import { IS_TAURI } from '@/constants'
 export interface WorktreePreviewAttachment {
   root: string
   url: string
+  script?: string
+}
+
+export function worktreePreviewScript(input: string): string | null {
+  const script = input.trim()
+  return /^[\w:.][\w:.-]{0,79}$/.test(script) ? script : null
 }
 
 export function worktreePreviewURL(input: string): string | null {

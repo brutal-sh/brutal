@@ -205,7 +205,7 @@ function placeOnCanvas() {
   placeCanvasBrowser(store, page.url, page.title)
   open.value = false
 }
-async function attachWorktree({ root, url }: WorktreePreviewAttachment) {
+async function attachWorktree({ root, url, script }: WorktreePreviewAttachment) {
   if (
     !supportsCanvasBrowsers ||
     !open.value ||
@@ -220,7 +220,7 @@ async function attachWorktree({ root, url }: WorktreePreviewAttachment) {
   worktreeBusy.value = true
   worktreeError.value = ''
   try {
-    await pending.attachWorktree(root)
+    await pending.attachWorktree(root, script)
     if (pending !== preparingWorktree) return
     const id = placeCanvasBrowser(store, url, `Worktree preview · ${new URL(url).host}`)
     if (!id) throw new Error('Could not place the worktree preview on the canvas.')
