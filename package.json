@@ -284,7 +284,7 @@
     "expect-webdriverio": "5.7.0",
     "fake-indexeddb": "^6.2.5",
     "franc": "^6.2.0",
-    "hono": "^4.13.13",
+    "hono": "^4.13.16",
     "jose": "^6.2.8",
     "jscpd": "^4.3.0",
     "knip": "6.20.0",
@@ -320,6 +320,7 @@
   },
   "overrides": {
     "@codemirror/view": "6.43.9",
+    "cross-spawn": "7.1.0",
     "protobufjs": "7.5.5",
     "unifont@1.0.3>undici": "8.12.2",
     "websocket-driver": "0.7.5"

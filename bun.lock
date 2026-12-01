@@ -157,7 +157,7 @@
         "expect-webdriverio": "5.7.0",
         "fake-indexeddb": "^6.2.5",
         "franc": "^6.2.0",
-        "hono": "^4.13.13",
+        "hono": "^4.13.16",
         "jose": "^6.2.8",
         "jscpd": "^4.3.0",
         "knip": "6.20.0",
@@ -242,7 +242,7 @@
         "dedent": "^1.7.2",
         "es-toolkit": "^1.52.0",
         "fflate": "^0.8.3",
-        "hono": "^4.13.13",
+        "hono": "^4.13.16",
         "hono-rate-limiter": "^0.5.3",
         "image-size": "^2.0.4",
         "jose": "^6.2.8",
@@ -478,7 +478,7 @@
         "@vue-email/components": "^0.0.21",
         "@vue-email/render": "^0.0.9",
         "es-toolkit": "^1.52.0",
-        "hono": "^4.13.13",
+        "hono": "^4.13.16",
         "jose": "^6.2.8",
         "kysely": "^0.29.6",
         "kysely-d1": "0.4.0",
@@ -912,6 +912,7 @@
   },
   "overrides": {
     "@codemirror/view": "6.43.9",
+    "cross-spawn": "7.1.0",
     "protobufjs": "7.5.5",
     "unifont@1.0.3": {
       "undici": "8.12.2",
@@ -3131,7 +3132,7 @@
 
     "crelt": ["crelt@1.0.7", "", {}, "sha512-aK6BbWfhf4U/wCcLHKPJl/xa6VkVstRaPywWtMKGwuOLc/wZTyQYuoxgvZnNsBvv7Kg3YTBQYYBCggcviQczuA=="],
 
-    "cross-spawn": ["cross-spawn@7.0.6", "", { "dependencies": { "path-key": "^3.1.0", "shebang-command": "^2.0.0", "which": "^2.0.1" } }, "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA=="],
+    "cross-spawn": ["cross-spawn@7.1.0", "", { "dependencies": { "path-key": "^3.1.0", "shebang-command": "^2.0.0", "which": "^2.0.1" } }, "sha512-/PHUIV1x/hZLpJN8KmyV2aYkT8pll4RjQ59TmhwkL/9B4HdOtlBQ2pos6iB2cfVRzpGHk3HXlRa8sdVYrPjIYw=="],
 
     "crypto-random-string": ["crypto-random-string@2.0.0", "", {}, "sha512-v1plID3y9r/lPhviJ1wrXpLeyUIGAZ2SHNYTEapm7/8A9nLPoyvVp3RK/EPFqn5kEznyWgYZNsRtYYIWbuG8KA=="],
 
