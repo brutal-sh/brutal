@@ -234,6 +234,7 @@ export interface PenStrokeFields {
   alignment: string | undefined
   cap: string | undefined
   join: string | undefined
+  dashPattern: PenNode['strokeDash']
 }
 
 export function isLegacyStroke(stroke: PenNode['stroke']): stroke is PenLegacyStroke {
@@ -248,7 +249,8 @@ export function strokeFields(pen: PenOverride, base?: PenStrokeFields): PenStrok
       width: pen.stroke.thickness,
       alignment: pen.stroke.align,
       cap: pen.stroke.cap,
-      join: pen.stroke.join
+      join: pen.stroke.join,
+      dashPattern: pen.strokeDash
     }
   }
   return {
@@ -256,7 +258,8 @@ export function strokeFields(pen: PenOverride, base?: PenStrokeFields): PenStrok
     width: pen.strokeWidth ?? base?.width,
     alignment: pen.strokeAlignment ?? base?.alignment,
     cap: pen.strokeLinecap ?? base?.cap,
-    join: pen.strokeLinejoin ?? base?.join
+    join: pen.strokeLinejoin ?? base?.join,
+    dashPattern: pen.strokeDash ?? base?.dashPattern
   }
 }
 
@@ -309,6 +312,6 @@ export function applyStroke(
     align,
     cap,
     join,
-    dashPattern: []
+    dashPattern: [...(fields.dashPattern ?? [])]
   }))
 }

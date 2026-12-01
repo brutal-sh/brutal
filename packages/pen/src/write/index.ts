@@ -1,3 +1,4 @@
+import { isEqual } from 'es-toolkit'
 import * as v from 'valibot'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
@@ -136,18 +137,21 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
       const first = node.strokes[0]
       const cap = first.cap ?? node.strokeCap
       const join = first.join ?? node.strokeJoin
+      const dashPattern = first.dashPattern ?? []
       if (!(cap in CAPS)) add(node, `${path}/strokeCap`, `Stroke cap ${cap} is not supported.`)
       for (const [index, stroke] of node.strokes.entries()) {
         if (
           stroke.weight !== first.weight ||
           stroke.align !== first.align ||
           (stroke.cap ?? node.strokeCap) !== cap ||
-          (stroke.join ?? node.strokeJoin) !== join
+          (stroke.join ?? node.strokeJoin) !== join ||
+          !isEqual(stroke.dashPattern ?? [], dashPattern)
         )
           add(node, `${path}/strokes/${index}`, 'All stroke paints must share the same geometry.')
-        if (stroke.dashPattern?.length)
-          add(node, `${path}/strokes/${index}/dashPattern`, 'Dashed strokes are not supported.')
       }
+      if (dashPattern.some((length) => length < 0))
+        add(node, `${path}/strokeDash`, 'Stroke dash and gap lengths must be nonnegative.')
+      if (dashPattern.length) result.strokeDash = [...dashPattern]
       result.stroke = paints(node, node.strokes, `${path}/strokes`)
       result.strokeWidth = node.independentStrokeWeights
         ? {

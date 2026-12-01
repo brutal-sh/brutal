@@ -53,6 +53,12 @@ function delta(
     if (!claimed && isMeasuredTextSize(target, key, value)) continue
     if ((root && PLACEMENT.has(key)) || claimed || !isEqual(value, source[key])) result[key] = value
   }
+  if (
+    target.strokeWidth !== undefined &&
+    !target.strokeDash &&
+    (source.strokeDash?.length || claims.has('strokes'))
+  )
+    result.strokeDash = []
   return result
 }
 

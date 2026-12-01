@@ -42,6 +42,7 @@ const PROPERTY_FIELDS = {
   strokeLinecap: ['strokes', 'strokeCap'],
   strokeLinejoin: ['strokes', 'strokeJoin'],
   strokeAlignment: ['strokes'],
+  strokeDash: ['strokes'],
   effect: ['effects'],
   cornerRadius: CORNER_FIELDS,
   layout: ['layoutMode'],

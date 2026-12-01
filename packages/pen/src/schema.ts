@@ -339,6 +339,7 @@ function createPenSchemas(project: boolean) {
     strokeLinecap: v.optional(choice(['butt', 'round', 'square'])),
     strokeLinejoin: v.optional(choice(['miter', 'round', 'bevel'])),
     strokeAlignment: v.optional(choice(['inner', 'center', 'outer'])),
+    strokeDash: v.optional(v.array(v.pipe(v.number(), v.finite(), v.minValue(0)))),
     effect: v.optional(v.union([effectSchema, v.array(effectSchema)])),
     cornerRadius: v.optional(cornerRadiusSchema),
 
