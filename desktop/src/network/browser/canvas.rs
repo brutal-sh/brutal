@@ -127,7 +127,8 @@ pub async fn canvas_browser_sync(
     let bounds = placement.bounds;
     validate_bounds(&webview, &bounds)?;
     let size = placement.viewport.validate()?;
-    if url.starts_with("./") != document_request_id.is_some() {
+    let document_relative = url.starts_with("./") || url.starts_with("../");
+    if document_relative != document_request_id.is_some() {
         return Err("The canvas browser needs a current local HTML grant.".into());
     }
     #[cfg(target_os = "macos")]

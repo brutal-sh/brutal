@@ -223,6 +223,52 @@ fn parent_entry_requires_its_exact_folder_and_keeps_navigation_inside_it() {
 }
 
 #[test]
+fn parent_canvas_tile_grant_is_independent_of_the_dock_grant() {
+    let fixture = Builder::new()
+        .prefix("brutal-parent-canvas-")
+        .tempdir()
+        .unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let project = root.join("Project");
+    let shared = root.join("Shared Site");
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&shared).unwrap();
+    let document = project.join("fixture.pen");
+    fs::write(&document, "{}").unwrap();
+    fs::write(shared.join("parent.html"), "Citrus").unwrap();
+    let address = "../Shared%20Site/parent.html";
+    let dock = DocumentHtml::default();
+    let canvas = CanvasDocumentHtml::default();
+    let first = Arc::new(Selection::new(FIRST.into(), &document, address).unwrap());
+    let second = Arc::new(Selection::new(SECOND.into(), &document, address).unwrap());
+    dock.begin(first.clone()).unwrap();
+    first.approve(&shared, |_| true).unwrap();
+    first.ready.store(true, Ordering::Release);
+    dock.activate(FIRST).unwrap();
+    canvas.begin("canvas-a".into(), second.clone()).unwrap();
+
+    assert!(canvas.target("canvas-a", FIRST, address).is_err());
+    assert!(canvas.target("canvas-a", SECOND, address).is_err());
+    second.approve(&shared, |_| true).unwrap();
+    second.ready.store(true, Ordering::Release);
+    assert_eq!(
+        canvas.target("canvas-a", SECOND, address).unwrap(),
+        second.route
+    );
+    assert_ne!(first.route, second.route);
+    canvas.close("canvas-a");
+
+    let file = Path::new("parent.html");
+    assert!(canvas.target("canvas-a", SECOND, address).is_err());
+    assert!(second.grant.read(file, |_| true, |_| ()).is_err());
+    assert_eq!(dock.address(&first.route).as_deref(), Some(address));
+    assert_eq!(
+        first.grant.read(file, |_| true, |bytes| bytes).unwrap(),
+        b"Citrus"
+    );
+}
+
+#[test]
 fn cancelled_selection_cannot_activate_after_another_document_opens() {
     let first =
         Arc::new(Selection::new(FIRST.into(), Path::new("/first/file.pen"), ADDRESS).unwrap());
