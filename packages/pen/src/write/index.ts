@@ -341,21 +341,22 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
 
   const writePageChildren = (page: SceneNode, path: string) =>
     graph.getChildren(page.id).map((node, index) => write(node, `${path}/children/${index}`, true))
-  const children = paged
-    ? pages.map((page, index): PenNode => {
-        const path = `/children/${index}`
-        if (!page.id || page.id.includes('/'))
-          add(page, `${path}/id`, 'Pen page IDs must be nonempty and cannot contain /.')
-        return {
-          type: 'page',
-          id: page.id,
-          name: page.name,
-          children: writePageChildren(page, path)
-        }
-      })
-    : pages[0]
-      ? writePageChildren(pages[0], '')
-      : []
+  let children: PenNode[] = []
+  if (paged) {
+    children = pages.map((page, index) => {
+      const path = `/children/${index}`
+      if (!page.id || page.id.includes('/'))
+        add(page, `${path}/id`, 'Pen page IDs must be nonempty and cannot contain /.')
+      return {
+        type: 'page',
+        id: page.id,
+        name: page.name,
+        children: writePageChildren(page, path)
+      }
+    })
+  } else if (pages[0]) {
+    children = writePageChildren(pages[0], '')
+  }
   const variables = variableContext.variables
   const variableField = OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryVariables
   if (hasPluginData(rootData, variableField)) {
@@ -385,8 +386,12 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
       }
     }
   }
+  let version: PenDocument['version'] = '2.21'
+  if (paged) version = PEN_PAGED_VERSION
+  else if (children.some(includesNote)) version = '2.22'
+
   const document: PenDocument = {
-    version: paged ? PEN_PAGED_VERSION : children.some(includesNote) ? '2.22' : '2.21',
+    version,
     fileToken: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penFileToken),
     fonts: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.documentFontDeclarations),
     imports,

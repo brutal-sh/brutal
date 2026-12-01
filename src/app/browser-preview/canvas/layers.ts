@@ -7,13 +7,17 @@ import * as v from 'valibot'
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
+import { validateExtractedPage } from '@/app/browser-preview/dom/schema'
+import { browserPickerSchema } from '@/app/browser-preview/picker/schema'
+import {
+  canvasBrowserEscapeSchema,
+  captureBytes,
+  type CanvasBrowserEscape
+} from '@/app/browser-preview/schema'
 import type { EditorStore } from '@/app/editor/active-store'
 import { IS_TAURI } from '@/constants'
 
-import { MAX_BROWSER_VIEW_HEIGHT, MAX_BROWSER_VIEW_WIDTH } from './canvas-viewport'
-import { validateExtractedPage } from './dom/schema'
-import { browserPickerSchema } from './picker/schema'
-import { canvasBrowserEscapeSchema, captureBytes, type CanvasBrowserEscape } from './schema'
+import { MAX_BROWSER_VIEW_HEIGHT, MAX_BROWSER_VIEW_WIDTH } from './viewport'
 
 export const supportsCanvasBrowsers = IS_TAURI && platform() === 'macos'
 
@@ -35,7 +39,7 @@ export function canPlaceCanvasBrowser(url: string): boolean {
 }
 
 export function placeCanvasBrowser(store: EditorStore, url: string, title: string) {
-  if (store.state.readOnly || !canPlaceCanvasBrowser(url)) return
+  if (store.state.readOnly || !canPlaceCanvasBrowser(url)) return undefined
   const { panX, panY, zoom, currentPageId } = store.state
   const { width, height } = INITIAL_BROWSER_SIZE
   const canvas = store.renderer
@@ -52,7 +56,7 @@ export function placeCanvasBrowser(store: EditorStore, url: string, title: strin
   }
   const id = store.createShape('FRAME', left, y, width, height, currentPageId, title)
   const node = store.graph.getNode(id)
-  if (!node) return
+  if (!node) return undefined
   store.graph.updateNode(id, {
     fills: [],
     clipsContent: false,
@@ -64,7 +68,7 @@ export function placeCanvasBrowser(store: EditorStore, url: string, title: strin
 }
 
 export function placeLiveCanvasBrowser(store: EditorStore, url: string) {
-  if (!canPlaceCanvasBrowser(url)) return
+  if (!canPlaceCanvasBrowser(url)) return undefined
   const id = placeCanvasBrowser(store, url, `Browser · ${new URL(url).origin}`)
   if (id) store.canvasBrowsers.adopt(id, url, createCanvasBrowserSession(url))
   return id
@@ -209,7 +213,7 @@ export function createCanvasBrowserSession(url: string) {
         throw reason
       }
     },
-    async captureFrame(parked = false) {
+    captureFrame: async (parked = false) => {
       if (disposed) throw new Error('The canvas browser closed.')
       // A slow capture must never delay hiding or closing the native view.
       return captureBytes(await call('canvas_browser_frame', { parked }))

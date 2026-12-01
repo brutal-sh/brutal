@@ -2,7 +2,7 @@
 import { tv } from 'tailwind-variants'
 import { computed, nextTick, ref, useId, useTemplateRef, watch } from 'vue'
 
-import { canPlaceCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas-layers'
+import { canPlaceCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas/layers'
 import type { BrowserCaptureScope } from '@/app/browser-preview/capture'
 import {
   previewAddressLabel,

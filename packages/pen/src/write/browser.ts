@@ -13,7 +13,7 @@ import { pointerKey } from '../compatibility/diagnostics'
 import { penBrowserSchema, type PenNode } from '../schema'
 import { nodeDiagnostics, type PenExportDiagnostic } from './diagnostics'
 
-const browserUrl = OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl
+const browserURL = OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl
 const BROWSER_WRITTEN = new Set<keyof SceneNode>([
   'id',
   'type',
@@ -27,7 +27,7 @@ const BROWSER_WRITTEN = new Set<keyof SceneNode>([
 ])
 
 export function hasCanvasBrowser(node: SceneNode): boolean {
-  return hasPluginData(node.pluginData, browserUrl)
+  return hasPluginData(node.pluginData, browserURL)
 }
 
 export function writeBrowser(
@@ -40,7 +40,7 @@ export function writeBrowser(
     diagnostics.push({ nodeId: node.id, path: `${path}${fieldPath}`, message })
   if (!topLevel || node.type !== 'FRAME')
     add('/type', 'A Browser layer must be a frame directly on a visible page.')
-  const otherPluginData = withoutPluginData(node.pluginData, [browserUrl])
+  const otherPluginData = withoutPluginData(node.pluginData, [browserURL])
   if (contentPluginData(otherPluginData).length)
     add('/pluginData', 'Browser layers cannot store other plugin content.')
   diagnostics.push(
@@ -55,7 +55,7 @@ export function writeBrowser(
     y: node.y,
     width: node.width,
     height: node.height,
-    url: readPluginData(node.pluginData, browserUrl)
+    url: readPluginData(node.pluginData, browserURL)
   }
   const parsed = v.safeParse(penBrowserSchema, result)
   if (!parsed.success)

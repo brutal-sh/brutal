@@ -238,7 +238,8 @@ export function createEditor(options?: EditorOptions) {
     emitEditorEvent
   })
 
-  if (!skipInitialGraphSetup) {
+  function initializeGraph() {
+    if (skipInitialGraphSetup) return
     subscribeToGraph()
     // A new document's first page takes Figma's background for the interface theme the app gives;
     // a page that already has one keeps it.
@@ -248,6 +249,7 @@ export function createEditor(options?: EditorOptions) {
       options.state.pageColor = getPageColor(firstPage)
     }
   }
+  initializeGraph()
 
   // Build the shared context
   const ctx: EditorContext = {

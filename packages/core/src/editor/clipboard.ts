@@ -316,6 +316,24 @@ export function createClipboardActions(ctx: EditorContext) {
     }
   }
 
+  function remapPastedInstanceReferences(copiedIds: ReadonlyMap<string, string>) {
+    for (const id of copiedIds.values()) {
+      const node = ctx.graph.getNode(id)
+      if (!node) continue
+      const componentId = node.componentId ? copiedIds.get(node.componentId) : undefined
+      const instanceOverrides = {
+        self: node.instanceOverrides.self,
+        descendants: new Map(
+          [...node.instanceOverrides.descendants].map(([target, fields]) => [
+            copiedIds.get(target) ?? target,
+            fields
+          ])
+        )
+      }
+      ctx.graph.updateNode(id, { componentId: componentId ?? node.componentId, instanceOverrides })
+    }
+  }
+
   function pasteOpenPencilNodes(
     nodes: Array<SceneNode & { children?: SceneNode[] }>,
     placement: ClipboardPlacement,
@@ -357,21 +375,7 @@ export function createClipboardActions(ctx: EditorContext) {
     for (const dependency of dependencies)
       dependencyRootIds.push(createNodeTree(dependency, ctx.state.currentPageId))
     for (const node of nodes) created.push(createNodeTree(node, pasteTarget))
-    for (const id of copiedIds.values()) {
-      const node = ctx.graph.getNode(id)
-      if (!node) continue
-      const componentId = node.componentId ? copiedIds.get(node.componentId) : undefined
-      const instanceOverrides = {
-        self: node.instanceOverrides.self,
-        descendants: new Map(
-          [...node.instanceOverrides.descendants].map(([target, fields]) => [
-            copiedIds.get(target) ?? target,
-            fields
-          ])
-        )
-      }
-      ctx.graph.updateNode(id, { componentId: componentId ?? node.componentId, instanceOverrides })
-    }
+    remapPastedInstanceReferences(copiedIds)
     if (dependencyRootIds.length > 0) {
       const snapshots = collectSubtrees(ctx.graph, dependencyRootIds)
       ctx.undo.push({

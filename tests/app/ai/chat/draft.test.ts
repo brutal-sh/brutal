@@ -1,14 +1,23 @@
-import { expect, mock, test } from 'bun:test'
+import { expect, mock, onTestFinished, test } from 'bun:test'
+import { effectScope } from 'vue'
 
-import { createAttachmentDrafts } from '@/components/chat/input/attachment-drafts'
+import { createChatDraft } from '@/app/ai/chat/draft'
+
+function createTestDraft() {
+  const scope = effectScope()
+  onTestFinished(() => scope.stop())
+  const draft = scope.run(createChatDraft)
+  if (!draft) throw new Error('Chat draft was not created')
+  return draft
+}
 
 test('taking and restoring a text draft preserves exact files without duplicating context', async () => {
   const report = mock(() => undefined)
-  const drafts = createAttachmentDrafts(report)
-  await drafts.addFiles([new File(['first'], 'first.txt')])
+  const drafts = createTestDraft()
+  await drafts.addFiles([new File(['first'], 'first.txt')], report)
   const taken = drafts.take()
   expect(drafts.textFiles.value).toHaveLength(0)
-  await drafts.addFiles([new File(['second'], 'second.ts')])
+  await drafts.addFiles([new File(['second'], 'second.ts')], report)
   drafts.restore({ ...taken, modelText: 'Inspect', displayText: 'Inspect', nodes: [] })
   expect(drafts.textFiles.value.map((entry) => entry.text)).toEqual(['first', 'second'])
   drafts.removeTextFile(0)
@@ -28,11 +37,12 @@ test('a late file read cannot enter a cleared or newer draft', async () => {
       })
     }
   }
-  const drafts = createAttachmentDrafts(mock(() => undefined))
-  const pending = drafts.addFiles([new DelayedText(['old'], 'old.txt')])
+  const report = mock(() => undefined)
+  const drafts = createTestDraft()
+  const pending = drafts.addFiles([new DelayedText(['old'], 'old.txt')], report)
   expect(drafts.preparing.value).toBe(true)
-  drafts.clear()
-  await drafts.addFiles([new File(['current'], 'current.txt')])
+  drafts.take()
+  await drafts.addFiles([new File(['current'], 'current.txt')], report)
   finish(new TextEncoder().encode('old').buffer)
   await pending
   expect(drafts.preparing.value).toBe(false)
@@ -41,11 +51,11 @@ test('a late file read cannot enter a cleared or newer draft', async () => {
 
 test('a refused file does not remove a valid attachment or the pending state', async () => {
   const report = mock(() => undefined)
-  const drafts = createAttachmentDrafts(report)
-  await drafts.addFiles([new File(['valid'], 'valid.md'), new File(['binary'], 'bad.pdf')])
+  const drafts = createTestDraft()
+  await drafts.addFiles([new File(['valid'], 'valid.md'), new File(['binary'], 'bad.pdf')], report)
   expect(drafts.textFiles.value.map((entry) => entry.text)).toEqual(['valid'])
   expect(report).toHaveBeenCalledTimes(1)
   expect(drafts.preparing.value).toBe(false)
-  drafts.clear()
+  drafts.take()
   expect(drafts.textFiles.value).toEqual([])
 })

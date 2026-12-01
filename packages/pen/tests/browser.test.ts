@@ -16,7 +16,7 @@ import {
   withPluginData
 } from '@open-pencil/scene-graph/plugin-data'
 
-const browserUrl = OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl
+const browserURL = OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl
 const browser = {
   type: 'browser',
   id: 'preview',
@@ -56,7 +56,7 @@ test('preserves ordered Pen 2.26 Browser layers, geometry and names', () => {
       y,
       width,
       height,
-      url: readPluginData(pluginData, browserUrl)
+      url: readPluginData(pluginData, browserURL)
     }))
   ).toEqual([
     { ...browser, type: 'FRAME', name: 'Browser' },
@@ -78,7 +78,7 @@ test('preserves ordered Pen 2.26 Browser layers, geometry and names', () => {
   ])
   const reopened = parsePenFile(writePenFile(graph))
   expect(reopened.getNode(second.id)?.name).toBe(second.title)
-  expect(readPluginData(reopened.getNode(browser.id)?.pluginData, browserUrl)).toBe(browser.url)
+  expect(readPluginData(reopened.getNode(browser.id)?.pluginData, browserURL)).toBe(browser.url)
 })
 
 test.each([
@@ -116,7 +116,7 @@ test('exports a native Browser frame in 2.26 and refuses unrepresentable frame e
     width: browser.width,
     height: browser.height,
     name: 'Native browser',
-    pluginData: withPluginData([], browserUrl, browser.url)
+    pluginData: withPluginData([], browserURL, browser.url)
   })
   expect(writePenDocument(graph)).toMatchObject({
     version: '2.26',

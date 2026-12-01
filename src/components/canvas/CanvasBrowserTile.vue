@@ -5,12 +5,12 @@ import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
-import { canvasBrowserPlacement, placeLiveCanvasBrowser } from '@/app/browser-preview/canvas-layers'
+import { canvasBrowserPlacement, placeLiveCanvasBrowser } from '@/app/browser-preview/canvas/layers'
 import {
   CANVAS_BROWSER_HEADER_HEIGHT,
   CANVAS_BROWSER_MIN_WIDTH,
   revealCanvasBrowser
-} from '@/app/browser-preview/canvas-viewport'
+} from '@/app/browser-preview/canvas/viewport'
 import { hasPreviewOverlay } from '@/app/browser-preview/dock'
 import type { CanvasBrowserEscape } from '@/app/browser-preview/schema'
 import { useEditorStore } from '@/app/editor/active-store'

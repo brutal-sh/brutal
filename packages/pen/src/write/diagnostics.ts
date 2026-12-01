@@ -132,22 +132,7 @@ export function nodeDiagnostics(
   for (const field of Object.keys(defaults) as (keyof SceneNode)[]) {
     if (copy && (field === 'componentId' || field === 'instanceOverrides')) continue
     if (field === 'componentId' && node.componentId === '') continue
-    // Native archives can write explicit identity factors for bound numeric properties.
-    if (
-      field === 'variableBindingScales' &&
-      Object.values(node.variableBindingScales).every((scale) => scale === 1)
-    )
-      continue
-    // FIG recovery writes these default shaping features explicitly.
-    if (
-      field === 'fontFeatures' &&
-      node.type === 'TEXT' &&
-      node.fontFeatures.every(({ tag, enabled }) => {
-        const feature = tag.toUpperCase()
-        return enabled && (feature === 'LIGA' || feature === 'CALT')
-      })
-    )
-      continue
+    if (hasExplicitDefault(node, field)) continue
     if (
       !handled?.has(field) &&
       !written.has(field) &&
@@ -162,6 +147,23 @@ export function nodeDiagnostics(
   if (!copy && node.id.includes('/'))
     add('id', 'IDs containing / cannot be written as .pen node IDs.')
   return diagnostics
+}
+
+function hasExplicitDefault(node: SceneNode, field: keyof SceneNode): boolean {
+  // Native archives can write explicit identity factors for bound numeric properties.
+  if (field === 'variableBindingScales') {
+    return Object.values(node.variableBindingScales).every((scale) => scale === 1)
+  }
+
+  // FIG recovery writes these default shaping features explicitly.
+  if (field === 'fontFeatures' && node.type === 'TEXT') {
+    return node.fontFeatures.every(({ tag, enabled }) => {
+      const feature = tag.toUpperCase()
+      return enabled && (feature === 'LIGA' || feature === 'CALT')
+    })
+  }
+
+  return false
 }
 
 type NodeProblem = (field: string, message: string) => unknown

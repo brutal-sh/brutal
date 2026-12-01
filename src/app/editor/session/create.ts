@@ -6,7 +6,7 @@ import { SceneGraph } from '@open-pencil/scene-graph'
 import { createShaderRasterizer } from '@open-pencil/vue/canvas/surface'
 
 import { createChatDraft } from '@/app/ai/chat/draft'
-import { createCanvasBrowserPool } from '@/app/browser-preview/canvas-sessions'
+import { createCanvasBrowserPool } from '@/app/browser-preview/canvas/sessions'
 import { useCollabIdentity } from '@/app/collab/identity'
 import { recordPreparationOutcome } from '@/app/diagnostics'
 import {

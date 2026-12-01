@@ -5,7 +5,7 @@ import { computed, ref } from 'vue'
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 
-import { canPlaceCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas-layers'
+import { canPlaceCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas/layers'
 import { hasPreviewOverlay } from '@/app/browser-preview/dock'
 import { useEditorStore } from '@/app/editor/active-store'
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'

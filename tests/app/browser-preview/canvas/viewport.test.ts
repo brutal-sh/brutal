@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { revealCanvasBrowser } from '@/app/browser-preview/canvas-viewport'
+import { revealCanvasBrowser } from '@/app/browser-preview/canvas/viewport'
 
 const viewport = { x: 0, y: 0, width: 1200, height: 800 }
 const browser = { x: 200, y: 100, width: 300, height: 240 }

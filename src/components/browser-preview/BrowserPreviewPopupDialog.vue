@@ -3,7 +3,7 @@ import { computed, onMounted, onScopeDispose, shallowRef, watch } from 'vue'
 
 import { useCommonMessages } from '@open-pencil/vue/i18n'
 
-import { placeLiveCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas-layers'
+import { placeLiveCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas/layers'
 import {
   listenBrowserPopups,
   resolveBrowserPopup,

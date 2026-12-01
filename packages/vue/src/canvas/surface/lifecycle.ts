@@ -120,6 +120,28 @@ export function createCanvasSurfaceManager({
     return canvas.getContext('2d') ? ck.MakeSWCanvasSurface(canvas) : null
   }
 
+  function makeCanvasSurface(ck: CanvasKit, canvas: HTMLCanvasElement) {
+    const result =
+      state.softwareCanvas === canvas
+        ? null
+        : makeGLSurface(ck, canvas, options, null, editor.graph.documentColorSpace)
+    state.glContext = result?.glContext ?? null
+    state.glHandle = result?.glHandle ?? null
+    state.glCanvas = state.glHandle === null ? null : canvas
+
+    if (result?.surface) {
+      state.softwareCanvas = null
+      state.presentation = result.presentation
+      return result.surface
+    }
+
+    const surface = makeSoftwareSurface(ck, canvas)
+    state.softwareCanvas = surface ? canvas : null
+    releaseGLContext()
+    state.presentation = surface ? 'srgb' : null
+    return surface
+  }
+
   function createSurface(
     canvas: HTMLCanvasElement,
     { reloadFonts = false }: { reloadFonts?: boolean } = {}
@@ -135,18 +157,7 @@ export function createCanvasSurfaceManager({
 
     sizeCanvas(canvas, editor, options?.onViewportResize)
 
-    const result =
-      state.softwareCanvas === canvas
-        ? null
-        : makeGLSurface(ck, canvas, options, null, editor.graph.documentColorSpace)
-    state.glContext = result?.glContext ?? null
-    state.glHandle = result?.glHandle ?? null
-    state.glCanvas = state.glHandle === null ? null : canvas
-
-    const surface = result?.surface ?? makeSoftwareSurface(ck, canvas)
-    state.softwareCanvas = surface && !result?.surface ? canvas : null
-    if (!result?.surface) releaseGLContext()
-    state.presentation = result?.surface ? result.presentation : surface ? 'srgb' : null
+    const surface = makeCanvasSurface(ck, canvas)
     options?.onPresentation?.(state.presentation)
     if (!surface) {
       delete canvas.dataset.ready

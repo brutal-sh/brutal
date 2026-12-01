@@ -3,14 +3,15 @@ import { ref } from 'vue'
 import type { Editor } from '@open-pencil/core'
 import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 
-import { createBrowserBackdrop } from './backdrop'
+import { createBrowserBackdrop } from '@/app/browser-preview/backdrop'
+import type { CanvasBrowserEscape } from '@/app/browser-preview/schema'
+
 import {
   createCanvasBrowserSession,
   supportsCanvasBrowsers,
   type CanvasBrowserSession,
   type CanvasBrowserStatus
-} from './canvas-layers'
-import type { CanvasBrowserEscape } from './schema'
+} from './layers'
 
 type EscapeHandler = (event: CanvasBrowserEscape) => void
 type LinkHandler = (url: string) => void
@@ -37,7 +38,7 @@ function createEntry(url: string, prepared?: CanvasBrowserSession) {
         backdrop,
         isCurrent: () => owner === token,
         listen(escape: EscapeHandler, openLink: LinkHandler) {
-          if (owner !== token) return
+          if (owner !== token) return undefined
           handlers = { escape, openLink }
           listening ??= session
             .listen(

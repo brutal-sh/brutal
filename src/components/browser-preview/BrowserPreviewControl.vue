@@ -8,7 +8,7 @@ import {
   placeCanvasBrowser,
   supportsCanvasBrowsers,
   type CanvasBrowserSession
-} from '@/app/browser-preview/canvas-layers'
+} from '@/app/browser-preview/canvas/layers'
 import type { BrowserCaptureScope } from '@/app/browser-preview/capture'
 import { confirmBrowserSiteClear } from '@/app/browser-preview/clear'
 import type { BrowserPreviewSession } from '@/app/browser-preview/context'

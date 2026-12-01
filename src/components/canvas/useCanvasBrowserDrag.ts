@@ -1,7 +1,7 @@
 import { useEventListener, useIntervalFn } from '@vueuse/core'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
-import type { createCanvasBrowserSession } from '@/app/browser-preview/canvas-layers'
+import type { createCanvasBrowserSession } from '@/app/browser-preview/canvas/layers'
 import { browserImportTarget } from '@/app/browser-preview/dom/placement'
 import type { EditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
@@ -56,34 +56,32 @@ export function useCanvasBrowserDrag(
     }
   }
 
-  const { pause, resume } = useIntervalFn(
-    async () => {
-      const drag = active.value
-      if (!drag?.url || drag.importing || reading) return
-      reading = true
-      try {
-        const state = await drag.session.drag(drag.token, 'read')
-        if (active.value !== drag) return
-        if (!state.picking || state.url !== drag.url) {
-          stop(drag.id)
-          return
-        }
-        // A native child can receive the actual mouse release outside its viewport.
-        const bounds = drag.bounds()
-        const { drop } = state
-        if (!bounds || !drop) return
-        const x = bounds.left + (drop.x * bounds.width) / drop.viewportWidth
-        const y = bounds.top + (drop.y * bounds.height) / drop.viewportHeight
-        if (document.elementFromPoint(x, y) === canvas) void place(drag, drag.url, x, y)
-      } catch {
-        if (active.value === drag) stop(drag.id)
-      } finally {
-        reading = false
+  async function readDrag() {
+    const drag = active.value
+    if (!drag?.url || drag.importing || reading) return
+    reading = true
+    try {
+      const state = await drag.session.drag(drag.token, 'read')
+      if (active.value !== drag) return
+      if (!state.picking || state.url !== drag.url) {
+        stop(drag.id)
+        return
       }
-    },
-    400,
-    { immediate: false }
-  )
+      // A native child can receive the actual mouse release outside its viewport.
+      const bounds = drag.bounds()
+      const { drop } = state
+      if (!bounds || !drop) return
+      const x = bounds.left + (drop.x * bounds.width) / drop.viewportWidth
+      const y = bounds.top + (drop.y * bounds.height) / drop.viewportHeight
+      if (document.elementFromPoint(x, y) === canvas) void place(drag, drag.url, x, y)
+    } catch {
+      if (active.value === drag) stop(drag.id)
+    } finally {
+      reading = false
+    }
+  }
+
+  const { pause, resume } = useIntervalFn(() => void readDrag(), 400, { immediate: false })
   watch(
     () => !!active.value,
     (armed) => (armed ? resume() : pause())

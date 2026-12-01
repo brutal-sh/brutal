@@ -372,6 +372,22 @@ export function createSceneNode(pen: PenNode, parentId: string, build: Build): s
   return next.value
 }
 
+function* createSceneChildSteps(
+  pen: PenNode,
+  component: PenNode | undefined,
+  parentId: string,
+  build: Build
+): Generator<void> {
+  const children = pen.type === 'ref' ? component?.children : pen.children
+  for (const child of children ?? []) {
+    yield* createSceneNodeSteps(
+      pen.type === 'ref' ? { ...child, id: `${pen.id}/${child.id}` } : child,
+      parentId,
+      build
+    )
+  }
+}
+
 export function* createSceneNodeSteps(
   pen: PenNode,
   parentId: string,
@@ -415,14 +431,7 @@ export function* createSceneNodeSteps(
       build.graph.updateNode(node.id, { componentId: instanceOf.id })
       build.instances.set(node.id, pen)
     } else {
-      const children = pen.type === 'ref' ? (component?.children ?? []) : (pen.children ?? [])
-      for (const child of children) {
-        yield* createSceneNodeSteps(
-          pen.type === 'ref' ? { ...child, id: `${pen.id}/${child.id}` } : child,
-          node.id,
-          build
-        )
-      }
+      yield* createSceneChildSteps(pen, component, node.id, build)
     }
     return node.id
   } finally {
