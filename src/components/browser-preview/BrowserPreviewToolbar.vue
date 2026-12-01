@@ -101,6 +101,11 @@ defineExpose({ focusAddress })
       /></IconButton>
     </div>
     <form novalidate :class="ui.address()" @submit.prevent="emit('navigate')">
+      <BrowserPreviewHistory
+        :disabled="busy"
+        :prepare="prepare"
+        @navigate="emit('suggestion', $event)"
+      />
       <AppInput
         ref="addressField"
         :id="inputId"
@@ -112,11 +117,6 @@ defineExpose({ focusAddress })
         :disabled="busy"
         @focus="selectAddress"
         @blur="addressFocused = false"
-      />
-      <BrowserPreviewHistory
-        :disabled="busy"
-        :prepare="prepare"
-        @navigate="emit('suggestion', $event)"
       />
       <div :class="ui.addressActions()">
         <IconButton
@@ -147,57 +147,59 @@ defineExpose({ focusAddress })
         /></IconButton>
       </div>
     </form>
-    <IconButton
-      :label="selected ? 'Import the selection as nodes (Enter)' : 'Import editable page'"
-      :class="ui.importButton()"
-      size="sm"
-      :disabled="busy || !status || status.loading || readOnly"
-      @click="emit('import')"
-      ><icon-lucide-code-xml :class="ui.importGlyph()" /><span :class="ui.importLabel()"
-        >Import</span
-      ></IconButton
-    >
-    <BrowserPreviewCapture
-      :selected="!!selected"
-      :prepare="prepare"
-      :disabled="busy || !status?.captureAvailable || status?.loading || readOnly"
-      @capture="emit('capture', $event)"
-    />
-    <span aria-hidden="true" :class="ui.separator()" />
-    <IconButton
-      :label="codingMode ? 'Exit Coding Mode' : 'Coding Mode'"
-      :class="ui.codingButton()"
-      size="sm"
-      :aria-pressed="codingMode"
-      :disabled="busy"
-      @click="codingMode = !codingMode"
-    >
-      <icon-lucide-minimize-2 v-if="codingMode" class="size-4" />
-      <icon-lucide-maximize-2 v-else class="size-4" />
-    </IconButton>
-    <IconButton
-      v-if="!readOnly && status && canPlaceCanvasBrowser(status.url)"
-      label="Place browser on canvas"
-      size="sm"
-      :disabled="busy || status.loading"
-      @click="emit('place')"
-    >
-      <icon-lucide-square-plus class="size-3.5" />
-    </IconButton>
-    <BrowserPreviewMore
-      :zoom="zoom"
-      :fixed="device.value !== 'desktop'"
-      :disabled="busy"
-      :page-available="!!status && !status.loading"
-      :worktree-available="supportsCanvasBrowsers && !readOnly"
-      :prepare="prepare"
-      @zoom="emit('zoom', $event)"
-      @clear="emit('clear')"
-      @worktree="emit('worktree')"
-      @external="emit('external')"
-    />
-    <IconButton label="Close browser preview" size="sm" @click="emit('close')"
-      ><icon-lucide-panel-right class="size-3.5"
-    /></IconButton>
+    <div :class="ui.toolbarActions()">
+      <IconButton
+        :label="selected ? 'Import the selection as nodes (Enter)' : 'Import editable page'"
+        :class="ui.importButton()"
+        size="sm"
+        :disabled="busy || !status || status.loading || readOnly"
+        @click="emit('import')"
+        ><icon-lucide-code-xml :class="ui.importGlyph()" /><span :class="ui.importLabel()"
+          >Import</span
+        ></IconButton
+      >
+      <BrowserPreviewCapture
+        :selected="!!selected"
+        :prepare="prepare"
+        :disabled="busy || !status?.captureAvailable || status?.loading || readOnly"
+        @capture="emit('capture', $event)"
+      />
+      <span aria-hidden="true" :class="ui.separator()" />
+      <IconButton
+        :label="codingMode ? 'Exit Coding Mode' : 'Coding Mode'"
+        :class="ui.codingButton()"
+        size="sm"
+        :aria-pressed="codingMode"
+        :disabled="busy"
+        @click="codingMode = !codingMode"
+      >
+        <icon-lucide-minimize-2 v-if="codingMode" class="size-4" />
+        <icon-lucide-maximize-2 v-else class="size-4" />
+      </IconButton>
+      <IconButton
+        v-if="!readOnly && status && canPlaceCanvasBrowser(status.url)"
+        label="Place browser on canvas"
+        size="sm"
+        :disabled="busy || status.loading"
+        @click="emit('place')"
+      >
+        <icon-lucide-square-plus class="size-3.5" />
+      </IconButton>
+      <BrowserPreviewMore
+        :zoom="zoom"
+        :fixed="device.value !== 'desktop'"
+        :disabled="busy"
+        :page-available="!!status && !status.loading"
+        :worktree-available="supportsCanvasBrowsers && !readOnly"
+        :prepare="prepare"
+        @zoom="emit('zoom', $event)"
+        @clear="emit('clear')"
+        @worktree="emit('worktree')"
+        @external="emit('external')"
+      />
+      <IconButton label="Close browser preview" size="sm" @click="emit('close')"
+        ><icon-lucide-panel-right class="size-3.5"
+      /></IconButton>
+    </div>
   </div>
 </template>

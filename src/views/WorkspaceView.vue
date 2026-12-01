@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useHead } from '@unhead/vue'
-import { useEventListener, whenever } from '@vueuse/core'
+import { useElementSize, useEventListener, whenever } from '@vueuse/core'
 import { computed, onMounted, onUnmounted, provide, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -62,6 +62,8 @@ import { IS_BROWSER, IS_ROOM_BROWSER, IS_CLOUD_SITE } from '@/constants'
 
 const commandPaletteOpen = ref(false)
 const headerWidth = ref(100)
+const header = useTemplateRef<HTMLElement>('header')
+const { height: renderedHeaderHeight } = useElementSize(header, undefined, { box: 'border-box' })
 const headerActions = useTemplateRef<HTMLElement>('headerActions')
 const { isMobile } = useViewportKind()
 const route = useRoute()
@@ -88,6 +90,7 @@ const floatingHeader = computed(() => {
     !(tab.store.state.play !== null && tab.store.visiblePaneCount.value <= 1)
   )
 })
+const dockedHeader = computed(() => floatingHeader.value && headerWidth.value < 100)
 // Shortcuts, menus, and the clipboard act on what the tab shows.
 watch(
   () => shown.value?.tab.store,
@@ -352,21 +355,31 @@ onUnmounted(() => {
     <CommandPalette v-model:open="commandPaletteOpen" />
     <div
       :data-floating-header="floatingHeader || undefined"
-      class="relative flex min-h-0 flex-1 flex-col [--workspace-header-inset:3rem] data-[floating-header=true]:has-[>[data-workspace-notices]>*]:[--workspace-header-inset:0px]"
+      :style="{
+        '--workspace-rendered-header-height':
+          dockedHeader && renderedHeaderHeight
+            ? `${renderedHeaderHeight}px`
+            : 'var(--workspace-header-height)'
+      }"
+      class="relative flex min-h-0 flex-1 flex-col [--workspace-header-inset:calc(var(--workspace-rendered-header-height)-0.5rem)] data-[floating-header=true]:has-[>[data-workspace-notices]>*]:[--workspace-header-inset:0px]"
     >
       <div
+        ref="header"
         :data-floating="floatingHeader || undefined"
-        class="z-20 flex h-(--workspace-header-height) shrink-0 items-center px-2 data-[floating=true]:pointer-events-none data-[floating=true]:absolute data-[floating=true]:top-0 data-[floating=true]:left-0"
+        :data-docked="dockedHeader || undefined"
+        class="group/header z-20 flex h-(--workspace-header-height) shrink-0 items-center px-2 data-docked:h-auto data-docked:min-h-(--workspace-header-height) data-docked:flex-wrap data-docked:gap-1 data-docked:py-1.75 data-[floating=true]:pointer-events-none data-[floating=true]:absolute data-[floating=true]:top-0 data-[floating=true]:left-0"
         :style="{ width: `${floatingHeader ? headerWidth : 100}%` }"
       >
-        <TabBar class="pointer-events-auto max-w-[55%] shrink" />
+        <TabBar
+          class="pointer-events-auto max-w-[55%] shrink group-data-docked/header:max-w-full"
+        />
         <div ref="headerActions" class="pointer-events-auto ml-auto shrink-0" />
       </div>
       <!-- Notices get their own space below the header, which aligns with native window controls. -->
       <div
         data-workspace-notices
         class="shrink-0 empty:hidden"
-        :class="{ 'pt-(--workspace-header-height)': floatingHeader }"
+        :class="{ 'pt-(--workspace-rendered-header-height)': floatingHeader }"
       >
         <FileApiBanner />
         <ColorSpaceBanner />

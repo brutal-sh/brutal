@@ -1,14 +1,17 @@
 export default {
   slots: {
     root: '@container/browser flex min-h-0 min-w-0 flex-1 flex-col bg-panel text-panel-foreground',
-    toolbar: 'flex h-[43px] shrink-0 items-center border-b border-menu-border px-2',
+    toolbar:
+      'flex min-h-[43px] shrink-0 flex-wrap items-center gap-y-1 border-b border-menu-border px-2 py-1',
     navigation: 'flex shrink-0 items-center gap-0.5',
     address:
-      'relative mx-2 h-7 min-w-0 flex-1 rounded-[14px] bg-panel-foreground/5 hover:bg-panel-foreground/8 focus-within:ring-1 focus-within:ring-panel-foreground/20 dark:bg-panel-foreground/15 dark:hover:bg-panel-foreground/20 dark:focus-within:ring-panel-foreground/35',
+      'mx-2 flex h-7 min-w-0 flex-[1_1_9rem] items-center gap-1 rounded-[14px] bg-panel-foreground/5 px-1.5 hover:bg-panel-foreground/8 focus-within:ring-1 focus-within:ring-panel-foreground/20 dark:bg-panel-foreground/15 dark:hover:bg-panel-foreground/20 dark:focus-within:ring-panel-foreground/35',
     input:
-      'h-7 rounded-[14px] border-transparent bg-transparent pr-16 pl-8 text-xs font-medium text-panel-foreground shadow-none hover:border-transparent focus:border-transparent focus:ring-0',
-    addressIcon: 'absolute top-1 left-1.5 size-5',
-    addressActions: 'absolute top-1 right-1 flex h-5 items-center gap-1',
+      'h-7 min-w-0 flex-1 rounded-[14px] border-transparent bg-transparent px-0 text-xs font-medium text-panel-foreground shadow-none hover:border-transparent focus:border-transparent focus:ring-0',
+    addressIcon: 'size-5 shrink-0',
+    addressActions: 'flex h-5 shrink-0 items-center gap-1',
+    toolbarActions:
+      'ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-y-1 *:shrink-0',
     viewport:
       'h-5 w-7 rounded-full bg-panel-foreground/6 hover:bg-panel-foreground/10 dark:bg-panel-foreground/15 dark:hover:bg-panel-foreground/25',
     closePage: 'size-5',
