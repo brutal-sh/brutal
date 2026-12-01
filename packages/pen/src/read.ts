@@ -7,7 +7,7 @@ import {
   withPluginData
 } from '@open-pencil/scene-graph/plugin-data'
 
-import { assertPenCompatible } from './compatibility'
+import { PenImportError, assertPenCompatible } from './compatibility'
 import { createPathNetworkBuilder } from './geometry'
 import { removeUnusedIconComponents } from './icons'
 import { createImageStore } from './images'
@@ -26,7 +26,7 @@ import {
 } from './nodes'
 import { normalizeNoteReferences } from './notes/normalize'
 import { placeLayers } from './placement'
-import { penFileSchema, type PenDocument, type PenNode } from './schema'
+import { PEN_PAGED_VERSION, penFileSchema, type PenDocument, type PenNode } from './schema'
 import { installPenSlots } from './slots'
 import { knownPenVariables } from './unavailable-library'
 import { buildVarContext } from './variables'
@@ -175,6 +175,12 @@ function penFilePluginData(
 ) {
   const fonts = parseDocumentFontDeclarations(doc.fonts)
   let pluginData = withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penFileToken, doc.fileToken)
+  if (doc.version === PEN_PAGED_VERSION)
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penSchemaVersion,
+      PEN_PAGED_VERSION
+    )
   if (imports)
     pluginData = withPluginData(pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports, imports)
   if (libraries?.unavailable.size) {
@@ -214,9 +220,10 @@ function* buildPenGraphSteps(
   options: PenReadOptions
 ): Generator<void> {
   const imports = options.libraries ? source.imports : undefined
-  const authoredCount = source.children.length
+  const linkedDefinitionCount = options.libraries?.definitions.length ?? 0
   let doc = options.libraries ? withPenLibraries(source, options.libraries) : source
-  assertPenCompatible(doc)
+  const authoredCount = doc.children.length - linkedDefinitionCount
+  assertPenCompatible(doc, linkedDefinitionCount)
   doc = normalizeNoteReferences(doc)
   const pluginData = penFilePluginData(doc, imports, options.libraries)
   if (pluginData.length) graph.updateNode(graph.rootId, { pluginData })
@@ -247,9 +254,32 @@ function* buildPenGraphSteps(
   }
   collectComponents(doc.children, build.components)
 
-  const page = graph.addPage(doc.children[0]?.name ?? 'Page 1')
-  for (const child of doc.children.slice(0, authoredCount)) {
-    yield* createSceneNodeSteps(child, page.id, build)
+  const authored = doc.children.slice(0, authoredCount)
+  if (doc.version === PEN_PAGED_VERSION) {
+    for (const [index, sourcePage] of authored.entries()) {
+      if (graph.isEntityIdTaken(sourcePage.id))
+        throw new PenImportError([
+          {
+            code: 'unsupported-field',
+            path: `/children/${index}/id`,
+            message: 'Page ID conflicts with an existing entity.',
+            nodeId: sourcePage.id
+          }
+        ])
+      graph.createNodeWithId(sourcePage.id, 'CANVAS', graph.rootId, {
+        name: sourcePage.name ?? `Page ${index + 1}`,
+        width: 0,
+        height: 0
+      })
+    }
+    for (const sourcePage of authored) {
+      for (const child of sourcePage.children ?? []) {
+        yield* createSceneNodeSteps(child, sourcePage.id, build)
+      }
+    }
+  } else {
+    const page = graph.addPage(doc.children[0]?.name ?? 'Page 1')
+    for (const child of authored) yield* createSceneNodeSteps(child, page.id, build)
   }
   installLibraryDefinitions(build, doc.children.slice(authoredCount))
   installPenSlots(build)

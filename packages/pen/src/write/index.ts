@@ -17,6 +17,7 @@ import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { vectorNetworkPaths } from '@open-pencil/scene-graph/vector-network'
 
 import {
+  PEN_PAGED_VERSION,
   penNodeSchema,
   penVariablesSchema,
   type PenDocument,
@@ -96,8 +97,10 @@ function canWriteHeldConditions(
  * Throws structured diagnostics before returning any output if content is unsupported.
  */
 export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDocument {
-  const diagnostics = documentDiagnostics(graph)
   const rootData = graph.getNode(graph.rootId)?.pluginData
+  const paged =
+    readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penSchemaVersion) === PEN_PAGED_VERSION
+  const diagnostics = documentDiagnostics(graph, paged)
   const imports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports)
   const missingImports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryImports)
   const slots = createSlotWriter(graph, diagnostics)
@@ -310,6 +313,8 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
   ): PenNode {
     if (node.id.includes('/'))
       add(node, `${path}/id`, 'IDs containing / cannot be written as .pen node IDs.')
+    if (paged && node.type === 'LINE')
+      add(node, `${path}/type`, 'Legacy line layers cannot be saved in a paged Pen document.')
     const missingReference = writeMissingReference(node, path)
     if (missingReference) return missingReference
     if (ownedSlotContent && node.type === 'COMPONENT')
@@ -330,10 +335,24 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
     return result
   }
 
-  const page = graph.getPages().at(0)
-  const children = page
-    ? graph.getChildren(page.id).map((node, index) => write(node, `/children/${index}`, true))
-    : []
+  const pages = graph.getPages()
+  const writePageChildren = (page: SceneNode, path: string) =>
+    graph.getChildren(page.id).map((node, index) => write(node, `${path}/children/${index}`, true))
+  const children = paged
+    ? pages.map((page, index): PenNode => {
+        const path = `/children/${index}`
+        if (!page.id || page.id.includes('/'))
+          add(page, `${path}/id`, 'Pen page IDs must be nonempty and cannot contain /.')
+        return {
+          type: 'page',
+          id: page.id,
+          name: page.name,
+          children: writePageChildren(page, path)
+        }
+      })
+    : pages[0]
+      ? writePageChildren(pages[0], '')
+      : []
   const variables = variableContext.variables
   const variableField = OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryVariables
   if (hasPluginData(rootData, variableField)) {
@@ -364,7 +383,7 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
     }
   }
   const document: PenDocument = {
-    version: children.some(includesNote) ? '2.22' : '2.21',
+    version: paged ? PEN_PAGED_VERSION : children.some(includesNote) ? '2.22' : '2.21',
     fileToken: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penFileToken),
     fonts: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.documentFontDeclarations),
     imports,

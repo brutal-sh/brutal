@@ -1,5 +1,5 @@
 import { inspectNote } from '../notes'
-import type { PenDocument, PenOverride } from '../schema'
+import { PEN_PAGED_VERSION, type PenDocument, type PenNode, type PenOverride } from '../schema'
 import {
   pointerKey,
   type DiagnosticReporter,
@@ -29,6 +29,7 @@ interface InspectionContext {
   diagnostics: PenImportDiagnostic[]
   add: DiagnosticReporter
   components: Set<string>
+  ids?: Set<string>
 }
 
 function collectComponents(nodes: PenOverride[], components: Set<string>) {
@@ -120,7 +121,15 @@ function visit(node: PenOverride, location: NodeLocation, context: InspectionCon
   const { path, inComponent, override } = location
   const nodeId = node.id ?? location.nodeId
   const current = { ...location, nodeId }
+  if (!override && node.id !== undefined) inspectIdentity(node.id, path, context)
   inspectNodeType(node, current, context.add)
+  if (context.ids && node.type === 'line')
+    context.add(
+      'unsupported-node',
+      `${path}/type`,
+      'Use a path instead of a legacy line in a paged Pen document.',
+      nodeId
+    )
   context.diagnostics.push(...inspectNote(node, context.doc, { path }))
   inspectReusable(node, current, context.add)
   inspectSlots(node, current, context)
@@ -147,15 +156,63 @@ function visit(node: PenOverride, location: NodeLocation, context: InspectionCon
   }
 }
 
+const PAGE_FIELDS = new Set(['type', 'id', 'name', 'children'])
+
+function inspectIdentity(id: string, path: string, { ids, add }: InspectionContext): void {
+  if (!ids) return
+  if (!id || id.includes('/')) {
+    add('unsupported-field', `${path}/id`, 'Pen IDs must be nonempty and cannot contain /.')
+  } else if (ids.has(id)) {
+    add('unsupported-field', `${path}/id`, `Pen ID ${id} is used more than once.`, id)
+  }
+  ids.add(id)
+}
+
+function inspectPage(page: PenNode, path: string, context: InspectionContext): void {
+  if (page.type !== 'page') {
+    context.add(
+      'unsupported-node',
+      `${path}/type`,
+      'A Pen 2.26 document must contain pages at its root.',
+      page.id
+    )
+    return
+  }
+  inspectIdentity(page.id, path, context)
+  for (const key of Object.keys(page)) {
+    if (!PAGE_FIELDS.has(key))
+      context.add(
+        'unsupported-field',
+        `${path}/${pointerKey(key)}`,
+        `The editor cannot preserve Pen page property ${key}.`,
+        page.id
+      )
+  }
+  page.children?.forEach((child, index) =>
+    visit(
+      child,
+      { path: `${path}/children/${index}`, inComponent: false, override: false },
+      context
+    )
+  )
+}
+
 export function inspectChildren(
   doc: PenDocument,
   diagnostics: PenImportDiagnostic[],
-  add: DiagnosticReporter
+  add: DiagnosticReporter,
+  linkedDefinitionCount: number
 ) {
   const components = new Set<string>()
   collectComponents(doc.children, components)
-  const context = { doc, diagnostics, add, components }
-  doc.children.forEach((node, index) =>
-    visit(node, { path: `/children/${index}`, inComponent: false, override: false }, context)
-  )
+  const paged = doc.version === PEN_PAGED_VERSION
+  const context = { doc, diagnostics, add, components, ids: paged ? new Set<string>() : undefined }
+  const authoredCount = doc.children.length - linkedDefinitionCount
+  if (paged && authoredCount === 0)
+    add('unsupported-field', '/children', 'A Pen 2.26 document must contain at least one page.')
+  doc.children.forEach((node, index) => {
+    const path = `/children/${index}`
+    if (paged && index < authoredCount) inspectPage(node, path, context)
+    else visit(node, { path, inComponent: false, override: false }, context)
+  })
 }

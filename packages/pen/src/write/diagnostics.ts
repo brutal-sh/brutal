@@ -245,7 +245,7 @@ function inspectLayout(node: SceneNode, add: NodeProblem) {
     add('layoutGrow', 'Weighted fill sizing is not supported.')
 }
 
-export function documentDiagnostics(graph: SceneGraph): PenExportDiagnostic[] {
+export function documentDiagnostics(graph: SceneGraph, paged: boolean): PenExportDiagnostic[] {
   const diagnostics: PenExportDiagnostic[] = []
   const root = graph.getNode(graph.rootId)
   const imports = readPluginData(root?.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports)
@@ -257,11 +257,18 @@ export function documentDiagnostics(graph: SceneGraph): PenExportDiagnostic[] {
       return !source || !imports || !Object.hasOwn(imports, source.split(':', 1)[0])
     })
   })
-  if (authoredPages.length !== 1)
+  if (paged) {
+    if (!authoredPages.length || authoredPages.some((page) => page.internalOnly))
+      diagnostics.push({
+        path: '/pages',
+        message: 'A paged Pen document needs visible pages and cannot preserve hidden page content.'
+      })
+  } else if (authoredPages.length !== 1) {
     diagnostics.push({
       path: '/pages',
       message: '.pen stores one canvas. Export one page at a time.'
     })
+  }
   for (const node of [root, ...pages]) {
     if (!node) continue
     const path = node.id === graph.rootId ? '/document' : `/pages/${node.id}`

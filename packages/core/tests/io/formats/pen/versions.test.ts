@@ -57,6 +57,54 @@ test('current-schema policy does not bypass structured export refusals', async (
   await expect(io.writeDocument('pen', graph)).rejects.toThrow(PenExportError)
 })
 
+const pagedSource = [
+  {
+    type: 'page',
+    id: 'cover',
+    name: 'Cover',
+    children: [{ type: 'rectangle', id: 'shape', name: 'Cover shape', width: 120, height: 84 }]
+  },
+  { type: 'page', id: 'empty', name: 'Empty' },
+  {
+    type: 'page',
+    id: 'notes',
+    name: 'Notes',
+    children: [{ type: 'rectangle', id: 'swatch', width: 24, height: 36, fill: '#FF8800' }]
+  }
+]
+
+test.each([1, 3])(
+  'opens and saves a 2.26 document with %i page(s) through the registry',
+  async (count) => {
+    const pageInput = pagedSource.slice(0, count)
+    const source = { version: '2.26', fileToken: 'owned-page-test', children: pageInput }
+    const { graph } = await io.readDocument({
+      name: 'pages.pen',
+      data: new TextEncoder().encode(JSON.stringify(source))
+    })
+    const identity = pageInput.map(({ id, name }) => [id, name])
+    expect(graph.getPages().map(({ id, name }) => [id, name])).toEqual(identity)
+    graph.updateNode('shape', { width: 173 })
+    const result = await io.writeDocument('pen', graph)
+    if (typeof result.data !== 'string') throw new Error('Expected UTF-8 .pen output')
+    const saved = parsePenDocument(result.data)
+    expect(saved).toMatchObject({ version: '2.26', fileToken: source.fileToken })
+    expect(saved.children.map(({ id, name, type }) => [id, name, type])).toEqual(
+      pageInput.map(({ id, name, type }) => [id, name, type])
+    )
+    const { graph: reopened } = await io.readDocument({
+      name: 'pages.pen',
+      data: new TextEncoder().encode(result.data)
+    })
+    expect(reopened.getPages().map(({ id, name }) => [id, name])).toEqual(identity)
+    expect(reopened.getNode('shape')).toMatchObject({ parentId: 'cover', width: 173, height: 84 })
+    if (count === 3) {
+      expect(reopened.getChildren('empty')).toEqual([])
+      expect(reopened.getNode('swatch')).toMatchObject({ parentId: 'notes', width: 24, height: 36 })
+    }
+  }
+)
+
 test('ordinary Script inputs do not trigger the legacy line exception', async () => {
   const graph = new SceneGraph()
   const script = graph.createNode('FRAME', graph.getPages()[0].id)

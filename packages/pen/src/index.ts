@@ -28,7 +28,13 @@ export {
   readPenFile,
   type PenReadOptions
 } from './read'
-export type { PenDocument, PenNode, PenOverride, PenPaint } from './schema'
+export {
+  PEN_PAGED_VERSION,
+  type PenDocument,
+  type PenNode,
+  type PenOverride,
+  type PenPaint
+} from './schema'
 
 export { writePenDocument, writePenFile, PenExportError, type PenExportDiagnostic } from './write'
 export { mapPenImagePaths } from './image-paths'

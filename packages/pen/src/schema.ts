@@ -10,11 +10,12 @@ import {
 } from '@open-pencil/scene-graph/shaders'
 
 /**
- * The supported `.pen` shapes through schema 2.25, plus the older forms still found in
+ * The supported `.pen` shapes through schema 2.26, plus the older forms still found in
  * files: the object `stroke` of 2.8 and `icon_font` nodes. Properties typed `…OrVariable` hold a
  * `$name` reference in place of the value. Legacy parsing retains unrecognized fields for inspection.
  */
 
+export const PEN_PAGED_VERSION = '2.26'
 export const PEN_SLIDE_METADATA_TYPE = 'brutal:slide-order'
 
 export const penSlideMetadataSchema = v.strictObject({

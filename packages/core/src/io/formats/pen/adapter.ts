@@ -1,4 +1,5 @@
 import {
+  PEN_PAGED_VERSION,
   assertPenCompatible,
   buildPenGraph,
   buildPenGraphInSlices,
@@ -101,7 +102,7 @@ export async function readPenDocumentGraph(
   const { linkedDesign, libraries } = await readPenLibraries(doc, input)
   signal?.throwIfAborted()
   const combined = libraries ? withPenLibraries(linkedDesign, libraries) : linkedDesign
-  assertPenCompatible(combined)
+  assertPenCompatible(combined, libraries?.definitions.length)
   const assets = penAssets(combined)
   const [images, icons, shaders] = await Promise.all([
     loadPenImages(assets.images, input),
@@ -221,7 +222,7 @@ function penExportResult(graph: SceneGraph, options?: unknown): ExportResult {
   }
   const doc = writePenDocument(graph, externalImages ? imageURL : undefined)
   // shortcut: retain legacy line headers until current-schema line export is qualified.
-  if (!doc.children.some(hasLegacyLine)) doc.version = '2.22'
+  if (doc.version !== PEN_PAGED_VERSION && !doc.children.some(hasLegacyLine)) doc.version = '2.22'
   return {
     format: 'pen',
     mimeType: 'application/json',

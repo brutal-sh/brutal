@@ -10,13 +10,16 @@ export type { PenImportDiagnostic } from './compatibility/diagnostics'
 const MAX_ERROR_DETAILS = 8
 
 /** Known conversion losses; an empty result is not a claim of complete format fidelity. */
-export function inspectPenCompatibility(doc: PenDocument): PenImportDiagnostic[] {
+export function inspectPenCompatibility(
+  doc: PenDocument,
+  linkedDefinitionCount = 0
+): PenImportDiagnostic[] {
   const diagnostics: PenImportDiagnostic[] = []
   const add: DiagnosticReporter = (code, path, message, nodeId) =>
     diagnostics.push({ code, path, message, ...(nodeId === undefined ? {} : { nodeId }) })
   inspectDocument(doc, add)
   diagnostics.push(...inspectNoteReferences(doc))
-  inspectChildren(doc, diagnostics, add)
+  inspectChildren(doc, diagnostics, add, linkedDefinitionCount)
   if (isCurrentPenVersion(doc.version)) inspectCurrentFields(doc, add)
   return diagnostics
 }
@@ -37,7 +40,7 @@ export class PenImportError extends Error {
 }
 
 /** Refuse known lossy conversions before creating any graph or loading external assets. */
-export function assertPenCompatible(doc: PenDocument): void {
-  const diagnostics = inspectPenCompatibility(doc)
+export function assertPenCompatible(doc: PenDocument, linkedDefinitionCount = 0): void {
+  const diagnostics = inspectPenCompatibility(doc, linkedDefinitionCount)
   if (diagnostics.length > 0) throw new PenImportError(diagnostics)
 }

@@ -13,7 +13,7 @@ function inspectVersion(version: string | undefined, add: DiagnosticReporter): v
       add(
         'unsupported-version',
         '/version',
-        `Schema ${version} is not supported; the reader recognizes versions through 2.25.`
+        `Schema ${version} is not supported; the reader recognizes versions through 2.26.`
       )
     }
   }

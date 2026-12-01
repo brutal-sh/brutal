@@ -1,11 +1,13 @@
 import * as v from 'valibot'
 
-import { currentPenProjectionSchema, type PenDocument } from '../schema'
+import { PEN_PAGED_VERSION, currentPenProjectionSchema, type PenDocument } from '../schema'
 import { pointerKey, type DiagnosticReporter } from './diagnostics'
 
 /** These releases alter Note reusability and browser URLs. Other known shapes keep their encoding. */
 export function isCurrentPenVersion(version: string | undefined): boolean {
-  return version === '2.23' || version === '2.24' || version === '2.25'
+  return (
+    version === '2.23' || version === '2.24' || version === '2.25' || version === PEN_PAGED_VERSION
+  )
 }
 
 function inspectFields(
