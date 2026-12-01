@@ -74,6 +74,10 @@ macro_rules! app_commands {
             crate::network::http::proxy_http_request,
             crate::network::http::cancel_http_request,
             crate::files::recent::set_recent_files,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::worktrees::refs::worktree_local_branches,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::worktrees::refs::worktree_change_branch,
             crate::menu::set_native_menu_features,
             crate::menu::native_menu_checked,
             crate::menu::set_native_menu_checked,
