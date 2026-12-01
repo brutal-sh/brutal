@@ -153,6 +153,13 @@ function setupGlobalErrorHandler() {
       return
     }
     recordRuntimeError(e.error ?? e.message, 'window')
+    // The browser defers these observer notifications to a later frame.
+    if (
+      e.error == null &&
+      e.message === 'ResizeObserver loop completed with undelivered notifications.'
+    ) {
+      return
+    }
     error(e.message || 'An unexpected error occurred')
   })
   useEventListener(window, 'unhandledrejection', (e) => {
