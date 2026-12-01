@@ -40,7 +40,7 @@ Brutal has its own bundle identity, credential service, deep links and local MCP
 
 Cloud and usage sharing are off in the supplied development environment. Core editing requires no account. Optional external AI and image providers use their own authentication and billing.
 
-Follow [the full feature catalog](docs/pen-feature-reference/README.md), [the parity matrix](docs/PARITY.md), [execution evidence](docs/ACCEPTANCE.md), and [public issues](https://github.com/brutal-sh/brutal/issues). New local documents save as **Brutal documents (`.brut`)**. They use the same encoding as `.pen`. Supported `.pen` and `.fig` files can still be opened, edited and saved under their original extensions. Remote storage uses `.fig`. Unsupported content is reported before writing. See [format limits](packages/pen/README.md).
+Follow [the full feature catalog](docs/pen-feature-reference/README.md), [the parity matrix](docs/PARITY.md), [execution evidence](docs/ACCEPTANCE.md), and [public issues](https://github.com/brutal-sh/brutal/issues). New local documents save as **Brutal documents (`.brut`)**. The current beta saves `.brut` in its native archive format and opens older `.brut` files that use Pen JSON. Supported `.pen` and `.fig` files can also be opened, edited, and saved under their original extensions. Remote storage uses `.fig`. Unsupported content is reported before writing. See [format limits](packages/pen/README.md).
 
 On desktop, **File → Open** imports supported FigJam layers from a local `.jam` archive. Save an imported board to a separate `.fig` design copy.
 
