@@ -1,0 +1,1 @@
+- Pen files with component instances that directly replace their children show an open error before any layers can be lost.
