@@ -253,7 +253,7 @@ const { pending: roomPending } = useRoomActions()
     <SplitterPanel id="canvas" :style="{ flexGrow: layout[1] }" :min-size="30" class="isolate flex">
       <div
         ref="canvasHost"
-        class="relative flex min-w-0 flex-1"
+        class="@container/canvas relative flex min-w-0 flex-1"
         :style="{ '--workspace-inspector-width': inspectorVisible ? '221px' : '0px' }"
       >
         <div
@@ -309,15 +309,19 @@ const { pending: roomPending } = useRoomActions()
           <div
             v-show="inspectorVisible"
             data-canvas-obstacle
-            :class="compactInspectorCollapsed ? 'h-10' : 'bottom-0'"
-            class="absolute top-[calc(var(--workspace-header-inset)+2px)] right-0 z-10 flex w-(--workspace-inspector-width) flex-col overflow-hidden rounded-[14px] bg-panel shadow-lg after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-island-border after:ring-inset"
+            :class="compactInspectorCollapsed ? 'h-10' : 'bottom-0 @max-[340px]/canvas:bottom-10'"
+            class="absolute top-[calc(var(--workspace-header-inset)+2px)] right-0 z-10 flex w-(--workspace-inspector-width) max-w-[calc(100%-3.25rem)] flex-col overflow-hidden rounded-[14px] bg-panel shadow-lg after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit] after:ring-1 after:ring-island-border after:ring-inset"
           >
             <PropertiesPanel v-model:collapsed="inspectorCollapsed" :agent-on-left="true" />
           </div>
           <div
             data-canvas-obstacle
             class="absolute bottom-0 z-10 flex items-center gap-1 rounded-[20px] border border-island-border bg-panel p-0.5"
-            :class="inspectorVisible && !compactInspectorCollapsed ? 'right-[229px]' : 'right-0'"
+            :class="
+              inspectorVisible && !compactInspectorCollapsed
+                ? 'right-[229px] @max-[340px]/canvas:right-0'
+                : 'right-0'
+            "
           >
             <IconButton label="Zoom out" size="sm" @click="stepCanvasZoom(store, 'out')"
               ><icon-lucide-minus class="size-4"
@@ -329,8 +333,12 @@ const { pending: roomPending } = useRoomActions()
           </div>
           <div
             ref="floatingComposer"
-            class="pointer-events-none absolute bottom-12 left-4 z-10 flex justify-center"
-            :class="inspectorVisible && !compactInspectorCollapsed ? 'right-[245px]' : 'right-4'"
+            class="pointer-events-none absolute bottom-12 left-4 z-10 flex justify-center @max-[728px]/canvas:left-13"
+            :class="
+              inspectorVisible && !compactInspectorCollapsed
+                ? 'right-[245px]'
+                : 'right-4 @max-[728px]/canvas:right-13'
+            "
           />
         </div>
         <Teleport v-if="headerActions" :to="headerActions">

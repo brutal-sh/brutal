@@ -5,11 +5,12 @@ export default {
       'flex min-h-[43px] shrink-0 flex-wrap items-center gap-y-1 border-b border-menu-border px-2 py-1',
     navigation: 'flex shrink-0 items-center gap-0.5',
     address:
-      'mx-2 flex h-7 min-w-0 flex-[1_1_9rem] items-center gap-1 rounded-[14px] bg-panel-foreground/5 px-1.5 hover:bg-panel-foreground/8 focus-within:ring-1 focus-within:ring-panel-foreground/20 dark:bg-panel-foreground/15 dark:hover:bg-panel-foreground/20 dark:focus-within:ring-panel-foreground/35',
+      'mx-2 flex h-7 min-w-0 flex-[1_1_9rem] items-center gap-1 rounded-[14px] bg-panel-foreground/5 px-1.5 hover:bg-panel-foreground/8 focus-within:ring-1 focus-within:ring-panel-foreground/20 @max-[220px]/browser:mx-0 @max-[220px]/browser:h-auto @max-[220px]/browser:flex-wrap @max-[220px]/browser:gap-y-0 dark:bg-panel-foreground/15 dark:hover:bg-panel-foreground/20 dark:focus-within:ring-panel-foreground/35',
     input:
-      'h-7 min-w-0 flex-1 rounded-[14px] border-transparent bg-transparent px-0 text-xs font-medium text-panel-foreground shadow-none hover:border-transparent focus:border-transparent focus:ring-0',
+      'h-7 min-w-0 flex-1 rounded-[14px] border-transparent bg-transparent px-0 text-xs font-medium text-panel-foreground shadow-none hover:border-transparent focus:border-transparent focus:ring-0 @max-[220px]/browser:min-w-14',
     addressIcon: 'size-5 shrink-0',
-    addressActions: 'flex h-5 shrink-0 items-center gap-1',
+    addressActions:
+      'flex h-5 shrink-0 items-center gap-1 @max-[220px]/browser:ml-auto @max-[220px]/browser:h-7',
     toolbarActions:
       'ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-y-1 *:shrink-0',
     viewport:
