@@ -52,6 +52,7 @@ describe('raster export', () => {
     const editorGraph = new SceneGraph()
     const renderer = {
       fontGraph: editorGraph,
+      renderingIsolatedScene: false,
       viewportImageRendering: true,
       worldViewport: viewport,
       nodePaths: new NodePathCaches(),

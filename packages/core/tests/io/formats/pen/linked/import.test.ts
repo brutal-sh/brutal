@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { expectDefined, getNodeOrThrow } from '#core-tests/helpers/assert'
 
 import { BUILTIN_IO_FORMATS, IORegistry, preparePenSnapshot } from '@open-pencil/core/io'
-import { parsePenDocument } from '@open-pencil/pen'
+import { parsePenDocument, type PenNode } from '@open-pencil/pen'
 import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
@@ -266,7 +266,7 @@ test('unavailable library values and local aliases survive an unrelated edit and
 })
 
 test('a missing library value preserves reusable definitions, dependent instances and slots through Save', async () => {
-  const held = [
+  const held: PenNode[] = [
     {
       id: 'definition',
       type: 'frame',

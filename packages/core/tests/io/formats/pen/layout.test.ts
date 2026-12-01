@@ -8,6 +8,7 @@ import {
   type PenIconSource,
   type PenNode
 } from '@open-pencil/pen'
+import type { VectorNetwork } from '@open-pencil/scene-graph'
 import { getNodeLocalMatrix } from '@open-pencil/scene-graph/coordinate'
 import Matrix from '@open-pencil/scene-graph/matrix'
 
@@ -398,7 +399,7 @@ describe('parsePenFile — paths sized by layout', () => {
         height: 25
       }
     ]
-    let fixedBeforeReflow: unknown
+    let fixedBeforeReflow: VectorNetwork | null | undefined
     const graph = parsePenFile(JSON.stringify({ version: '2.17', children }), {
       layout(graph) {
         fixedBeforeReflow = graph.getNode('fixed')?.vectorNetwork

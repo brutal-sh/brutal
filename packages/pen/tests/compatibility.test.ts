@@ -84,7 +84,7 @@ describe('.pen import compatibility', () => {
     )
   })
 
-  test.each([
+  test.each<{ children: PenDocument['children']; path: string }>([
     { children: [], path: '/children' },
     { children: [frame], path: '/children/0/type' },
     {

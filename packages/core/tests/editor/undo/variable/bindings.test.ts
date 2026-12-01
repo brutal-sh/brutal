@@ -41,7 +41,8 @@ describe('variable-bindings undo resilience', () => {
       return node.id
     })
     editor.select([nodes[0]])
-    const bindings = () => nodes.map((id) => getNodeOrThrow(editor.graph, id).boundVariables[field])
+    const bindings = (): (string | undefined)[] =>
+      nodes.map((id) => getNodeOrThrow(editor.graph, id).boundVariables[field])
     const colors = () => nodes.map((id) => getNodeOrThrow(editor.graph, id).fills[0].color)
     const literal = { r: 1, g: 0, b: 0, a: 1 }
     const resolved = { r: 0.5, g: 0.5, b: 0.5, a: 1 }

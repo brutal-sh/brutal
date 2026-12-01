@@ -29,7 +29,7 @@ function createSaveHarness(handle: FileSystemFileHandle) {
   const actions = createSaveActions({
     state,
     version: () => 1,
-    buildDocument: () => new Uint8Array([1, 2, 3]),
+    buildDocument: () => ({ data: new Uint8Array([1, 2, 3]) }),
     getFilePath: () => null,
     setFilePath: vi.fn(),
     getFileHandle: () => handle,
