@@ -3,6 +3,8 @@
   "rename": "名前を変更",
   "copyPageId": "ページ識別子をコピー",
   "pageId": "ページ識別子",
+  "movePageUp": "ページを上に移動",
+  "movePageDown": "ページを下に移動",
   "duplicatePage": "ページを複製",
   "duplicatePageFailed": "ページを複製できませんでした。",
   "delete": "削除",

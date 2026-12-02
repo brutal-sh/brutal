@@ -3,6 +3,8 @@
   "rename": "Zmień nazwę",
   "copyPageId": "Kopiuj ID strony",
   "pageId": "ID strony",
+  "movePageUp": "Przenieś stronę w górę",
+  "movePageDown": "Przenieś stronę w dół",
   "duplicatePage": "Duplikuj stronę",
   "duplicatePageFailed": "Nie udało się zduplikować strony.",
   "delete": "Usuń",

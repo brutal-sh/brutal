@@ -130,6 +130,24 @@ function setupPageRowRef(
   currentMovePage.value = movePage
   pageReorder.setupItem(value instanceof HTMLElement ? value : null, () => ({ id: pg.id }))
 }
+
+function openPageMenuFromKeyboard(event: KeyboardEvent) {
+  if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+  const button = event.currentTarget
+  if (!(button instanceof HTMLElement)) return
+
+  event.preventDefault()
+  event.stopPropagation()
+  const bounds = button.getBoundingClientRect()
+  button.dispatchEvent(
+    new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: bounds.left,
+      clientY: bounds.bottom
+    })
+  )
+}
 </script>
 
 <template>
@@ -143,7 +161,7 @@ function setupPageRowRef(
       </div>
       <div :class="baseStyles.body()">
         <div data-test-id="pages-scroll" :class="baseStyles.viewport()">
-          <ContextMenuRoot v-for="pg in pages" :key="pg.id" :modal="false">
+          <ContextMenuRoot v-for="(pg, index) in pages" :key="pg.id" :modal="false">
             <ContextMenuTrigger as-child>
               <div
                 data-test-id="pages-row"
@@ -185,9 +203,12 @@ function setupPageRowRef(
                 <PagePresenceHover v-else :page-id="pg.id">
                   <button
                     data-test-id="pages-item"
+                    aria-haspopup="menu"
+                    aria-keyshortcuts="Shift+F10"
                     :class="pageStyles(pg, currentPageId).item()"
                     @click="actions.switch(pg.id)"
                     @dblclick="startRename(pg, actions.rename)"
+                    @keydown="openPageMenuFromKeyboard"
                   >
                     <icon-lucide-file :class="pageStyles(pg, currentPageId).icon()" />
                     <span :class="pageStyles(pg, currentPageId).label()">{{ pg.name }}</span>
@@ -218,6 +239,22 @@ function setupPageRowRef(
                   <ContextMenuItem :class="menuCls.item" @select="copyPageId(pg.id)">
                     <icon-lucide-hash :class="menuCls.icon" aria-hidden="true" />
                     <span>{{ pageMessages.copyPageId }}</span>
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    :class="menuCls.item"
+                    :disabled="store.state.readOnly || index === 0"
+                    @select="actions.move(pg.id, index - 1)"
+                  >
+                    <icon-lucide-arrow-up :class="menuCls.icon" aria-hidden="true" />
+                    <span>{{ pageMessages.movePageUp }}</span>
+                  </ContextMenuItem>
+                  <ContextMenuItem
+                    :class="menuCls.item"
+                    :disabled="store.state.readOnly || index === pages.length - 1"
+                    @select="actions.move(pg.id, index + 1)"
+                  >
+                    <icon-lucide-arrow-down :class="menuCls.icon" aria-hidden="true" />
+                    <span>{{ pageMessages.movePageDown }}</span>
                   </ContextMenuItem>
                   <ContextMenuItem
                     data-test-id="pages-context-duplicate"

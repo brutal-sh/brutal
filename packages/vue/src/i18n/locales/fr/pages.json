@@ -3,6 +3,8 @@
   "rename": "Renommer",
   "copyPageId": "Copier l’identifiant de la page",
   "pageId": "identifiant de page",
+  "movePageUp": "Monter la page",
+  "movePageDown": "Descendre la page",
   "duplicatePage": "Dupliquer la page",
   "duplicatePageFailed": "Impossible de dupliquer la page.",
   "delete": "Supprimer",

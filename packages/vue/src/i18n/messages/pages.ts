@@ -7,6 +7,8 @@ export const pageMessageDefaults = {
   rename: 'Rename',
   copyPageId: 'Copy page ID',
   pageId: 'page ID',
+  movePageUp: 'Move page up',
+  movePageDown: 'Move page down',
   duplicatePage: 'Duplicate page',
   duplicatePageFailed: 'Could not duplicate the page.',
   delete: 'Delete',
