@@ -11,7 +11,9 @@ use rustix::fs::{openat, renameat, unlinkat, AtFlags, Mode, OFlags, CWD};
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, Webview};
 
-use super::{git_command, probe_output, verified_worktree, WorktreePreviews};
+use super::{
+    git_command, probe_output, verified_worktree, worktree_git_executable, WorktreePreviews,
+};
 use crate::{
     files::save::{copy_file_metadata, permitted_destination},
     network::browser::{
@@ -169,11 +171,7 @@ fn git_state(root: &Path, path: &Path) -> Result<GitState, String> {
     if verified_worktree(root)? != root {
         return Err(STALE.into());
     }
-    let git = which::which("git")
-        .ok()
-        .and_then(|path| path.canonicalize().ok())
-        .filter(|path| !path.starts_with(root))
-        .ok_or("Could not locate Git.")?;
+    let git = worktree_git_executable(root)?;
     let run = |args: &[&OsStr]| {
         probe_output(
             git_command(&git, root)

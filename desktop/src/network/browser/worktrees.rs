@@ -25,6 +25,7 @@ pub(crate) mod refs;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_PROBE_OUTPUT_BYTES: u64 = 16 * 1024;
+const INVALID_WORKTREE: &str = "Select the root of an existing Git worktree.";
 #[cfg(target_os = "macos")]
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(300);
 
@@ -297,28 +298,59 @@ fn verified_worktree(path: &Path) -> Result<PathBuf, String> {
         .canonicalize()
         .map_err(|_| "Could not open the selected worktree folder.")?;
     if !root.is_dir() || !root.join(".git").exists() {
-        return Err("Select the root of an existing Git worktree.".into());
+        return Err(INVALID_WORKTREE.into());
     }
-    if git_worktree_root(&root, &root).as_ref() != Some(&root) {
-        return Err("Select the root of an existing Git worktree.".into());
+    let git = worktree_git_executable(&root)?;
+    if git_worktree_root(&root, &git).as_ref() != Some(&root) {
+        return Err(INVALID_WORKTREE.into());
     }
     Ok(root)
 }
 
 /// Canonical repository root of either a selected folder or a listener's working directory.
-fn git_worktree_root(directory: &Path, selected_root: &Path) -> Option<PathBuf> {
-    let git = which::which("git")
-        .ok()
-        .and_then(|path| path.canonicalize().ok())
-        .filter(|path| !path.starts_with(selected_root))?;
+fn git_worktree_root(directory: &Path, git: &Path) -> Option<PathBuf> {
     let output =
-        probe_output(git_command(&git, directory).args(["rev-parse", "--show-toplevel"])).ok()?;
+        probe_output(git_command(git, directory).args(["rev-parse", "--show-toplevel"])).ok()?;
     let reported = std::str::from_utf8(&output)
         .ok()
         .and_then(|path| path.strip_suffix('\n'));
     #[cfg(windows)]
     let reported = reported.map(|path| path.strip_suffix('\r').unwrap_or(path));
     reported.and_then(|path| fs::canonicalize(path).ok())
+}
+
+fn worktree_git_executable(root: &Path) -> Result<PathBuf, String> {
+    let unavailable =
+        "Git is unavailable. Install Git or make it available in your login shell, then try again.";
+    let candidates = which::which_all("git").map_err(|_| unavailable)?;
+    select_worktree_git(root, candidates, git_candidate_available).ok_or_else(|| unavailable.into())
+}
+
+fn select_worktree_git(
+    root: &Path,
+    candidates: impl Iterator<Item = PathBuf>,
+    mut available: impl FnMut(&Path) -> bool,
+) -> Option<PathBuf> {
+    candidates
+        .filter_map(|path| path.canonicalize().ok())
+        .filter(|path| !path.starts_with(root))
+        .find(|path| available(path))
+}
+
+fn git_candidate_available(path: &Path) -> bool {
+    if cfg!(target_os = "macos") && path == Path::new("/usr/bin/git") {
+        // macOS ships this launcher even without Git. Checking the developer directory
+        // avoids opening the install prompt and lets a later PATH entry supply Git.
+        return probe_output(Command::new("/usr/bin/xcode-select").arg("--print-path"))
+            .ok()
+            .and_then(|output| String::from_utf8(output).ok())
+            .is_some_and(|directory| {
+                Path::new(directory.trim_end_matches(['\r', '\n']))
+                    .join("usr/bin/git")
+                    .is_file()
+            });
+    }
+    true
 }
 
 fn probe_output(command: &mut Command) -> io::Result<Vec<u8>> {
@@ -396,6 +428,36 @@ fn wait_for_probe(child: &mut Child) -> io::Result<ExitStatus> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn skips_an_unavailable_git_and_never_uses_one_from_the_worktree() {
+        let temporary = tempfile::tempdir().unwrap();
+        let fixture = temporary.path().canonicalize().unwrap();
+        let root = fixture.join("worktree");
+        fs::create_dir(&root).unwrap();
+        let inside = root.join("git");
+        fs::write(&inside, "").unwrap();
+        let outside_link = fixture.join("outside-link");
+        std::os::unix::fs::symlink(&inside, &outside_link).unwrap();
+        let unavailable = fixture.join("unavailable-git");
+        fs::write(&unavailable, "").unwrap();
+        let installed = worktree_git_executable(&root).unwrap();
+        let mut inspected = Vec::new();
+        let resolved = select_worktree_git(
+            &root,
+            [outside_link, unavailable.clone(), installed.clone()].into_iter(),
+            |candidate| {
+                inspected.push(candidate.to_owned());
+                candidate != unavailable
+            },
+        )
+        .unwrap();
+        assert_eq!(inspected, [unavailable, installed.clone()]);
+        assert_eq!(resolved, installed);
+        probe_output(git_command(&resolved, &root).args(["init", "--quiet"])).unwrap();
+        assert_eq!(git_worktree_root(&root, &resolved), Some(root));
+    }
 
     #[test]
     fn permits_only_explicit_local_ports_outside_the_editor() {

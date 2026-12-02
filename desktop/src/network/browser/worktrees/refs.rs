@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{Manager, Webview};
 use tauri_plugin_fs::FsExt;
 
-use super::{git_command, probe_output, verified_worktree, WorktreePreviews};
+use super::{
+    git_command, probe_output, verified_worktree, worktree_git_executable, WorktreePreviews,
+};
 use crate::network::browser::policy::require_editor;
 
 const BUSY_BRANCH: &str = "That branch is already checked out in another worktree.";
@@ -49,11 +51,7 @@ struct WorktreeGit<'a> {
 
 impl<'a> WorktreeGit<'a> {
     fn new(root: &'a Path) -> Result<Self, String> {
-        let executable = which::which("git")
-            .ok()
-            .and_then(|path| path.canonicalize().ok())
-            .filter(|path| !path.starts_with(root))
-            .ok_or("Could not locate Git.")?;
+        let executable = worktree_git_executable(root)?;
         Ok(Self { executable, root })
     }
 

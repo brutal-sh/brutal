@@ -8,7 +8,7 @@ use std::{
     process::Command,
 };
 
-use super::{git_worktree_root, probe_output, CONNECT_TIMEOUT};
+use super::{git_worktree_root, probe_output, worktree_git_executable, CONNECT_TIMEOUT};
 
 const COULD_NOT_VERIFY: &str = "Could not verify which Git worktree owns that preview server.";
 const WRONG_WORKTREE: &str =
@@ -28,6 +28,7 @@ pub(super) fn verify_managed_worktree(port: u16, root: &Path, process: u32) -> R
 
 fn verify_owners(port: u16, root: &Path, process: Option<u32>) -> Result<(), String> {
     let pids = owners_of_port(port)?;
+    let git = worktree_git_executable(root)?;
     for pid in &pids {
         if let Some(group) = process {
             let actual = unsafe { libc::getpgid(*pid as libc::pid_t) };
@@ -42,7 +43,7 @@ fn verify_owners(port: u16, root: &Path, process: Option<u32>) -> Result<(), Str
         // Check the Git identity as well as containment. A separate nested repository can also
         // have a valid listening socket within the selected directory.
         if !directory.starts_with(root)
-            || git_worktree_root(&directory, root).as_deref() != Some(root)
+            || git_worktree_root(&directory, &git).as_deref() != Some(root)
         {
             return Err(WRONG_WORKTREE.into());
         }
