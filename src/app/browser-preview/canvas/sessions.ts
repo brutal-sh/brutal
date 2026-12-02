@@ -1,16 +1,22 @@
 import { computed, ref, shallowReactive, shallowRef } from 'vue'
 
-import type { Editor } from '@open-pencil/core'
+import { getNodeEditCapability, type Editor } from '@open-pencil/core'
 import {
   isDocumentRelativeBrowserAddress,
   OPEN_PENCIL_PLUGIN_DATA,
-  readPluginData
+  readPluginData,
+  withPluginData
 } from '@open-pencil/scene-graph/plugin-data'
 
 import { createBrowserBackdrop } from '@/app/browser-preview/backdrop'
-import type { CanvasBrowserInput } from '@/app/browser-preview/schema'
+import {
+  previewInputURL,
+  type CanvasBrowserInput,
+  type PreviewSearchEngine
+} from '@/app/browser-preview/schema'
 
 import {
+  canPlaceCanvasBrowser,
   createCanvasBrowserSession,
   supportsCanvasBrowsers,
   type CanvasBrowserPlacement,
@@ -99,6 +105,7 @@ function createEntry(
   return {
     url,
     session,
+    isOpen: () => live.value,
     open() {
       live.value = true
     },
@@ -228,6 +235,39 @@ export function createCanvasBrowserPool(editor: Editor) {
     generation.value++
   }
 
+  function canEditAddress(id: string) {
+    const node = editor.graph.getNode(id)
+    const url = readPluginData(node?.pluginData, OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl)
+    return (
+      !!node &&
+      !!url &&
+      canPlaceCanvasBrowser(url) &&
+      !editor.state.readOnly &&
+      !isDocumentRelativeBrowserAddress(url) &&
+      !entries.get(id)?.session.worktree &&
+      getNodeEditCapability(editor.graph, id).editable
+    )
+  }
+
+  function setAddress(id: string, input: string, searchEngine: PreviewSearchEngine) {
+    const node = editor.graph.getNode(id)
+    if (!node || !canEditAddress(id)) return
+    const address = previewInputURL(input, searchEngine)
+    if (readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl) === address)
+      return
+    editor.updateNodeWithUndo(
+      id,
+      {
+        pluginData: withPluginData(
+          node.pluginData,
+          OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl,
+          address
+        )
+      },
+      'Set browser start URL'
+    )
+  }
+
   const subscriptions = supportsCanvasBrowsers
     ? [
         editor.onEditorEvent('node:deleted', close),
@@ -235,7 +275,20 @@ export function createCanvasBrowserPool(editor: Editor) {
           const entry = entries.get(id)
           if (entry && changes.pluginData) {
             const url = readPluginData(changes.pluginData, OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl)
-            if (entry.url !== url) close(id)
+            if (entry.url === url) return
+            const keepOpen =
+              entry.isOpen() &&
+              !entry.session.worktree &&
+              !isDocumentRelativeBrowserAddress(entry.url)
+            close(id)
+            if (
+              keepOpen &&
+              url &&
+              !isDocumentRelativeBrowserAddress(url) &&
+              canPlaceCanvasBrowser(url)
+            ) {
+              entries.set(id, createEntry(url, getDocumentSource, createCanvasBrowserSession(url)))
+            }
           }
         }),
         editor.onEditorEvent('graph:replaced', reset)
@@ -247,6 +300,8 @@ export function createCanvasBrowserPool(editor: Editor) {
     presentedIds,
     focusedId,
     sidebar,
+    canEditAddress,
+    setAddress,
     openSidebar,
     closeSidebar,
     recordTextImport(

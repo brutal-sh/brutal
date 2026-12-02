@@ -144,4 +144,24 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   await more.click()
   await page.getByRole('menuitem', { name: 'Bring browser into view', exact: true }).click()
   await expect(more).toBeHidden()
+  const startURL = inspector.getByRole('textbox', { name: 'Browser start URL' })
+  await expect(startURL).toHaveValue(address)
+  await startURL.fill('file:///tmp/unapproved.html')
+  await startURL.press('Enter')
+  await expect(startURL).toHaveAttribute('aria-invalid', 'true')
+  await startURL.press('Escape')
+  await expect(startURL).toHaveValue(address)
+
+  const editedAddress = new URL('/second.html', address).href
+  await startURL.fill(editedAddress)
+  await startURL.press('Enter')
+  await expect(startURL).toHaveValue(editedAddress)
+  await expect
+    .poll(() => actions)
+    .toContainEqual({
+      command: 'canvas_browser_sync',
+      args: expect.objectContaining({ url: editedAddress, placement: expect.any(Object) })
+    })
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(startURL).toHaveValue(address)
 })

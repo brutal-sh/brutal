@@ -18,6 +18,7 @@ import { useSceneComputed } from '@open-pencil/vue/internal/scene-computed'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import { openVariablesDialog } from '@/app/editor/tokens/dialog'
+import CanvasBrowserAddress from '@/components/browser-preview/CanvasBrowserAddress.vue'
 import WorktreeSourceChangeControl from '@/components/browser-preview/worktrees/WorktreeSourceChangeControl.vue'
 import { COMPONENT_TYPES } from '@/components/icons'
 import AppButton from '@/components/ui/button/AppButton.vue'
@@ -243,6 +244,7 @@ const panelStyles = tv(designPanelTheme)
 
       <ComponentPropertyListSection v-if="!scriptOfNode(node)" />
       <SlotAuthoringSection v-if="!scriptOfNode(node)" />
+      <CanvasBrowserAddress :key="`browser-address-${node.id}`" :node-id="node.id" />
       <ContextSection :key="node.id" :node-id="node.id" />
       <BehaviourPanel
         v-if="(node.type === 'COMPONENT' && !scriptOfNode(node)) || node.type === 'COMPONENT_SET'"
