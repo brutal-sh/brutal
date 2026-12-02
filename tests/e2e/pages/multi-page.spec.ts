@@ -233,39 +233,3 @@ test('page context menu deletes a page', async () => {
 
   editor.canvas.assertNoErrors()
 })
-
-test('dragging a page row reorders pages', async () => {
-  const currentPageId = await editor.page.evaluate(() => {
-    const store = window.openPencil?.getStore?.()
-    if (!store) throw new Error('OpenPencil store not initialized')
-    while (store.graph.getPages().length < 3) store.addPage()
-    for (const [index, page] of store.graph.getPages().entries()) {
-      store.renamePage(page.id, `Order ${index + 1}`)
-    }
-    const page = store.graph.getPages()[1]
-    if (!page) throw new Error('Expected at least two pages')
-    store.switchPage(page.id)
-    return page.id
-  })
-  await editor.canvas.waitForRender()
-
-  await pageRows()
-    .first()
-    .dragTo(pageRows().nth(2), {
-      targetPosition: { x: 12, y: 18 }
-    })
-  await editor.canvas.waitForRender()
-
-  const pages = await getPages()
-  const names = pages.map((page) => page.name)
-  const currentAfterReorder = await editor.page.evaluate(() => {
-    const store = window.openPencil?.getStore?.()
-    if (!store) throw new Error('OpenPencil store not initialized')
-    return store.state.currentPageId
-  })
-
-  expect(names).toEqual(['Order 2', 'Order 3', 'Order 1'])
-  expect(currentAfterReorder).toBe(currentPageId)
-
-  editor.canvas.assertNoErrors()
-})

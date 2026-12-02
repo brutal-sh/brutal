@@ -199,7 +199,9 @@ function setupPageRowRef(
 ) {
   currentPages.value = pages
   currentMovePage.value = movePage
-  pageReorder.setupItem(value instanceof HTMLElement ? value : null, () => ({ id: pg.id }))
+  const row = value instanceof HTMLElement ? value : null
+  const handle = row?.querySelector<HTMLElement>('[data-page-reorder-source]')
+  pageReorder.setupItem(handle ? row : null, () => ({ id: pg.id }), handle ?? undefined)
 }
 
 function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent) {
@@ -279,14 +281,28 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
                 <div
                   v-else-if="isDivider(pg)"
                   data-test-id="pages-divider"
+                  :data-page-reorder-source="
+                    (!store.state.readOnly && pages.length > 1) || undefined
+                  "
                   :class="pageStyles(pg, currentPageId).divider()"
                   @dblclick="startRename(pg, actions.rename)"
                 >
                   <div :class="pageStyles(pg, currentPageId).dividerLine()" />
+                  <span
+                    v-if="!store.state.readOnly && pages.length > 1"
+                    data-page-reorder-grip
+                    aria-hidden="true"
+                    :class="baseStyles.grip()"
+                  >
+                    <icon-lucide-grip-vertical :class="baseStyles.gripIcon()" />
+                  </span>
                 </div>
                 <PagePresenceHover v-else :page-id="pg.id">
                   <button
                     data-test-id="pages-item"
+                    :data-page-reorder-source="
+                      (!store.state.readOnly && pages.length > 1) || undefined
+                    "
                     aria-haspopup="menu"
                     aria-keyshortcuts="Shift+F10 Control+Space Meta+Space Shift+Space"
                     :aria-current="pg.id === currentPageId ? 'page' : undefined"
@@ -301,6 +317,14 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
                     <span :class="pageStyles(pg, currentPageId).trailing()">
                       <PresenceMarkers :entries="pagePresence.get(pg.id) ?? []" />
                       <PageIssueBadge :counts="pageIssues(pg.id)" />
+                    </span>
+                    <span
+                      v-if="!store.state.readOnly && pages.length > 1"
+                      data-page-reorder-grip
+                      aria-hidden="true"
+                      :class="baseStyles.grip()"
+                    >
+                      <icon-lucide-grip-vertical :class="baseStyles.gripIcon()" />
                     </span>
                   </button>
                 </PagePresenceHover>

@@ -83,6 +83,34 @@ test('moves an inactive page through its keyboard menu and can undo the move', a
   await expect(rows.last()).toHaveAttribute('data-active', 'true')
 })
 
+test('dragging a page grip reorders pages without changing the open page', async () => {
+  const { page } = editor
+  await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+  const rows = page.getByTestId('pages-row')
+  const addPage = page.getByTestId('pages-add')
+  for (let count = await rows.count(); count < 3; count++) {
+    await addPage.click()
+    await expect(rows).toHaveCount(count + 1)
+  }
+
+  await rows.nth(1).getByTestId('pages-item').click()
+  await expect(rows.nth(1)).toHaveAttribute('data-active', 'true')
+  const order = () =>
+    rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-page-id')))
+  const [first, current, last] = await order()
+
+  await rows
+    .first()
+    .locator('[data-page-reorder-grip]')
+    .dragTo(rows.last(), {
+      targetPosition: { x: 12, y: 18 }
+    })
+
+  await expect.poll(order).toEqual([current, last, first])
+  await expect(rows.first()).toHaveAttribute('data-active', 'true')
+  editor.canvas.assertNoErrors()
+})
+
 test('duplicates and deletes selected pages as single undo steps', async () => {
   const { page } = editor
   await page.getByRole('tab', { name: 'Layers', exact: true }).click()
@@ -98,6 +126,7 @@ test('duplicates and deletes selected pages as single undo steps', async () => {
 
   const original = await order()
   expect(original).toHaveLength(3)
+  await item(2).click()
   await expect(item(2)).toHaveAttribute('aria-current', 'page')
 
   await item(0).press('Control+Space')
