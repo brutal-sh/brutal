@@ -172,7 +172,7 @@ function placementAfterReveal() {
     canvasBounds.width.value > 0 &&
     canvasBounds.height.value > 0 &&
     lease.takeInitialWorktreeReveal() &&
-    !placement &&
+    (!placement || placement === 'offscreen') &&
     store.state.selectedIds.has(browser.id) &&
     bringBrowserIntoView()
   ) {
@@ -238,12 +238,13 @@ function scheduleSync() {
     running = true
     const revision = requested
     try {
-      const placement = placementAfterReveal()
-      if (placement === undefined) return
+      const position = placementAfterReveal()
+      if (position === undefined) return
+      const placement = position === 'offscreen' ? null : position
       if (!placement) drag.stop(browser.id)
       if (placement) await lease.listen(handleBrowserEscape, openLinkOnCanvas)
       if (!ownsPlacement()) return
-      await session.sync(placement)
+      await session.sync(position)
       if (ownsPlacement() && revision === requested) {
         const wasPlaced = placed.value
         appliedPlacement.value = placement

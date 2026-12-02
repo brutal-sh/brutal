@@ -91,13 +91,15 @@ export interface CanvasBrowserPlacement {
   viewport: Pick<Rect, 'width' | 'height'>
 }
 
+type CanvasBrowserPosition = CanvasBrowserPlacement | 'offscreen' | null
+
 /** Keep the page layout fixed while clipping the native view to the exposed canvas. */
 export function canvasBrowserPlacement(
   body: DOMRect,
   canvas: DOMRect,
   viewport: CanvasBrowserPlacement['viewport'],
   obstacles: Rect[]
-): CanvasBrowserPlacement | null {
+): CanvasBrowserPosition {
   const { x, y, width, height } = body
   if (
     width < 1 ||
@@ -110,14 +112,13 @@ export function canvasBrowserPlacement(
   const bounds = { x, y, width, height }
   const left = Math.max(0, canvas.left)
   const top = Math.max(0, canvas.top)
+  const right = Math.min(window.innerWidth, canvas.right)
+  const bottom = Math.min(window.innerHeight, canvas.bottom)
+  if (left >= right || top >= bottom) return null
+  if (x + width <= left || x >= right || y + height <= top || y >= bottom) return 'offscreen'
   const clip = visibleCanvasBrowserBounds(
     bounds,
-    {
-      x: left,
-      y: top,
-      width: Math.min(window.innerWidth, canvas.right) - left,
-      height: Math.min(window.innerHeight, canvas.bottom) - top
-    },
+    { x: left, y: top, width: right - left, height: bottom - top },
     obstacles.map((obstacle) => ({
       ...obstacle,
       x: obstacle.x + canvas.x,
@@ -152,7 +153,7 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
   const localDocument = isDocumentRelativeBrowserAddress(url)
   let documentRequestId: string | undefined
   let documentAuthorized = false
-  let appliedPlacement: CanvasBrowserPlacement | null | undefined = null
+  let appliedPosition: CanvasBrowserPosition | undefined = null
   function enqueue<Result>(operation: () => Promise<Result>) {
     const next = queue.then(operation)
     queue = next.catch(() => undefined)
@@ -178,7 +179,7 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
   }
 
   function close() {
-    appliedPlacement = undefined
+    appliedPosition = undefined
     return call('canvas_browser_action', { action: 'close' satisfies CanvasBrowserAction })
   }
 
@@ -238,22 +239,25 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
     closeDocumentHTML() {
       return revokeDocumentHTML() ? enqueue(close) : Promise.resolve()
     },
-    sync(placement: CanvasBrowserPlacement | null) {
+    sync(position: CanvasBrowserPosition) {
       if (disposed) return Promise.resolve()
       return enqueue(async () => {
+        const keepMediaPlaying = position === 'offscreen'
+        const placement = keepMediaPlaying ? null : position
         const request = documentRequestId
         if (placement && localDocument && (!documentAuthorized || !request)) return
-        if (isEqual(appliedPlacement, placement)) return
+        if (isEqual(appliedPosition, position)) return
         try {
           await call('canvas_browser_sync', {
             url,
             placement,
+            ...(keepMediaPlaying ? { keepMediaPlaying } : {}),
             ...(placement && request ? { documentRequestId: request } : {})
           })
-          appliedPlacement = placement
+          appliedPosition = position
         } catch (reason) {
           // A native call can fail after moving the view. Force the next sync to reconcile it.
-          appliedPlacement = undefined
+          appliedPosition = undefined
           await call('canvas_browser_sync', { url, placement: null }).catch(() => undefined)
           throw reason
         }

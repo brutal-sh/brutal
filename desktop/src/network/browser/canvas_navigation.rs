@@ -42,6 +42,7 @@ struct NavigationState {
     close_committed: RefCell<Option<oneshot::Sender<()>>>,
     failed: RefCell<Option<Url>>,
     committed_page_ready: Cell<bool>,
+    playback_suspended: Cell<bool>,
     editor_dev_url: Option<Url>,
     approved_origin: Option<Origin>,
     approved_target: Option<Url>,
@@ -414,6 +415,7 @@ async fn install(
             close_committed: RefCell::new(None),
             failed: RefCell::new(None),
             committed_page_ready: Cell::new(false),
+            playback_suspended: Cell::new(false),
             editor_dev_url,
             approved_origin,
             approved_target,
@@ -472,6 +474,16 @@ fn delegate(native: &WKWebView) -> Option<&CanvasNavigation> {
         )
         .cast::<CanvasNavigation>()
         .as_ref()
+    }
+}
+
+pub(super) fn set_playback_suspended(view: &WKWebView, suspended: bool) {
+    let Some(owner) = delegate(view) else {
+        return;
+    };
+    // Balance WebKit's interruption calls even when the view remains hidden.
+    if owner.ivars().playback_suspended.replace(suspended) != suspended {
+        unsafe { view.setAllMediaPlaybackSuspended_completionHandler(suspended, None) };
     }
 }
 

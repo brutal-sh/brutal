@@ -73,7 +73,7 @@ function createEntry(
     ? {
         ...native,
         async sync(placement) {
-          if (!placement) return native.sync(null)
+          if (!placement || placement === 'offscreen') return native.sync(placement)
           const currentOwner = owner
           const document = documentSource()
           const revision = permissionRevision

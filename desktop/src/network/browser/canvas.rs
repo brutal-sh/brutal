@@ -209,13 +209,16 @@ pub async fn canvas_browser_sync(
     url: String,
     placement: Option<CanvasBrowserPlacement>,
     document_request_id: Option<String>,
+    keep_media_playing: Option<bool>,
 ) -> Result<(), String> {
     require_editor(webview.label())?;
     let label = session_label(&session)?;
     let view = app.get_webview(&label);
     let Some(placement) = placement else {
         if let Some(view) = view {
-            let returned_focus = viewport::canvas_visibility(&view, false).await?;
+            let returned_focus =
+                viewport::canvas_visibility(&view, false, keep_media_playing.unwrap_or(false))
+                    .await?;
             if returned_focus {
                 webview.set_focus().map_err(|error| error.to_string())?;
             }
@@ -340,7 +343,9 @@ pub async fn canvas_browser_sync(
     viewport::set_canvas_bounds(&view, bounds, size, visible).await?;
     #[cfg(not(target_os = "macos"))]
     viewport::set_bounds(&view, bounds, size).await?;
-    viewport::canvas_visibility(&view, true).await.map(|_| ())
+    viewport::canvas_visibility(&view, true, false)
+        .await
+        .map(|_| ())
 }
 
 /// Read a small still from the existing child without blocking its placement queue.

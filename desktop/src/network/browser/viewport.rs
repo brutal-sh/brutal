@@ -22,6 +22,7 @@ impl Size {
 
 #[cfg(target_os = "macos")]
 mod platform {
+    use super::super::canvas_navigation;
     use super::*;
     use objc2::{rc::Retained, MainThreadMarker};
     use objc2_app_kit::{NSUserInterfaceItemIdentification, NSView};
@@ -153,11 +154,7 @@ mod platform {
         .await
     }
 
-    fn set_visibility(
-        view: &WKWebView,
-        visible: bool,
-        suspend_media: bool,
-    ) -> Result<bool, String> {
+    fn set_visibility(view: &WKWebView, visible: bool) -> Result<bool, String> {
         let focused = !visible
             && view
                 .window()
@@ -165,19 +162,14 @@ mod platform {
                 .and_then(|responder| responder.downcast::<NSView>().ok())
                 .is_some_and(|focus| focus.isDescendantOf(view));
         let wrapper = host(view)?;
-        let was_hidden = wrapper.isHidden();
         wrapper.setHidden(!visible);
         view.setHidden(!visible);
-        // WebKit balances interruptions and resumes sessions it suspended itself.
-        if suspend_media && was_hidden == visible {
-            unsafe { view.setAllMediaPlaybackSuspended_completionHandler(!visible, None) };
-        }
         Ok(focused)
     }
 
     pub(crate) async fn visible(view: &tauri::Webview, visible: bool) -> Result<(), String> {
         with_view(view, move |view, _| {
-            set_visibility(view, visible, false).map(|_| ())
+            set_visibility(view, visible).map(|_| ())
         })
         .await
     }
@@ -185,8 +177,14 @@ mod platform {
     pub(crate) async fn canvas_visibility(
         view: &tauri::Webview,
         visible: bool,
+        keep_media_playing: bool,
     ) -> Result<bool, String> {
-        with_view(view, move |view, _| set_visibility(view, visible, true)).await
+        with_view(view, move |view, _| {
+            let focused = set_visibility(view, visible)?;
+            canvas_navigation::set_playback_suspended(view, !visible && !keep_media_playing);
+            Ok(focused)
+        })
+        .await
     }
 
     pub(crate) async fn hidden(view: &tauri::Webview) -> Result<bool, String> {
@@ -259,7 +257,11 @@ pub(super) async fn visible(view: &tauri::Webview, visible: bool) -> Result<(), 
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) async fn canvas_visibility(view: &tauri::Webview, shown: bool) -> Result<bool, String> {
+pub(super) async fn canvas_visibility(
+    view: &tauri::Webview,
+    shown: bool,
+    _keep_media_playing: bool,
+) -> Result<bool, String> {
     visible(view, shown).await?;
     Ok(false)
 }
