@@ -1,7 +1,6 @@
 import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 
 import type { EditorStore } from '@/app/editor/active-store'
-import { toast } from '@/app/shell/ui'
 
 import { canPlaceCanvasBrowser } from './layers'
 
@@ -21,13 +20,15 @@ export function selectedBrowserLayers(store: EditorStore) {
 export function presentBrowsers(store: EditorStore) {
   const browsers = selectedBrowserLayers(store)
   if (!browsers.length) return false
-  if (browsers.length > MAX_PRESENTED_BROWSERS) {
-    toast.error(`Select up to ${MAX_PRESENTED_BROWSERS} browsers to present together.`)
-    return true
-  }
   if (store.state.play || store.state.preparation) return true
+  let presented = browsers
+  if (browsers.length > MAX_PRESENTED_BROWSERS) {
+    const recent = new Set([...store.state.selectedIds].slice(-MAX_PRESENTED_BROWSERS))
+    presented = browsers.filter((browser) => recent.has(browser.id))
+  }
+
   store.canvasBrowsers.closeSidebar()
   store.canvasBrowsers.cancelActivePicker()
-  store.canvasBrowsers.presentedIds.value = browsers.map((node) => node.id)
+  store.canvasBrowsers.presentedIds.value = presented.map((node) => node.id)
   return true
 }

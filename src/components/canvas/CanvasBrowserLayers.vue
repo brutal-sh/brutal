@@ -60,6 +60,13 @@ const browserIds = computed(() => new Set(browsers.value.map((browser) => browse
 const drag = useCanvasBrowserDrag(canvas, store, () => browserIds.value)
 const { presentedIds } = store.canvasBrowsers
 const presentationTargets = shallowReactive(new Map<string, HTMLElement>())
+const presentationDescription = computed(() => {
+  const selected = store.state.selectedIds.size
+  const presented = presentedIds.value.length
+  return presented && selected > presented
+    ? `Showing ${presented} of ${selected} selected browsers.`
+    : undefined
+})
 const presentationOpen = computed({
   get: () => presentedIds.value.length > 0,
   set: (open) => {
@@ -120,6 +127,7 @@ if (supportsCanvasBrowsers)
   <AppDialog
     v-model:open="presentationOpen"
     heading="Live browser presentation"
+    :description="presentationDescription"
     close-label="Stop presenting"
     size="screen"
     height="screen"

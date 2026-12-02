@@ -22,3 +22,4 @@
 - Keep imported layer IDs and connector targets when recovering unsaved edits to local designs.
 - Fit imported designs to the canvas before displaying their first frame.
 - Keep browser resize diagnostics from covering the canvas with an error notification.
+- Start a five-browser presentation when more than five browsers are selected, and keep the full selection available when the presentation closes.
