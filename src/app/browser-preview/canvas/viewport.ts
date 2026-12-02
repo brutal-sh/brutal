@@ -3,8 +3,8 @@ import type { ViewportTransform } from '@open-pencil/core/geometry'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
 export const CANVAS_BROWSER_HEADER_HEIGHT = 32
-// Leave room for the compact menu, pause, and one contextual action.
-export const CANVAS_BROWSER_MIN_WIDTH = 112
+// Leave room for the compact menu and Open or Pause at overview zoom.
+export const CANVAS_BROWSER_MIN_WIDTH = 96
 export const MAX_BROWSER_VIEW_WIDTH = 1920
 export const MAX_BROWSER_VIEW_HEIGHT = 1200
 

@@ -50,6 +50,7 @@ import type { useCanvasBrowserDrag } from './useCanvasBrowserDrag'
 import { useCanvasBrowserFocusParking } from './useCanvasBrowserFocusParking'
 
 const COMPACT_HEADER_WIDTH = 256
+const CONTEXT_ACTION_HEADER_WIDTH = 112
 const TILE_BORDER_WIDTH = 1
 const REVEAL_BUTTON_WIDTH = 32
 
@@ -124,6 +125,9 @@ const headerBounds = computed(() => {
 })
 const headerWidth = computed(() => headerBounds.value?.width ?? 0)
 const compact = computed(() => headerWidth.value < COMPACT_HEADER_WIDTH - 2 * TILE_BORDER_WIDTH)
+const roomForContextAction = computed(
+  () => headerWidth.value >= CONTEXT_ACTION_HEADER_WIDTH - 2 * TILE_BORDER_WIDTH
+)
 const revealOnly = computed(
   () => headerWidth.value < CANVAS_BROWSER_MIN_WIDTH - 2 * TILE_BORDER_WIDTH
 )
@@ -642,7 +646,7 @@ onScopeDispose(() => {
           @picker="setPickerFromMenu"
         />
         <IconButton
-          v-if="canReveal && (!compact || revealFromLeadingEdge)"
+          v-if="canReveal && roomForContextAction && (!compact || revealFromLeadingEdge)"
           label="Bring browser into view"
           size="sm"
           :class="{ '-order-1': revealFromLeadingEdge }"
@@ -698,7 +702,7 @@ onScopeDispose(() => {
         </IconButton>
         <span v-if="docked" class="shrink-0 text-xs text-muted">In sidebar</span>
         <IconButton
-          v-if="canAttachStill"
+          v-if="canAttachStill && roomForContextAction"
           label="Attach browser still to Chat"
           size="sm"
           :disabled="attachingStill"

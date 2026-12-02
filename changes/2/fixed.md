@@ -24,7 +24,7 @@
 - Fit imported designs to the canvas before displaying their first frame.
 - Keep browser resize diagnostics from covering the canvas with an error notification.
 - Start a five-browser presentation when more than five browsers are selected, and keep the full selection available when the presentation closes.
-- Keep compact browser controls visible when fitting a grid of small live previews to the canvas.
+- Keep Open, Pause, and the browser menu accessible when fitting a grid of small live previews to the canvas.
 - Allow switching to an existing local branch when Git can preserve pending worktree edits.
 - Restore the canvas browser’s controls when going back from a failed load to the last working page.
 - Keep live browser controls reachable beside the inspector and at the edge of the canvas.

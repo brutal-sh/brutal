@@ -164,4 +164,23 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
     })
   await page.keyboard.press('ControlOrMeta+z')
   await expect(startURL).toHaveValue(address)
+
+  await pause.click()
+  await page.evaluate(() => {
+    const store = window.openPencil?.getStore?.()
+    const id = store?.state.selectedIds.values().next().value
+    if (!store || !id) throw new Error('Missing selected browser')
+    store.graph.updateNode(id, { width: 154, height: 102 })
+    store.centerOn(77, 51, 0.69)
+    store.requestRender()
+  })
+  await expect(open).toBeVisible()
+  await expect(more).toBeVisible()
+  await open.click()
+  await expect(pause).toBeVisible()
+  await more.click()
+  await expect(page.getByRole('menuitem', { name: 'Reload browser', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await pause.click()
+  await expect(open).toBeVisible()
 })
