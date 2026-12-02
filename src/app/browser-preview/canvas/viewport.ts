@@ -1,4 +1,4 @@
-import { VIEWPORT_ZOOM_MIN } from '@open-pencil/core/constants'
+import { VIEWPORT_ZOOM_MAX, VIEWPORT_ZOOM_MIN } from '@open-pencil/core/constants'
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 
@@ -56,6 +56,42 @@ function browserAreas(viewport: Rect, obstacles: Rect[]) {
   )
 }
 
+function fittedBrowserZoom(browser: Rect, area: Rect, ceiling: number): number | undefined {
+  const zoom = Math.min(
+    ceiling,
+    (area.width - REVEAL_MARGIN * 2) / browser.width,
+    (area.height - REVEAL_MARGIN * 2) / browser.height,
+    MAX_BROWSER_VIEW_WIDTH / browser.width,
+    (MAX_BROWSER_VIEW_HEIGHT + CANVAS_BROWSER_HEADER_HEIGHT) / browser.height
+  )
+  if (
+    zoom >= VIEWPORT_ZOOM_MIN &&
+    browser.width * zoom >= CANVAS_BROWSER_MIN_WIDTH &&
+    browser.height * zoom > CANVAS_BROWSER_HEADER_HEIGHT
+  )
+    return zoom
+  return undefined
+}
+
+/** Fill the largest usable canvas area with the selected browser. */
+export function frameCanvasBrowser(
+  browser: Rect,
+  viewport: Rect,
+  obstacles: Rect[]
+): ViewportTransform | null {
+  let best: ViewportTransform | null = null
+  for (const area of browserAreas(viewport, obstacles)) {
+    const zoom = fittedBrowserZoom(browser, area, VIEWPORT_ZOOM_MAX)
+    if (zoom === undefined || (best && zoom <= best.zoom)) continue
+    best = {
+      zoom,
+      panX: area.x + area.width / 2 - (browser.x + browser.width / 2) * zoom,
+      panY: area.y + area.height / 2 - (browser.y + browser.height / 2) * zoom
+    }
+  }
+  return best
+}
+
 /** Pan the least needed at the current scale, or zoom out only as much as the opening requires. */
 export function revealCanvasBrowser(
   browser: Rect,
@@ -79,21 +115,10 @@ export function revealCanvasBrowser(
 
   let best: { view: ViewportTransform; distance: number } | null = null
   for (const area of areas) {
-    const zoom = Math.min(
-      view.zoom,
-      (area.width - REVEAL_MARGIN * 2) / browser.width,
-      (area.height - REVEAL_MARGIN * 2) / browser.height,
-      MAX_BROWSER_VIEW_WIDTH / browser.width,
-      (MAX_BROWSER_VIEW_HEIGHT + CANVAS_BROWSER_HEADER_HEIGHT) / browser.height
-    )
+    const zoom = fittedBrowserZoom(browser, area, view.zoom)
+    if (zoom === undefined) continue
     const width = browser.width * zoom
     const height = browser.height * zoom
-    if (
-      zoom < VIEWPORT_ZOOM_MIN ||
-      width < CANVAS_BROWSER_MIN_WIDTH ||
-      height <= CANVAS_BROWSER_HEADER_HEIGHT
-    )
-      continue
 
     const centerX = current.x + current.width / 2
     const centerY = current.y + current.height / 2

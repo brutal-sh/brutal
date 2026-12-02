@@ -22,7 +22,7 @@ import {
   type PreviewPreset
 } from '@/app/browser-preview/schema'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
-import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
+import { canvasOverlayObstacles, canvasViewportRect } from '@/app/editor/canvas/obstacles'
 import { appPreferences } from '@/app/settings/preferences/store'
 import { toast } from '@/app/shell/ui'
 import AppButton from '@/components/ui/button/AppButton.vue'
@@ -388,18 +388,10 @@ async function submitBrowserAddress(event: KeyboardEvent) {
 }
 
 function bringBrowserIntoView() {
-  const box = canvas.getBoundingClientRect()
-  const x = Math.max(0, -box.left)
-  const y = Math.max(0, -box.top)
   const next = revealCanvasBrowser(
     browser,
     view,
-    {
-      x,
-      y,
-      width: Math.min(window.innerWidth, box.right) - box.left - x,
-      height: Math.min(window.innerHeight, box.bottom) - box.top - y
-    },
+    canvasViewportRect(canvas),
     canvasOverlayObstacles(canvas)
   )
   if (!next) return false

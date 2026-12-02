@@ -168,6 +168,7 @@ export function createCanvasBrowserPool(editor: Editor) {
   const sidebar = shallowRef<CanvasBrowserSidebar | null>(null)
   const textImports = shallowReactive(new Map<string, TextImport>())
   let cancelPicker: ((source?: 'editor-escape') => boolean) | undefined
+  let frameBrowserSelection: (() => boolean) | undefined
   let documentSource: (() => string | null) | undefined
 
   function invalidateDocumentHTML() {
@@ -289,6 +290,15 @@ export function createCanvasBrowserPool(editor: Editor) {
     cancelActivePicker(source?: 'editor-escape') {
       return cancelPicker?.(source) ?? false
     },
+    registerSelectionFraming(frame: () => boolean) {
+      frameBrowserSelection = frame
+      return () => {
+        if (frameBrowserSelection === frame) frameBrowserSelection = undefined
+      }
+    },
+    frameSelection() {
+      return frameBrowserSelection?.() ?? false
+    },
     adopt(id: string, url: string, session: CanvasBrowserSession) {
       close(id)
       entries.set(id, createEntry(url, getDocumentSource, session))
@@ -303,6 +313,7 @@ export function createCanvasBrowserPool(editor: Editor) {
     },
     dispose() {
       cancelPicker = undefined
+      frameBrowserSelection = undefined
       for (const stop of subscriptions) stop()
       reset()
     }

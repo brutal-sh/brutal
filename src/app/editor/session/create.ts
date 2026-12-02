@@ -184,6 +184,9 @@ function buildEditorStore(initialGraph?: SceneGraph) {
 
     // App-specific overrides and additions
     ...modules,
+    zoomToSelection() {
+      if (!canvasBrowsers.frameSelection()) editor.zoomToSelection()
+    },
     saveFigFile(beforeWrite?: () => void) {
       imageCrop.finish(true)
       return modules.saveFigFile(beforeWrite)

@@ -7,9 +7,10 @@ import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-grap
 
 import { canPlaceCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas/layers'
 import { presentBrowsers } from '@/app/browser-preview/canvas/presentation'
+import { frameCanvasBrowser } from '@/app/browser-preview/canvas/viewport'
 import { hasPreviewOverlay } from '@/app/browser-preview/dock'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
-import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
+import { canvasOverlayObstacles, canvasViewportRect } from '@/app/editor/canvas/obstacles'
 import { isEditing, overlayHandlesKeyboard } from '@/app/shell/keyboard/focus'
 import AppDialog from '@/components/ui/dialog/AppDialog.vue'
 
@@ -56,6 +57,32 @@ const browsers = computed(() => {
     ]
   })
 })
+
+if (supportsCanvasBrowsers)
+  onScopeDispose(
+    store.canvasBrowsers.registerSelectionFraming(() => {
+      if (activeStore.value !== store || !canvas.isConnected || store.state.selectedIds.size !== 1)
+        return false
+      const browser = browsers.value.find(({ id }) => store.state.selectedIds.has(id))
+      if (!browser) return false
+      const next = frameCanvasBrowser(
+        browser,
+        canvasViewportRect(canvas),
+        canvasOverlayObstacles(canvas)
+      )
+      if (!next) return false
+
+      const { clientWidth, clientHeight } = canvas
+      store.setViewportSize(clientWidth, clientHeight)
+      store.centerOn(
+        (clientWidth / 2 - next.panX) / next.zoom,
+        (clientHeight / 2 - next.panY) / next.zoom,
+        next.zoom
+      )
+      return true
+    })
+  )
+
 const browserIds = computed(() => new Set(browsers.value.map((browser) => browser.id)))
 const drag = useCanvasBrowserDrag(canvas, store, () => browserIds.value)
 const { presentedIds } = store.canvasBrowsers
