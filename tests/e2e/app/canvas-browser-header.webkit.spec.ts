@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test'
 
 import { OPEN_PENCIL_PLUGIN_DATA, pluginDataEntry } from '@open-pencil/scene-graph/plugin-data'
 
-import { CanvasHelper } from '#tests/helpers/canvas'
 import { mockOfficialCloudDiscovery } from '#tests/helpers/cloud/discovery'
 
 test('keeps canvas browser actions clickable next to the inspector', async ({ page }) => {
@@ -37,8 +36,11 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   })
   await page.goto('/')
   await page.getByRole('button', { name: 'New design', exact: true }).first().click()
-  const canvas = new CanvasHelper(page)
-  await canvas.waitForInit()
+  await expect(page.getByTestId('canvas-element').and(page.locator('[data-ready="1"]'))).toBeVisible()
+  await expect(page.locator('#loader')).toHaveCount(0)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const pageColor = await page.evaluate(() => window.openPencil?.getStore?.()?.state.pageColor)
+  expect(pageColor).toEqual({ r: 0x18 / 255, g: 0x18 / 255, b: 0x1b / 255, a: 1 })
   await page.evaluate(
     (entry) => {
       const store = window.openPencil?.getStore?.()
