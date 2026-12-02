@@ -1,0 +1,1 @@
+- PNG exports include artwork from rotated layers and their transformed parents.
