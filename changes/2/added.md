@@ -7,3 +7,4 @@
 - Reorder slides independently of the canvas layers and save the order in .brut and .pen documents for presentations and PDF export.
 - Enter custom sequences of dash and gap lengths in Stroke settings and save them in .pen documents.
 - Search from the Browser dock and live canvas browser address fields using Google or Baidu.
+- Select multiple pages to duplicate or delete them together, with one Undo step per action.

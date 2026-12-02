@@ -51,6 +51,68 @@ const baseStyles = pageListStyles()
 
 const store = useEditorStore()
 const storeRef = useActiveEditorStoreRef()
+const selectedPageIds = ref(new Set<string>())
+const selectionAnchor = ref<string | null>(null)
+
+function clearPageSelection() {
+  selectedPageIds.value = new Set()
+  selectionAnchor.value = null
+}
+
+watch(storeRef, clearPageSelection)
+
+function extendPageSelection(
+  pg: PageItem,
+  currentPageId: string,
+  event: MouseEvent | KeyboardEvent
+) {
+  if (event.shiftKey) {
+    const pages = currentPages.value
+    const index = pages.findIndex((page) => page.id === pg.id)
+    const anchorId = selectionAnchor.value ?? currentPageId
+    const anchor = pages.findIndex((page) => page.id === anchorId)
+    if (index === -1) return
+    const start = anchor === -1 ? index : anchor
+    selectedPageIds.value = new Set(
+      pages.slice(Math.min(start, index), Math.max(start, index) + 1).map((page) => page.id)
+    )
+  } else {
+    const selection = new Set(selectedPageIds.value.size ? selectedPageIds.value : [currentPageId])
+    if (selection.has(pg.id)) selection.delete(pg.id)
+    else selection.add(pg.id)
+    selectedPageIds.value = selection
+    selectionAnchor.value = pg.id
+  }
+}
+
+function activatePage(
+  pg: PageItem,
+  currentPageId: string,
+  event: MouseEvent,
+  switchPage: (pageId: string) => void
+) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey) {
+    extendPageSelection(pg, currentPageId, event)
+    return
+  }
+  clearPageSelection()
+  switchPage(pg.id)
+}
+
+function selectedPagesFor(pg: PageItem) {
+  if (!selectedPageIds.value.has(pg.id)) return [pg.id]
+  return currentPages.value
+    .filter((page) => selectedPageIds.value.has(page.id))
+    .map((page) => page.id)
+}
+
+function groupCount(pg: PageItem) {
+  return selectedPagesFor(pg).length
+}
+
+function preparePageMenu(pg: PageItem) {
+  if (!selectedPageIds.value.has(pg.id)) clearPageSelection()
+}
 /** Who works on each page: people in the room and active agents. */
 const pagePresence = computed(() =>
   storeRef.value ? presenceByPage(storeRef.value) : new Map<string, never[]>()
@@ -92,14 +154,22 @@ async function copyPageId(pageId: string) {
 }
 
 async function runPageAction(
-  pageId: string,
+  pg: PageItem,
   action: (pageId: string) => Promise<unknown>,
-  failure: 'duplicatePageFailed' | 'deletePageFailed'
+  operation: 'duplicate' | 'delete'
 ) {
+  const pageIds = selectedPagesFor(pg)
   try {
-    await action(pageId)
+    if (pageIds.length === 1) {
+      await action(pg.id)
+    } else {
+      clearPageSelection()
+      if (operation === 'duplicate') await store.duplicatePages(pageIds)
+      else await store.deletePages(pageIds)
+    }
   } catch (error) {
-    const message = pageMessages.value[failure]
+    const message =
+      pageMessages.value[operation === 'duplicate' ? 'duplicatePageFailed' : 'deletePageFailed']
     console.warn('[Pages]', message, error)
     toast.error(message)
   }
@@ -115,6 +185,7 @@ function pageDropPosition(pg: PageItem): 'before' | 'after' | undefined {
 function pageStyles(pg: PageItem, currentPageId: string) {
   return pageListStyles({
     active: pg.id === currentPageId,
+    selected: selectedPageIds.value.has(pg.id),
     dragging: pageReorder.draggingId.value === pg.id,
     dropPosition: pageDropPosition(pg)
   })
@@ -131,7 +202,19 @@ function setupPageRowRef(
   pageReorder.setupItem(value instanceof HTMLElement ? value : null, () => ({ id: pg.id }))
 }
 
-function openPageMenuFromKeyboard(event: KeyboardEvent) {
+function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent) {
+  if (event.code === 'Space' && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) extendPageSelection(pg, currentPageId, event)
+    return
+  }
+  if (event.code === 'Escape' && selectedPageIds.value.size) {
+    event.preventDefault()
+    event.stopPropagation()
+    clearPageSelection()
+    return
+  }
   if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
   const button = event.currentTarget
   if (!(button instanceof HTMLElement)) return
@@ -169,6 +252,7 @@ function openPageMenuFromKeyboard(event: KeyboardEvent) {
                 :class="pageStyles(pg, currentPageId).row()"
                 :data-page-id="pg.id"
                 :data-active="pg.id === currentPageId || undefined"
+                @contextmenu.capture="preparePageMenu(pg)"
                 :data-dragging="pageReorder.draggingId.value === pg.id || undefined"
                 :data-drop-position="pageDropPosition(pg)"
               >
@@ -204,11 +288,13 @@ function openPageMenuFromKeyboard(event: KeyboardEvent) {
                   <button
                     data-test-id="pages-item"
                     aria-haspopup="menu"
-                    aria-keyshortcuts="Shift+F10"
+                    aria-keyshortcuts="Shift+F10 Control+Space Meta+Space Shift+Space"
+                    :aria-current="pg.id === currentPageId ? 'page' : undefined"
+                    :aria-pressed="selectedPageIds.has(pg.id)"
                     :class="pageStyles(pg, currentPageId).item()"
-                    @click="actions.switch(pg.id)"
-                    @dblclick="startRename(pg, actions.rename)"
-                    @keydown="openPageMenuFromKeyboard"
+                    @click="activatePage(pg, currentPageId, $event, actions.switch)"
+                    @dblclick.exact="startRename(pg, actions.rename)"
+                    @keydown="onPageKeydown(pg, currentPageId, $event)"
                   >
                     <icon-lucide-file :class="pageStyles(pg, currentPageId).icon()" />
                     <span :class="pageStyles(pg, currentPageId).label()">{{ pg.name }}</span>
@@ -229,6 +315,7 @@ function openPageMenuFromKeyboard(event: KeyboardEvent) {
               <ContextMenuContent :class="menuCls.content" :side-offset="2" align="start">
                 <MenuScrollArea>
                   <ContextMenuItem
+                    v-if="groupCount(pg) === 1"
                     data-test-id="pages-context-rename"
                     :class="menuCls.item"
                     @select="startRename(pg, actions.rename)"
@@ -236,11 +323,16 @@ function openPageMenuFromKeyboard(event: KeyboardEvent) {
                     <icon-lucide-pencil :class="menuCls.icon" />
                     <span>{{ pageMessages.rename }}</span>
                   </ContextMenuItem>
-                  <ContextMenuItem :class="menuCls.item" @select="copyPageId(pg.id)">
+                  <ContextMenuItem
+                    v-if="groupCount(pg) === 1"
+                    :class="menuCls.item"
+                    @select="copyPageId(pg.id)"
+                  >
                     <icon-lucide-hash :class="menuCls.icon" aria-hidden="true" />
                     <span>{{ pageMessages.copyPageId }}</span>
                   </ContextMenuItem>
                   <ContextMenuItem
+                    v-if="groupCount(pg) === 1"
                     :class="menuCls.item"
                     :disabled="store.state.readOnly || index === 0"
                     @select="actions.move(pg.id, index - 1)"
@@ -249,6 +341,7 @@ function openPageMenuFromKeyboard(event: KeyboardEvent) {
                     <span>{{ pageMessages.movePageUp }}</span>
                   </ContextMenuItem>
                   <ContextMenuItem
+                    v-if="groupCount(pg) === 1"
                     :class="menuCls.item"
                     :disabled="store.state.readOnly || index === pages.length - 1"
                     @select="actions.move(pg.id, index + 1)"
@@ -260,19 +353,31 @@ function openPageMenuFromKeyboard(event: KeyboardEvent) {
                     data-test-id="pages-context-duplicate"
                     :class="menuCls.item"
                     :disabled="store.state.readOnly"
-                    @select="runPageAction(pg.id, actions.duplicate, 'duplicatePageFailed')"
+                    @select="runPageAction(pg, actions.duplicate, 'duplicate')"
                   >
                     <icon-lucide-copy :class="menuCls.icon" aria-hidden="true" />
-                    <span>{{ pageMessages.duplicatePage }}</span>
+                    <span>
+                      {{
+                        groupCount(pg) === 1
+                          ? pageMessages.duplicatePage
+                          : pageMessages.duplicatePages({ count: groupCount(pg) })
+                      }}
+                    </span>
                   </ContextMenuItem>
                   <ContextMenuItem
                     data-test-id="pages-context-delete"
                     :class="menuCls.item"
-                    :disabled="store.state.readOnly || pages.length <= 1"
-                    @select="runPageAction(pg.id, actions.delete, 'deletePageFailed')"
+                    :disabled="store.state.readOnly || pages.length <= groupCount(pg)"
+                    @select="runPageAction(pg, actions.delete, 'delete')"
                   >
                     <icon-lucide-trash-2 :class="menuCls.icon" />
-                    <span>{{ pageMessages.delete }}</span>
+                    <span>
+                      {{
+                        groupCount(pg) === 1
+                          ? pageMessages.delete
+                          : pageMessages.deletePages({ count: groupCount(pg) })
+                      }}
+                    </span>
                   </ContextMenuItem>
                 </MenuScrollArea>
               </ContextMenuContent>

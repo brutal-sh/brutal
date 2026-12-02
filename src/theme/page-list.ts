@@ -24,6 +24,10 @@ const pageListTheme = {
       true: { item: 'bg-hover text-surface' },
       false: { item: 'bg-transparent text-muted hover:bg-hover hover:text-surface' }
     },
+    selected: {
+      true: { item: 'bg-accent/15 text-surface hover:bg-accent/20' },
+      false: {}
+    },
     dragging: {
       true: { row: 'opacity-60' },
       false: {}

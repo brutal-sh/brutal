@@ -82,3 +82,55 @@ test('moves an inactive page through its keyboard menu and can undo the move', a
   await expect.poll(order).toEqual([first, second, current])
   await expect(rows.last()).toHaveAttribute('data-active', 'true')
 })
+
+test('duplicates and deletes selected pages as single undo steps', async () => {
+  const { page } = editor
+  await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+  const rows = page.getByTestId('pages-row')
+  const addPage = page.getByTestId('pages-add')
+  const order = () =>
+    rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-page-id')))
+  const item = (index: number) => rows.nth(index).getByTestId('pages-item')
+  for (let count = await rows.count(); count < 3; count++) {
+    await addPage.click()
+    await expect(rows).toHaveCount(count + 1)
+  }
+
+  const original = await order()
+  expect(original).toHaveLength(3)
+  await expect(item(2)).toHaveAttribute('aria-current', 'page')
+
+  await item(0).press('Control+Space')
+  await item(1).press('Shift+Space')
+  await expect(item(0)).toHaveAttribute('aria-pressed', 'true')
+  await expect(item(1)).toHaveAttribute('aria-pressed', 'true')
+  await expect(item(2)).toHaveAttribute('aria-pressed', 'false')
+  await item(1).press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Duplicate 2 pages', exact: true }).click()
+
+  await expect(rows).toHaveCount(5)
+  const duplicated = await order()
+  expect([duplicated[0], duplicated[2], duplicated[4]]).toEqual(original)
+  expect(new Set(duplicated).size).toBe(5)
+  await expect(item(4)).toHaveAttribute('aria-current', 'page')
+  await editor.canvas.undo()
+  await expect.poll(order).toEqual(original)
+  await editor.canvas.redo()
+  await expect.poll(order).toEqual(duplicated)
+  await editor.canvas.undo()
+  await expect.poll(order).toEqual(original)
+
+  await item(0).press('Control+Space')
+  await item(0).press('Shift+F10')
+  await page.getByRole('menuitem', { name: 'Delete 2 pages', exact: true }).click()
+  await expect.poll(order).toEqual([original[1]])
+  await expect(item(0)).toHaveAttribute('aria-current', 'page')
+  await editor.canvas.undo()
+  await expect.poll(order).toEqual(original)
+  await expect(item(2)).toHaveAttribute('aria-current', 'page')
+
+  await item(0).press('Control+Space')
+  await item(2).press('Shift+Space')
+  await item(2).press('Shift+F10')
+  await expect(page.getByRole('menuitem', { name: 'Delete 3 pages', exact: true })).toBeDisabled()
+})
