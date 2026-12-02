@@ -64,8 +64,9 @@ export function visibleCanvasBrowserBounds(
 ): Rect | null {
   const x = Math.max(browser.x, viewport.x)
   const y = Math.max(browser.y, viewport.y)
-  const width = Math.min(browser.x + browser.width, viewport.x + viewport.width) - x
-  const height = Math.min(browser.y + browser.height, viewport.y + viewport.height) - y
+  // Subtract the clipped amount to preserve exact sizes at fractional positions.
+  const width = Math.min(browser.width - (x - browser.x), viewport.width - (x - viewport.x))
+  const height = Math.min(browser.height - (y - browser.y), viewport.height - (y - viewport.y))
   if (width < 1 || height < minHeight) return null
 
   let visible: Rect | null = null

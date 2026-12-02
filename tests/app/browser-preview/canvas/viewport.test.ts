@@ -1,9 +1,22 @@
 import { describe, expect, test } from 'bun:test'
 
-import { frameCanvasBrowser, revealCanvasBrowser } from '@/app/browser-preview/canvas/viewport'
+import {
+  CANVAS_BROWSER_HEADER_HEIGHT,
+  frameCanvasBrowser,
+  revealCanvasBrowser,
+  visibleCanvasBrowserBounds
+} from '@/app/browser-preview/canvas/viewport'
 
 const viewport = { x: 0, y: 0, width: 1200, height: 800 }
 const browser = { x: 200, y: 100, width: 300, height: 240 }
+
+test('keeps the full toolbar height at a fractional canvas position', () => {
+  const header = { x: 160.25, y: 40.35, width: 200, height: CANVAS_BROWSER_HEADER_HEIGHT }
+
+  expect(visibleCanvasBrowserBounds(header, viewport, [], CANVAS_BROWSER_HEADER_HEIGHT)).toEqual(
+    header
+  )
+})
 
 describe('framing a selected canvas browser', () => {
   test('enlarges a small browser into the space between the sidebar and inspector', () => {
