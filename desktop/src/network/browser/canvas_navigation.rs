@@ -41,6 +41,7 @@ struct NavigationState {
     closing: Cell<bool>,
     close_committed: RefCell<Option<oneshot::Sender<()>>>,
     failed: RefCell<Option<Url>>,
+    committed_page_ready: Cell<bool>,
     editor_dev_url: Option<Url>,
     approved_origin: Option<Origin>,
     approved_target: Option<Url>,
@@ -204,6 +205,9 @@ define_class!(
                 }
                 return;
             }
+            if self.matches(navigation) {
+                state.committed_page_ready.set(false);
+            }
             let original = &state.original;
             if original.respondsToSelector(sel!(webView:didCommitNavigation:)) {
                 unsafe { original.webView_didCommitNavigation(view, navigation) };
@@ -217,6 +221,8 @@ define_class!(
             }
             if self.matches(navigation) {
                 self.ivars().navigation.borrow_mut().take();
+                self.ivars().committed_page_ready.set(true);
+                self.ivars().failed.borrow_mut().take();
                 (self.ivars().report)("ready");
             }
             let original = &self.ivars().original;
@@ -407,6 +413,7 @@ async fn install(
             closing: Cell::new(false),
             close_committed: RefCell::new(None),
             failed: RefCell::new(None),
+            committed_page_ready: Cell::new(false),
             editor_dev_url,
             approved_origin,
             approved_target,
@@ -548,6 +555,32 @@ pub(super) async fn retire(view: &Webview) -> Result<(), String> {
 pub(super) async fn failed_url(view: &Webview) -> Result<Option<Url>, String> {
     viewport::with_view(view, |native, _| {
         Ok(delegate(native).and_then(|delegate| delegate.ivars().failed.borrow().clone()))
+    })
+    .await
+}
+
+/// A failed provisional load can leave the previous page live without a history entry.
+pub(super) async fn recover_previous_page(view: &Webview) -> Result<bool, String> {
+    viewport::with_view(view, |native, _| {
+        let Some(delegate) = delegate(native) else {
+            return Ok(false);
+        };
+        let state = delegate.ivars();
+        if state.closing.get() || !state.committed_page_ready.get() {
+            return Ok(false);
+        }
+        let current = unsafe { native.URL() }
+            .and_then(|url| url.absoluteString())
+            .and_then(|url| Url::parse(&url.to_string()).ok())
+            .filter(|url| matches!(url.scheme(), "http" | "https"));
+        let mut failed = state.failed.borrow_mut();
+        if !matches!((current.as_ref(), failed.as_ref()), (Some(current), Some(target)) if current != target) {
+            return Ok(false);
+        }
+        failed.take();
+        drop(failed);
+        (state.report)("ready");
+        Ok(true)
     })
     .await
 }

@@ -511,7 +511,13 @@ pub async fn canvas_browser_action(
         }
         (_, None) => return Ok(()),
         (CanvasBrowserAction::Focus, Some(view)) => view.set_focus(),
-        (CanvasBrowserAction::Back, Some(view)) => view.eval("history.back()"),
+        (CanvasBrowserAction::Back, Some(view)) => {
+            #[cfg(target_os = "macos")]
+            if canvas_navigation::recover_previous_page(&view).await? {
+                return Ok(());
+            }
+            view.eval("history.back()")
+        }
         (CanvasBrowserAction::Forward, Some(view)) => view.eval("history.forward()"),
         (CanvasBrowserAction::Reload, Some(view)) => {
             #[cfg(target_os = "macos")]
