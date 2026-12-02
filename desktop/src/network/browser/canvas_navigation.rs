@@ -8,15 +8,15 @@ use objc2::{
 };
 use objc2_app_kit::NSEventModifierFlags;
 use objc2_foundation::{
-    NSError, NSObjectProtocol, NSURLErrorCancelled, NSURLErrorDomain, NSURLErrorFailingURLErrorKey,
-    NSURL,
+    ns_string, NSError, NSObjectProtocol, NSURLErrorCancelled, NSURLErrorDomain,
+    NSURLErrorFailingURLErrorKey, NSURL,
 };
 use objc2_web_kit::{
     WKNavigation, WKNavigationAction, WKNavigationActionPolicy, WKNavigationDelegate,
     WKNavigationResponse, WKNavigationResponsePolicy, WKNavigationType, WKWebView,
 };
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     ptr,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -24,17 +24,22 @@ use std::{
     },
 };
 use tauri::{Emitter, EventTarget, Manager, Webview};
+use tokio::sync::oneshot;
 use url::{Origin, Url};
 
 use super::{canvas::canvas_browser_target, viewport, worktrees::WorktreePreviews};
 
 type ResponseHandler = block2::Block<dyn Fn(WKNavigationResponsePolicy)>;
 
+const EMPTY_PAGE_URL: &str = "about:blank";
+
 struct NavigationState {
     original: Retained<ProtocolObject<dyn WKNavigationDelegate>>,
     navigation: RefCell<Option<Retained<WKNavigation>>>,
     revision: Arc<AtomicU64>,
     sidebar_revision: Arc<AtomicU64>,
+    closing: Cell<bool>,
+    close_committed: RefCell<Option<oneshot::Sender<()>>>,
     failed: RefCell<Option<Url>>,
     editor_dev_url: Option<Url>,
     approved_origin: Option<Origin>,
@@ -74,6 +79,20 @@ define_class!(
             handler: &block2::Block<dyn Fn(WKNavigationActionPolicy)>,
         ) {
             let state = self.ivars();
+            if state.closing.get() {
+                let blank = unsafe {
+                    action.targetFrame().is_some_and(|frame| frame.isMainFrame())
+                        && action.request().URL()
+                            .and_then(|url| url.absoluteString())
+                            .is_some_and(|url| url.to_string() == EMPTY_PAGE_URL)
+                };
+                handler.call((if blank {
+                    WKNavigationActionPolicy::Allow
+                } else {
+                    WKNavigationActionPolicy::Cancel
+                },));
+                return;
+            }
             if let Some(open_link) = &state.open_link {
                 let command_link = unsafe {
                     action.navigationType() == WKNavigationType::LinkActivated
@@ -118,6 +137,20 @@ define_class!(
             handler: &ResponseHandler,
         ) {
             let state = self.ivars();
+            if state.closing.get() {
+                let blank = unsafe {
+                    response.isForMainFrame()
+                        && response.response().URL()
+                            .and_then(|url| url.absoluteString())
+                            .is_some_and(|url| url.to_string() == EMPTY_PAGE_URL)
+                };
+                handler.call((if blank {
+                    WKNavigationResponsePolicy::Allow
+                } else {
+                    WKNavigationResponsePolicy::Cancel
+                },));
+                return;
+            }
             if state.approved_origin.is_some() && unsafe { response.isForMainFrame() } {
                 let target = unsafe { response.response().URL() }
                     .and_then(|url| url.absoluteString())
@@ -143,6 +176,9 @@ define_class!(
 
         #[unsafe(method(webView:didStartProvisionalNavigation:))]
         fn started(&self, view: &WKWebView, navigation: Option<&WKNavigation>) {
+            if self.ivars().closing.get() {
+                return;
+            }
             self.ivars().revision.fetch_add(1, Ordering::SeqCst);
         super::canvas_input::navigation_started(view);
             *self.ivars().navigation.borrow_mut() = navigation.map(|nav| nav.retain());
@@ -154,8 +190,31 @@ define_class!(
             }
         }
 
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn committed(&self, view: &WKWebView, navigation: Option<&WKNavigation>) {
+            let state = self.ivars();
+            if state.closing.get() {
+                let blank = unsafe { view.URL() }
+                    .and_then(|url| url.absoluteString())
+                    .is_some_and(|url| url.to_string() == EMPTY_PAGE_URL);
+                if blank {
+                    if let Some(committed) = state.close_committed.borrow_mut().take() {
+                        let _ = committed.send(());
+                    }
+                }
+                return;
+            }
+            let original = &state.original;
+            if original.respondsToSelector(sel!(webView:didCommitNavigation:)) {
+                unsafe { original.webView_didCommitNavigation(view, navigation) };
+            }
+        }
+
         #[unsafe(method(webView:didFinishNavigation:))]
         fn finished(&self, view: &WKWebView, navigation: Option<&WKNavigation>) {
+            if self.ivars().closing.get() {
+                return;
+            }
             if self.matches(navigation) {
                 self.ivars().navigation.borrow_mut().take();
                 (self.ivars().report)("ready");
@@ -261,7 +320,7 @@ impl CanvasNavigation {
     }
 
     fn failed(&self, navigation: Option<&WKNavigation>, error: &NSError) {
-        if !self.matches(navigation) {
+        if self.ivars().closing.get() || !self.matches(navigation) {
             return;
         }
         self.ivars().navigation.borrow_mut().take();
@@ -345,6 +404,8 @@ async fn install(
             navigation: RefCell::new(None),
             revision: Arc::default(),
             sidebar_revision: Arc::default(),
+            closing: Cell::new(false),
+            close_committed: RefCell::new(None),
             failed: RefCell::new(None),
             editor_dev_url,
             approved_origin,
@@ -454,6 +515,34 @@ pub(super) async fn cancel_sidebar_operations(view: &Webview) -> Result<(), Stri
         Ok(())
     })
     .await
+}
+
+pub(super) async fn retire(view: &Webview) -> Result<(), String> {
+    let (committed, completion) = oneshot::channel();
+    viewport::with_view(view, move |native, _| {
+        let state = delegate(native)
+            .ok_or("The browser navigation delegate is unavailable.")?
+            .ivars();
+        state.closing.set(true);
+        state.revision.fetch_add(1, Ordering::SeqCst);
+        state.sidebar_revision.fetch_add(1, Ordering::SeqCst);
+        state.close_committed.replace(Some(committed));
+        native.setHidden(true);
+        // A detached WKWebView can retain its page and active connections until app exit.
+        // Commit empty app-owned content before asking the runtime to drop the child.
+        unsafe {
+            native.setUIDelegate(None);
+            native.stopLoading();
+            native.loadHTMLString_baseURL(ns_string!("<!doctype html>"), None)
+        }
+        .ok_or("The browser page could not be retired.")?;
+        Ok(())
+    })
+    .await?;
+    tokio::time::timeout(std::time::Duration::from_secs(1), completion)
+        .await
+        .map_err(|_| "The browser did not retire its page in time.")?
+        .map_err(|_| "The browser closed before retiring its page.".to_owned())
 }
 
 pub(super) async fn failed_url(view: &Webview) -> Result<Option<Url>, String> {

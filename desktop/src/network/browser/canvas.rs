@@ -493,13 +493,16 @@ pub async fn canvas_browser_action(
             popups::close_owned(&app, &label);
             let close = if let Some(view) = view {
                 #[cfg(target_os = "macos")]
-                let _ = canvas_navigation::cancel_sidebar_operations(&view).await;
-                #[cfg(target_os = "macos")]
                 let _ = canvas_input::detach(&view).await;
+                #[cfg(target_os = "macos")]
+                let retired = canvas_navigation::retire(&view).await;
                 let detached = viewport::detach(&view).await;
                 let closed = view.close().map_err(|error| error.to_string());
                 popups::close_owned(&app, &label);
-                detached.and(closed)
+                let result = detached.and(closed);
+                #[cfg(target_os = "macos")]
+                let result = result.and(retired);
+                result
             } else {
                 Ok(())
             };
