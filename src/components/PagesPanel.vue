@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { templateRef } from '@vueuse/core'
+import { getReorderDestinationIndex } from '@atlaskit/pragmatic-drag-and-drop-hitbox/util/get-reorder-destination-index'
+import { templateRef, useEventListener } from '@vueuse/core'
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -8,13 +9,12 @@ import {
   ContextMenuTrigger
 } from 'reka-ui'
 import { tv } from 'tailwind-variants'
-import { computed, ref, watch, type ComponentPublicInstance } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch, type ComponentPublicInstance } from 'vue'
 
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { useInlineRename } from '@open-pencil/vue/editor/inline-rename'
 import { usePageMessages, usePanelMessages } from '@open-pencil/vue/i18n'
 import { PageListRoot } from '@open-pencil/vue/primitives/PageList'
-import { useFlatReorderDrag } from '@open-pencil/vue/shared/drag'
 
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { createTextClipboard } from '@/app/editor/clipboard/text'
@@ -31,6 +31,20 @@ import MenuScrollArea from '@/components/ui/menu/MenuScrollArea.vue'
 import pageListTheme from '@/theme/page-list'
 
 type PageItem = Pick<SceneNode, 'id' | 'name' | 'childIds'>
+
+interface PageDrop {
+  pageId: string
+  position: 'before' | 'after'
+}
+
+interface PageDrag {
+  pageId: string
+  pointerId: number
+  grip: HTMLElement
+  originY: number
+}
+
+const PAGE_DRAG_THRESHOLD = 4
 
 interface PageActions {
   rename: (pageId: string, name: string) => void
@@ -125,12 +139,16 @@ function pageIssues(pageId: string) {
 }
 
 const pageActions = ref<Pick<PageActions, 'rename'> | null>(null)
-const currentPages = ref<readonly PageItem[]>([])
-const currentMovePage = ref<PageActions['move'] | null>(null)
-const pageReorder = useFlatReorderDrag<PageItem>({
-  items: () => currentPages.value,
-  onMove: (pageId, index) => currentMovePage.value?.(pageId, index)
-})
+const currentPages = shallowRef<readonly PageItem[]>([])
+const currentMovePage = shallowRef<PageActions['move'] | null>(null)
+const draggingPageId = ref<string | null>(null)
+const pageDrop = shallowRef<PageDrop | null>(null)
+let pageDrag: PageDrag | null = null
+
+useEventListener('blur', cancelPageDrag)
+useEventListener('keydown', cancelPageDragOnEscape, { capture: true })
+watch(storeRef, cancelPageDrag)
+onScopeDispose(cancelPageDrag)
 
 function setPageActions(renamePage: (pageId: string, name: string) => void) {
   pageActions.value = { rename: renamePage }
@@ -175,33 +193,101 @@ async function runPageAction(
   }
 }
 
-function pageDropPosition(pg: PageItem): 'before' | 'after' | undefined {
-  if (pageReorder.instructionTargetId.value !== pg.id) return undefined
-  if (pageReorder.instruction.value?.operation === 'reorder-before') return 'before'
-  if (pageReorder.instruction.value?.operation === 'reorder-after') return 'after'
-  return undefined
+function pageDropPosition(pg: PageItem) {
+  return pageDrop.value?.pageId === pg.id ? pageDrop.value.position : undefined
 }
 
 function pageStyles(pg: PageItem, currentPageId: string) {
   return pageListStyles({
     active: pg.id === currentPageId,
     selected: selectedPageIds.value.has(pg.id),
-    dragging: pageReorder.draggingId.value === pg.id,
+    dragging: draggingPageId.value === pg.id,
     dropPosition: pageDropPosition(pg)
   })
 }
 
-function setupPageRowRef(
+function bindPageList(
   value: Element | ComponentPublicInstance | null,
-  pg: PageItem,
   pages: readonly PageItem[],
   movePage: PageActions['move']
 ) {
+  if (!value) return
   currentPages.value = pages
   currentMovePage.value = movePage
-  const row = value instanceof HTMLElement ? value : null
-  const handle = row?.querySelector<HTMLElement>('[data-page-reorder-source]')
-  pageReorder.setupItem(handle ? row : null, () => ({ id: pg.id }), handle ?? undefined)
+}
+
+function startPageDrag(pageId: string, event: PointerEvent) {
+  const grip = event.currentTarget
+  if (pageDrag || !event.isPrimary || event.button !== 0 || !(grip instanceof HTMLElement)) return
+
+  event.preventDefault()
+  grip.setPointerCapture(event.pointerId)
+  pageDrag = { pageId, pointerId: event.pointerId, grip, originY: event.clientY }
+}
+
+function updatePageDrag(event: PointerEvent) {
+  if (!pageDrag || pageDrag.pointerId !== event.pointerId) return
+  if (!draggingPageId.value && Math.abs(event.clientY - pageDrag.originY) < PAGE_DRAG_THRESHOLD)
+    return
+
+  draggingPageId.value = pageDrag.pageId
+  const viewport = event.currentTarget
+  const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-page-id]')
+  const pageId = row?.getAttribute('data-page-id')
+  if (
+    !row ||
+    !pageId ||
+    pageId === pageDrag.pageId ||
+    !(viewport instanceof Element) ||
+    !viewport.contains(row)
+  ) {
+    pageDrop.value = null
+    return
+  }
+  const { top, height } = row.getBoundingClientRect()
+  const position = event.clientY < top + height / 2 ? 'before' : 'after'
+  if (pageDrop.value?.pageId !== pageId || pageDrop.value.position !== position)
+    pageDrop.value = { pageId, position }
+}
+
+function finishPageDrag(event: PointerEvent) {
+  if (!pageDrag || pageDrag.pointerId !== event.pointerId) return
+  updatePageDrag(event)
+  const sourceId = pageDrag.pageId
+  const drop = pageDrop.value
+  cancelPageDrag()
+  if (!drop || store.state.readOnly) return
+
+  const startIndex = currentPages.value.findIndex((pg) => pg.id === sourceId)
+  const indexOfTarget = currentPages.value.findIndex((pg) => pg.id === drop.pageId)
+  if (startIndex === -1 || indexOfTarget === -1) return
+  const index = getReorderDestinationIndex({
+    startIndex,
+    indexOfTarget,
+    axis: 'vertical',
+    closestEdgeOfTarget: drop.position === 'before' ? 'top' : 'bottom'
+  })
+  if (index !== startIndex) currentMovePage.value?.(sourceId, index)
+}
+
+function cancelPageDrag() {
+  if (!pageDrag) return
+  const { grip, pointerId } = pageDrag
+  pageDrag = null
+  draggingPageId.value = null
+  pageDrop.value = null
+  if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId)
+}
+
+function cancelPagePointer(event: PointerEvent) {
+  if (pageDrag?.pointerId === event.pointerId) cancelPageDrag()
+}
+
+function cancelPageDragOnEscape(event: KeyboardEvent) {
+  if (event.code !== 'Escape' || !pageDrag) return
+  event.preventDefault()
+  event.stopPropagation()
+  cancelPageDrag()
 }
 
 function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent) {
@@ -245,17 +331,24 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
         </IconButton>
       </div>
       <div :class="baseStyles.body()">
-        <div data-test-id="pages-scroll" :class="baseStyles.viewport()">
+        <div
+          data-test-id="pages-scroll"
+          :ref="(value) => bindPageList(value, pages, actions.move)"
+          :class="baseStyles.viewport()"
+          @pointermove="updatePageDrag"
+          @pointerup="finishPageDrag"
+          @pointercancel="cancelPagePointer"
+          @lostpointercapture="cancelPagePointer"
+        >
           <ContextMenuRoot v-for="(pg, index) in pages" :key="pg.id" :modal="false">
             <ContextMenuTrigger as-child>
               <div
                 data-test-id="pages-row"
-                :ref="(value) => setupPageRowRef(value, pg, pages, actions.move)"
                 :class="pageStyles(pg, currentPageId).row()"
                 :data-page-id="pg.id"
                 :data-active="pg.id === currentPageId || undefined"
                 @contextmenu.capture="preparePageMenu(pg)"
-                :data-dragging="pageReorder.draggingId.value === pg.id || undefined"
+                :data-dragging="draggingPageId === pg.id || undefined"
                 :data-drop-position="pageDropPosition(pg)"
               >
                 <div
@@ -281,9 +374,6 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
                 <div
                   v-else-if="isDivider(pg)"
                   data-test-id="pages-divider"
-                  :data-page-reorder-source="
-                    (!store.state.readOnly && pages.length > 1) || undefined
-                  "
                   :class="pageStyles(pg, currentPageId).divider()"
                   @dblclick="startRename(pg, actions.rename)"
                 >
@@ -293,6 +383,9 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
                     data-page-reorder-grip
                     aria-hidden="true"
                     :class="baseStyles.grip()"
+                    @pointerdown.stop="startPageDrag(pg.id, $event)"
+                    @click.stop
+                    @dblclick.stop
                   >
                     <icon-lucide-grip-vertical :class="baseStyles.gripIcon()" />
                   </span>
@@ -300,9 +393,6 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
                 <PagePresenceHover v-else :page-id="pg.id">
                   <button
                     data-test-id="pages-item"
-                    :data-page-reorder-source="
-                      (!store.state.readOnly && pages.length > 1) || undefined
-                    "
                     aria-haspopup="menu"
                     aria-keyshortcuts="Shift+F10 Control+Space Meta+Space Shift+Space"
                     :aria-current="pg.id === currentPageId ? 'page' : undefined"
@@ -323,6 +413,9 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
                       data-page-reorder-grip
                       aria-hidden="true"
                       :class="baseStyles.grip()"
+                      @pointerdown.stop="startPageDrag(pg.id, $event)"
+                      @click.stop
+                      @dblclick.stop
                     >
                       <icon-lucide-grip-vertical :class="baseStyles.gripIcon()" />
                     </span>

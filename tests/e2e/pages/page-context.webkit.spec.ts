@@ -83,7 +83,7 @@ test('moves an inactive page through its keyboard menu and can undo the move', a
   await expect(rows.last()).toHaveAttribute('data-active', 'true')
 })
 
-test('dragging a page grip reorders pages without changing the open page', async () => {
+test('a page grip cancels with Escape and reorders on release without switching pages', async () => {
   const { page } = editor
   await page.getByRole('tab', { name: 'Layers', exact: true }).click()
   const rows = page.getByTestId('pages-row')
@@ -99,12 +99,21 @@ test('dragging a page grip reorders pages without changing the open page', async
     rows.evaluateAll((items) => items.map((item) => item.getAttribute('data-page-id')))
   const [first, current, last] = await order()
 
-  await rows
-    .first()
-    .locator('[data-page-reorder-grip]')
-    .dragTo(rows.last(), {
-      targetPosition: { x: 12, y: 18 }
-    })
+  const grip = rows.first().locator('[data-page-reorder-grip]')
+  const from = await grip.boundingBox()
+  const to = await rows.last().boundingBox()
+  if (!from || !to) throw new Error('Expected the page reorder grip and destination row')
+
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + 12, to.y + 18, { steps: 4 })
+  await expect(rows.last()).toHaveAttribute('data-drop-position', 'after')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect.poll(order).toEqual([first, current, last])
+  await expect(page.getByTestId('pages-drop-indicator')).toHaveCount(0)
+
+  await grip.dragTo(rows.last(), { targetPosition: { x: 12, y: 18 } })
 
   await expect.poll(order).toEqual([current, last, first])
   await expect(rows.first()).toHaveAttribute('data-active', 'true')
