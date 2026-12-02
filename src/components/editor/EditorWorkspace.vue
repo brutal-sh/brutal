@@ -20,7 +20,6 @@ import { authorizeBrowserExport } from '@/app/browser-preview/native'
 import { browserViewportPreferences } from '@/app/browser-preview/preferences'
 import { isVersionHistoryOpen } from '@/app/cloud/integration'
 import { provideTabEditorStore } from '@/app/editor/active-store'
-import { stepCanvasZoom } from '@/app/editor/canvas/zoom'
 import { openVariablesDialog } from '@/app/editor/tokens/dialog'
 import { consumeHomeBrowserRequest } from '@/app/home/creation'
 import { appRuntimeConfig } from '@/app/runtime/config'
@@ -34,9 +33,9 @@ import CollabPanel from '@/components/collab-panel/CollabPanel.vue'
 import ActiveRoomOverlay from '@/components/collab-room/ActiveRoomOverlay.vue'
 import { useRoomActions } from '@/components/collab-room/useRoomActions'
 import CommentDeleteDialog from '@/components/comments/CommentDeleteDialog.vue'
+import CanvasZoomControls from '@/components/editor/CanvasZoomControls.vue'
 import FindLayersControl from '@/components/editor/FindLayersControl.vue'
 import WorkspaceSidebar from '@/components/editor/WorkspaceSidebar.vue'
-import ZoomDropdown from '@/components/editor/ZoomDropdown.vue'
 import EditorCanvas from '@/components/EditorCanvas.vue'
 import MobileDrawer from '@/components/MobileDrawer.vue'
 import MobileHud from '@/components/MobileHud/MobileHud.vue'
@@ -401,23 +400,14 @@ watch(
           >
             <PropertiesPanel v-model:collapsed="inspectorCollapsed" :agent-on-left="true" />
           </div>
-          <div
-            data-canvas-obstacle
-            class="absolute bottom-0 z-10 flex items-center gap-1 rounded-[20px] border border-island-border bg-panel p-0.5"
+          <CanvasZoomControls
+            class="absolute bottom-0 z-10"
             :class="
               inspectorVisible && !compactInspectorCollapsed
                 ? 'right-[229px] @max-[340px]/canvas:right-0 @max-[540px]/canvas:group-data-[stack-inspector=true]/canvas:right-0'
                 : 'right-0'
             "
-          >
-            <IconButton label="Zoom out" size="sm" @click="stepCanvasZoom(store, 'out')"
-              ><icon-lucide-minus class="size-4"
-            /></IconButton>
-            <ZoomDropdown canvas />
-            <IconButton label="Zoom in" size="sm" @click="stepCanvasZoom(store, 'in')"
-              ><icon-lucide-plus class="size-4"
-            /></IconButton>
-          </div>
+          />
           <div
             ref="floatingComposer"
             class="pointer-events-none absolute bottom-12 left-4 z-10 flex justify-center @max-[728px]/canvas:left-13"

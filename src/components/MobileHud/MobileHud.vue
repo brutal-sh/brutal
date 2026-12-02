@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CanvasZoomControls from '@/components/editor/CanvasZoomControls.vue'
 import { provideMobileHud } from '@/components/MobileHud/context'
 import MobileActionToast from '@/components/MobileHud/MobileActionToast.vue'
 import MobileActiveToolBadge from '@/components/MobileHud/MobileActiveToolBadge.vue'
@@ -25,10 +26,13 @@ provideMobileHud()
       <MobileActionToast />
     </div>
 
-    <div class="pointer-events-auto flex items-center gap-1.5">
-      <slot />
-      <MobileShareButton />
-      <MobileFileMenu />
+    <div class="flex flex-col items-end gap-1.5">
+      <div class="pointer-events-auto flex items-center gap-1.5">
+        <slot />
+        <MobileShareButton />
+        <MobileFileMenu />
+      </div>
+      <CanvasZoomControls class="pointer-events-auto" />
     </div>
   </div>
 </template>

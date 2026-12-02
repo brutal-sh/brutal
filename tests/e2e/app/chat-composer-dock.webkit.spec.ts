@@ -352,7 +352,7 @@ test('the centered composer switches recent chats and reopens their transcript',
   await expect(chat.assistantMessage()).toBeVisible()
 })
 
-test('canvas composer stacks controls only below its 360 px content width', async ({
+test('canvas composer keeps its prompt, actions and canvas zoom reachable at compact widths', async ({
   page,
   configuredChat
 }) => {
@@ -362,19 +362,36 @@ test('canvas composer stacks controls only below its 360 px content width', asyn
   const composer = page.getByTestId('editor-canvas-surface').getByTestId('chat-composer-dock')
   const prompt = composer.locator('[data-slot="input-group-control"]')
   const actions = composer.locator('[data-slot="input-group-actions"]')
-  for (const contentWidth of [359, 360, 480]) {
+  for (const contentWidth of [360, 479, 480]) {
     await composer.evaluate((element, width) => {
       element.style.boxSizing = 'content-box'
       element.style.width = width + 'px'
     }, contentWidth)
     const input = expectDefined(await prompt.boundingBox(), 'prompt bounds')
     const controls = expectDefined(await actions.boundingBox(), 'send bounds')
-    if (contentWidth < 360) expect(controls.y).toBeGreaterThanOrEqual(input.y + input.height)
+    if (contentWidth < 480) expect(controls.y).toBeGreaterThanOrEqual(input.y + input.height)
     else expect(controls.x).toBeGreaterThanOrEqual(input.x + input.width)
     await composer.getByTestId('chat-profile-selector').click({ trial: true })
     await configuredChat.sendButton.click({ trial: true })
     await expect(configuredChat.input).toHaveText('Draft')
   }
+  await composer.evaluate((element) => {
+    element.style.removeProperty('box-sizing')
+    element.style.removeProperty('width')
+  })
+  await page.setViewportSize({ width: 560, height: 400 })
+  await page.getByTestId('mobile-ribbon-ai').click()
+  await expect(configuredChat.input).toBeVisible()
+  await expect(configuredChat.input).toHaveText('Draft')
+  const zoom = page.getByTestId('zoom-dropdown-trigger')
+  const initialZoom = Number.parseFloat(await zoom.innerText())
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+  await expect
+    .poll(async () => Number.parseFloat(await zoom.innerText()))
+    .toBeGreaterThan(initialZoom)
+  await page.getByRole('button', { name: 'Zoom out', exact: true }).click()
+  await expect.poll(async () => Number.parseFloat(await zoom.innerText())).toBe(initialZoom)
+  await expect(configuredChat.input).toHaveText('Draft')
 })
 
 test('reasoning effort stays legible when the composer moves out of the sidebar', async ({
