@@ -59,16 +59,17 @@ function browserAreas(viewport: Rect, obstacles: Rect[], minWidth: number, minHe
 export function visibleCanvasBrowserBounds(
   browser: Rect,
   viewport: Rect,
-  obstacles: Rect[]
+  obstacles: Rect[],
+  minHeight = 1
 ): Rect | null {
   const x = Math.max(browser.x, viewport.x)
   const y = Math.max(browser.y, viewport.y)
   const width = Math.min(browser.x + browser.width, viewport.x + viewport.width) - x
   const height = Math.min(browser.y + browser.height, viewport.y + viewport.height) - y
-  if (width < 1 || height < 1) return null
+  if (width < 1 || height < minHeight) return null
 
   let visible: Rect | null = null
-  for (const area of browserAreas({ x, y, width, height }, obstacles, 1, 1)) {
+  for (const area of browserAreas({ x, y, width, height }, obstacles, 1, minHeight)) {
     if (!visible || area.width * area.height > visible.width * visible.height) visible = area
   }
   return visible

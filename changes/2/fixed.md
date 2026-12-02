@@ -27,3 +27,4 @@
 - Keep compact browser controls visible when fitting a grid of small live previews to the canvas.
 - Allow switching to an existing local branch when Git can preserve pending worktree edits.
 - Restore the canvas browser’s controls when going back from a failed load to the last working page.
+- Keep live browser controls reachable beside the inspector and at the edge of the canvas.

@@ -1,0 +1,116 @@
+import { expect, test } from '@playwright/test'
+
+import { OPEN_PENCIL_PLUGIN_DATA, pluginDataEntry } from '@open-pencil/scene-graph/plugin-data'
+
+import { CanvasHelper } from '#tests/helpers/canvas'
+import { mockOfficialCloudDiscovery } from '#tests/helpers/cloud/discovery'
+
+test('keeps canvas browser actions clickable next to the inspector', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 })
+  await mockOfficialCloudDiscovery(page)
+  const actions: { command: string; args: unknown }[] = []
+  const address = 'http://127.0.0.1:62832/2/view-02.html'
+  await page.exposeBinding('ownedNativeBrowserCall', (_, command: string, args: unknown) => {
+    actions.push({ command, args })
+    if (command === 'take_pending_open') return { queued: [], interrupted: [] }
+    if (['list_system_fonts', 'take_pending_rooms', 'take_pending_cloud_links'].includes(command))
+      return []
+    if (command === 'credential_status') return 'missing'
+    if (command === 'plugin:event|listen') return 1
+    return null
+  })
+  await page.addInitScript(() => {
+    let nextCallback = 1
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      value: {
+        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        convertFileSrc: (filePath: string) => filePath,
+        invoke: Reflect.get(window, 'ownedNativeBrowserCall'),
+        transformCallback: () => nextCallback++,
+        unregisterCallback: () => null,
+        runCallback: () => null
+      }
+    })
+    Object.defineProperty(window, '__TAURI_OS_PLUGIN_INTERNALS__', {
+      value: { platform: 'macos' }
+    })
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'New design', exact: true }).first().click()
+  const canvas = new CanvasHelper(page)
+  await canvas.waitForInit()
+  await page.evaluate(
+    (entry) => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('Editor unavailable')
+      const pageId = store.state.currentPageId
+      const nodeId = store.graph.createNode('FRAME', pageId, {
+        name: 'Covered browser',
+        x: 0,
+        y: 0,
+        width: 340,
+        height: 100,
+        fills: [],
+        pluginData: [entry]
+      }).id
+      store.select([nodeId])
+      store.requestRender()
+    },
+    pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl, address)
+  )
+
+  const inspector = page.getByTestId('properties-panel')
+  await expect(inspector).toBeVisible()
+  const panUnderInspector = (exposedWidth: number) =>
+    page.evaluate((width) => {
+      const store = window.openPencil?.getStore?.()
+      const canvas = document.querySelector('[data-test-id="canvas-area"] canvas')
+      const inspector = document.querySelector('[data-test-id="properties-panel"]')
+      if (!store || !canvas || !inspector) throw new Error('Missing canvas or inspector')
+      const bounds = canvas.getBoundingClientRect()
+      const panel = inspector.getBoundingClientRect()
+      const left = panel.left - bounds.left - width
+      const top = panel.top - bounds.top + 52
+      store.centerOn(bounds.width / 2 - left, bounds.height / 2 - top, 1)
+    }, exposedWidth)
+  await panUnderInspector(152)
+  const hit = async () =>
+    page.getByRole('button', { name: /open browser/i, exact: true }).evaluate((button) => {
+      const rect = button.getBoundingClientRect()
+      return button.contains(
+        document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+      )
+    })
+  await expect.poll(hit, { timeout: 1500 }).toBe(true)
+  await page.getByRole('button', { name: /open browser/i, exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await panUnderInspector(152)
+  const more = page.getByRole('button', { name: 'More browser actions', exact: true })
+  await expect(more).toBeVisible()
+  await expect
+    .poll(() => actions)
+    .toContainEqual({
+      command: 'canvas_browser_sync',
+      args: expect.objectContaining({
+        url: address,
+        placement: expect.objectContaining({
+          clip: expect.objectContaining({ width: expect.any(Number) }),
+          viewport: { width: 340, height: 68 }
+        })
+      })
+    })
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Reload browser', exact: true }).click()
+  await expect
+    .poll(() => actions)
+    .toContainEqual({
+      command: 'canvas_browser_action',
+      args: expect.objectContaining({ action: 'reload' })
+    })
+
+  await panUnderInspector(64)
+  await expect(more).toBeHidden()
+  const reveal = page.getByRole('button', { name: 'Bring browser into view', exact: true })
+  await reveal.click()
+  await expect(page.getByRole('button', { name: 'Reload browser', exact: true })).toBeVisible()
+})

@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { useDocumentVisibility, useEventListener, useMutationObserver } from '@vueuse/core'
-import { computed, nextTick, onScopeDispose, ref, shallowReactive, watch } from 'vue'
+import {
+  useDocumentVisibility,
+  useEventListener,
+  useMutationObserver,
+  useResizeObserver
+} from '@vueuse/core'
+import { isEqual } from 'es-toolkit'
+import { computed, nextTick, onScopeDispose, ref, shallowReactive, shallowRef, watch } from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
@@ -36,7 +42,10 @@ watch(documentSource, store.canvasBrowsers.invalidateDocumentHTML, { flush: 'syn
 const visibility = useDocumentVisibility()
 const overlay = ref(false)
 const presentationCovered = ref(false)
-const chromeGeometry = ref('')
+function measureChrome() {
+  return { viewport: canvasViewportRect(canvas), obstacles: canvasOverlayObstacles(canvas) }
+}
+const chromeGeometry = shallowRef(measureChrome())
 
 const browsers = computed(() => {
   if (!supportsCanvasBrowsers) return []
@@ -137,17 +146,27 @@ if (supportsCanvasBrowsers)
     if (presentBrowsers(store)) event.preventDefault()
   })
 
-if (supportsCanvasBrowsers)
+if (supportsCanvasBrowsers) {
+  function refreshChrome() {
+    if (!browsers.value.length) return
+    const geometry = measureChrome()
+    if (!isEqual(chromeGeometry.value, geometry)) chromeGeometry.value = geometry
+  }
+
+  watch(browsers, refreshChrome, { flush: 'post' })
+  useResizeObserver(() => canvas, refreshChrome)
+  useEventListener(window, 'resize', refreshChrome)
   useMutationObserver(
     document.body,
     () => {
       if (!browsers.value.length) return
       overlay.value = hasPreviewOverlay()
       presentationCovered.value = hasPreviewOverlay('browser-presentation')
-      chromeGeometry.value = JSON.stringify(canvasOverlayObstacles(canvas))
+      refreshChrome()
     },
     { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] }
   )
+}
 </script>
 
 <template>

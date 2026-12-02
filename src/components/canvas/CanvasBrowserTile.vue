@@ -25,7 +25,8 @@ import { presentBrowsers } from '@/app/browser-preview/canvas/presentation'
 import {
   CANVAS_BROWSER_HEADER_HEIGHT,
   CANVAS_BROWSER_MIN_WIDTH,
-  revealCanvasBrowser
+  revealCanvasBrowser,
+  visibleCanvasBrowserBounds
 } from '@/app/browser-preview/canvas/viewport'
 import { openCanvasBrowserSidebarKey } from '@/app/browser-preview/context'
 import { hasPreviewOverlay, previewDockViewport } from '@/app/browser-preview/dock'
@@ -49,6 +50,8 @@ import type { useCanvasBrowserDrag } from './useCanvasBrowserDrag'
 import { useCanvasBrowserFocusParking } from './useCanvasBrowserFocusParking'
 
 const COMPACT_HEADER_WIDTH = 256
+const TILE_BORDER_WIDTH = 1
+const REVEAL_BUTTON_WIDTH = 32
 
 const {
   browser,
@@ -65,7 +68,7 @@ const {
   canvas: HTMLCanvasElement
   view: ViewportTransform
   suspended: boolean
-  chromeGeometry: string
+  chromeGeometry: { viewport: Rect; obstacles: Rect[] }
   drag: ReturnType<typeof useCanvasBrowserDrag>
   readOnly: boolean
   presentationTarget?: HTMLElement
@@ -99,7 +102,36 @@ const canAttachStill = computed(
     status.value === 'ready' &&
     !suspended
 )
-const compact = computed(() => browser.width * view.zoom < COMPACT_HEADER_WIDTH)
+const tileBounds = computed(() => ({
+  x: browser.x * view.zoom + view.panX,
+  y: browser.y * view.zoom + view.panY,
+  width: browser.width * view.zoom,
+  height: browser.height * view.zoom
+}))
+const headerBounds = computed(() => {
+  const { x, y, width } = tileBounds.value
+  return visibleCanvasBrowserBounds(
+    {
+      x: x + TILE_BORDER_WIDTH,
+      y: y + TILE_BORDER_WIDTH,
+      width: width - 2 * TILE_BORDER_WIDTH,
+      height: CANVAS_BROWSER_HEADER_HEIGHT
+    },
+    chromeGeometry.viewport,
+    chromeGeometry.obstacles,
+    CANVAS_BROWSER_HEADER_HEIGHT
+  )
+})
+const headerWidth = computed(() => headerBounds.value?.width ?? 0)
+const compact = computed(() => headerWidth.value < COMPACT_HEADER_WIDTH - 2 * TILE_BORDER_WIDTH)
+const revealOnly = computed(
+  () => headerWidth.value < CANVAS_BROWSER_MIN_WIDTH - 2 * TILE_BORDER_WIDTH
+)
+const headerStyle = computed(() => ({
+  height: `${CANVAS_BROWSER_HEADER_HEIGHT}px`,
+  width: `${headerWidth.value}px`,
+  marginLeft: `${(headerBounds.value?.x ?? tileBounds.value.x) - tileBounds.value.x - TILE_BORDER_WIDTH}px`
+}))
 const body = useTemplateRef<HTMLElement>('body')
 const presentationBody = useTemplateRef<HTMLElement>('presentationBody')
 const presentationBounds = useElementBounding(presentationBody)
@@ -150,10 +182,10 @@ const revealFromLeadingEdge = computed(() => {
   return browserBounds.right.value > right
 })
 const style = computed(() => ({
-  left: `${browser.x * view.zoom + view.panX}px`,
-  top: `${browser.y * view.zoom + view.panY}px`,
-  width: `${browser.width * view.zoom}px`,
-  height: `${browser.height * view.zoom}px`
+  left: `${tileBounds.value.x}px`,
+  top: `${tileBounds.value.y}px`,
+  width: `${tileBounds.value.width}px`,
+  height: `${tileBounds.value.height}px`
 }))
 function presentationPlacement() {
   const body = presentationBody.value
@@ -556,12 +588,21 @@ onScopeDispose(() => {
     :style="style"
   >
     <div
+      v-if="headerWidth >= REVEAL_BUTTON_WIDTH"
       class="pointer-events-auto flex items-center gap-1 bg-panel px-2 data-[compact=true]:px-1"
       :data-compact="compact"
-      :style="{ height: `${CANVAS_BROWSER_HEADER_HEIGHT}px` }"
+      :style="headerStyle"
     >
+      <IconButton
+        v-if="revealOnly && !docked"
+        label="Bring browser into view"
+        size="sm"
+        @click="revealFromHeader"
+      >
+        <icon-lucide-scan class="size-3.5" />
+      </IconButton>
       <div
-        v-if="editingAddress"
+        v-else-if="editingAddress"
         class="min-w-0 flex-1"
         data-editor-input-surface
         @keydown.esc.stop.prevent="finishAddressEdit"
@@ -577,7 +618,7 @@ onScopeDispose(() => {
           @enter="submitBrowserAddress"
         />
       </div>
-      <template v-else>
+      <template v-else-if="!revealOnly">
         <Tip :label="compact ? `${browser.name} (${browser.url})` : browser.url">
           <span class="min-w-0 flex-1 truncate text-xs" @dblclick="presentBrowser">{{
             browser.name
