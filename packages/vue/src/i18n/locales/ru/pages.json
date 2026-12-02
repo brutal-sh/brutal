@@ -1,6 +1,8 @@
 {
   "newPage": "Новая страница",
   "rename": "Переименовать",
+  "copyPageId": "Копировать ID страницы",
+  "pageId": "ID страницы",
   "duplicatePage": "Дублировать страницу",
   "duplicatePageFailed": "Не удалось дублировать страницу.",
   "delete": "Удалить",

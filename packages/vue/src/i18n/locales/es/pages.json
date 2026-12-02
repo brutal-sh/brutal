@@ -1,6 +1,8 @@
 {
   "newPage": "Nueva página",
   "rename": "Renombrar",
+  "copyPageId": "Copiar ID de página",
+  "pageId": "ID de página",
   "duplicatePage": "Duplicar página",
   "duplicatePageFailed": "No se pudo duplicar la página.",
   "delete": "Eliminar",

@@ -1,6 +1,8 @@
 {
   "newPage": "新建页面",
   "rename": "重命名",
+  "copyPageId": "复制页面标识符",
+  "pageId": "页面标识符",
   "duplicatePage": "复制页面",
   "duplicatePageFailed": "无法复制此页面。",
   "delete": "删除",

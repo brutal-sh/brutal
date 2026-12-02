@@ -17,6 +17,8 @@ import { PageListRoot } from '@open-pencil/vue/primitives/PageList'
 import { useFlatReorderDrag } from '@open-pencil/vue/shared/drag'
 
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
+import { createTextClipboard } from '@/app/editor/clipboard/text'
+import { notificationMessages } from '@/app/i18n/notifications'
 import { presenceByPage } from '@/app/presence/registry'
 import { appPreferences } from '@/app/settings/preferences/store'
 import { toast } from '@/app/shell/ui'
@@ -39,6 +41,7 @@ const pageInput = templateRef<HTMLInputElement>('pageInput')
 const rename = useInlineRename((id, name) => pageActions.value?.rename(id, name))
 const panels = usePanelMessages()
 const pageMessages = usePageMessages()
+const copyText = createTextClipboard()
 const menuCls = useMenuUI({
   content: 'min-w-36',
   item: 'justify-start gap-2'
@@ -78,6 +81,14 @@ watch(pageInput, (input) => {
 function startRename(pg: PageItem, renamePage: (pageId: string, name: string) => void) {
   setPageActions(renamePage)
   rename.start(pg.id, pg.name)
+}
+
+async function copyPageId(pageId: string) {
+  try {
+    await copyText(pageId, pageMessages.value.pageId)
+  } catch {
+    toast.error(notificationMessages.get().clipboardAccessBlocked)
+  }
 }
 
 async function runPageAction(
@@ -203,6 +214,10 @@ function setupPageRowRef(
                   >
                     <icon-lucide-pencil :class="menuCls.icon" />
                     <span>{{ pageMessages.rename }}</span>
+                  </ContextMenuItem>
+                  <ContextMenuItem :class="menuCls.item" @select="copyPageId(pg.id)">
+                    <icon-lucide-hash :class="menuCls.icon" aria-hidden="true" />
+                    <span>{{ pageMessages.copyPageId }}</span>
                   </ContextMenuItem>
                   <ContextMenuItem
                     data-test-id="pages-context-duplicate"

@@ -1,6 +1,8 @@
 {
   "newPage": "Nowa strona",
   "rename": "Zmień nazwę",
+  "copyPageId": "Kopiuj ID strony",
+  "pageId": "ID strony",
   "duplicatePage": "Duplikuj stronę",
   "duplicatePageFailed": "Nie udało się zduplikować strony.",
   "delete": "Usuń",

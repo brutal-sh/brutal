@@ -5,6 +5,8 @@ import { i18n } from '#vue/i18n/create'
 export const pageMessageDefaults = {
   newPage: 'New page',
   rename: 'Rename',
+  copyPageId: 'Copy page ID',
+  pageId: 'page ID',
   duplicatePage: 'Duplicate page',
   duplicatePageFailed: 'Could not duplicate the page.',
   delete: 'Delete',
