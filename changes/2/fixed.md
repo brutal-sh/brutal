@@ -24,3 +24,4 @@
 - Fit imported designs to the canvas before displaying their first frame.
 - Keep browser resize diagnostics from covering the canvas with an error notification.
 - Start a five-browser presentation when more than five browsers are selected, and keep the full selection available when the presentation closes.
+- Keep compact browser controls visible when fitting a grid of small live previews to the canvas.
