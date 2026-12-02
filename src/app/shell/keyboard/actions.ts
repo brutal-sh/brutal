@@ -72,7 +72,7 @@ export function createKeyboardActions({
   }
 
   function escapeOrDeselect() {
-    if (store.canvasBrowsers.cancelActivePicker()) return
+    if (store.canvasBrowsers.cancelActivePicker('editor-escape')) return
     if (store.state.play) {
       store.stopPlay()
       return

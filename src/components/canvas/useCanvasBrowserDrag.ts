@@ -152,7 +152,20 @@ export function useCanvasBrowserDrag(
     }
   }
 
-  onScopeDispose(store.canvasBrowsers.registerPickerCancel(stop))
+  onScopeDispose(
+    store.canvasBrowsers.registerPickerCancel((source) => {
+      const drag = active.value
+      if (
+        source === 'editor-escape' &&
+        drag &&
+        !drag.importing &&
+        store.state.selectedIds.size > 0 &&
+        !store.state.selectedIds.has(drag.id)
+      )
+        return false
+      return stop()
+    })
+  )
   onScopeDispose(() => stop())
   return { activeId: computed(() => active.value?.id), toggle, stop, cancelled }
 }

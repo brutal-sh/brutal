@@ -1,4 +1,5 @@
 - Brutal opens its live website and desktop guides, and Help jumps directly to the documentation.
+- Use Escape to deselect an unrelated canvas layer and clear a picked browser element when returning from another live browser.
 - Include the exact Brutal beta version in exported diagnostics and chat traces.
 - Open Brutal guides from coding-agent and MCP settings and keep the upstream Cloud waitlist out of the Mac beta.
 - Copy Brutal room links that open the shared design in a browser on brutal.sh.

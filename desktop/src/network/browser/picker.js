@@ -26,6 +26,7 @@ function controlPicker(command) {
     let dragElement = null
     let dragAttribute = null
     let dragged = null
+    let pickedForDrag = null
     let drop = null
     const properties = [
       'display', 'position', 'top', 'right', 'bottom', 'left', 'z-index', 'flex-direction',
@@ -50,7 +51,8 @@ function controlPicker(command) {
       return path
     }
     function draw() {
-      const target = hovered?.isConnected ? hovered : selected?.isConnected ? selected : null
+      const picked = dragScope ? pickedForDrag : selected
+      const target = hovered?.isConnected ? hovered : picked?.isConnected ? picked : null
       cursor.textContent = suspended ? '' : dragScope ? 'html,html *{cursor:grab!important}' :
         picking ? 'html,html *{cursor:crosshair!important}' : ''
       host.style.display = suspended ? 'none' : 'block'
@@ -62,7 +64,7 @@ function controlPicker(command) {
       Object.assign(outline.style, {
         display: 'block', left: `${rect.x}px`, top: `${rect.y}px`,
         width: `${rect.width}px`, height: `${rect.height}px`,
-        outlineWidth: target === selected ? '1px' : '2px'
+        outlineWidth: target === picked ? '1px' : '2px'
       })
       label.textContent = tag(target)
       label.style.bottom = rect.top < 18 ? 'auto' : '100%'
@@ -135,6 +137,11 @@ function controlPicker(command) {
       event.preventDefault()
       event.stopImmediatePropagation()
       if (!dragScope) select(event.target)
+      else if (event.isTrusted && event.button === 0 && dragged) {
+        pickedForDrag = dragged.target
+        hovered = null
+        draw()
+      }
     }
     const keydown = event => {
       if (suspended || (!picking && !selected)) return
@@ -172,6 +179,7 @@ function controlPicker(command) {
       start(token) {
         releaseDraggable()
         dragged = null
+        pickedForDrag = null
         drop = null
         dragScope = token ? { token, url: location.href } : null
         picking = true; hovered = null; action = null; draw()
@@ -182,6 +190,12 @@ function controlPicker(command) {
       },
       cancelDrag(token) {
         if (dragScope?.token === token) this.stop()
+      },
+      cancelPickedDrag(token) {
+        if (dragScope?.token !== token || (!pickedForDrag?.isConnected && !dragged?.started))
+          return false
+        this.stop()
+        return true
       },
       selectIndex(index) { select(ancestors()[index]) },
       root() {

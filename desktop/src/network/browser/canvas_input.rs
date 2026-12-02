@@ -99,13 +99,63 @@ fn handle_escape(event: &NSEvent) -> bool {
     });
     if let Some((view, editor, drag, report)) = change.1 {
         if let Some(token) = drag {
-            picker::cancel_canvas_drag(&view, mtm, &token);
+            picker::cancel_canvas_drag(&view, mtm, &token, None::<fn()>);
             report(Escape::PickerCancelled { token });
-        } else if focus_editor(&window, editor.as_deref()) {
-            report(Escape::FocusReturned);
+        } else {
+            cancel_picked_siblings(&window, &view, mtm);
+            if focus_editor(&window, editor.as_deref()) {
+                report(Escape::FocusReturned);
+            }
         }
     }
     change.0
+}
+
+fn cancel_picked_siblings(window: &NSWindow, origin: &WKWebView, mtm: MainThreadMarker) {
+    let siblings: Vec<_> = INPUT.with_borrow(|input| {
+        input
+            .children
+            .iter()
+            .filter_map(|child| {
+                let token = child.drag.as_ref()?;
+                let view = child.view.load()?;
+                (!ptr::eq(&*view, origin)
+                    && !view.isHiddenOrHasHiddenAncestor()
+                    && view.window().is_some_and(|owner| ptr::eq(&*owner, window)))
+                .then(|| (view, token.clone()))
+            })
+            .collect()
+    });
+    for (view, token) in siblings {
+        let sibling = Weak::<WKWebView>::new(&view);
+        let current_token = token.clone();
+        picker::cancel_canvas_drag(
+            &view,
+            mtm,
+            &token,
+            Some(move || {
+                let Some(sibling) = sibling.load() else {
+                    return;
+                };
+                let report = INPUT.with_borrow_mut(|input| {
+                    let child = input.children.iter_mut().find(|child| {
+                        child.drag.as_ref() == Some(&current_token)
+                            && child
+                                .view
+                                .load()
+                                .is_some_and(|view| ptr::eq(&*view, &*sibling))
+                    })?;
+                    child.drag = None;
+                    Some(child.report.clone())
+                });
+                if let Some(report) = report {
+                    report(Escape::PickerCancelled {
+                        token: current_token.clone(),
+                    });
+                }
+            }),
+        );
+    }
 }
 
 fn focus_editor(window: &NSWindow, editor: Option<&WKWebView>) -> bool {
@@ -245,7 +295,7 @@ pub(super) fn navigation_started(view: &WKWebView) {
     });
     if let Some((token, report)) = cancelled {
         if let Some(mtm) = MainThreadMarker::new() {
-            picker::cancel_canvas_drag(view, mtm, &token);
+            picker::cancel_canvas_drag(view, mtm, &token, None::<fn()>);
         }
         report(Escape::PickerCancelled { token });
     }

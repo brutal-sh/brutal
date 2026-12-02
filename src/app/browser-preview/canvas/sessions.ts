@@ -167,7 +167,7 @@ export function createCanvasBrowserPool(editor: Editor) {
   const presentedIds = ref<readonly string[]>([])
   const sidebar = shallowRef<CanvasBrowserSidebar | null>(null)
   const textImports = shallowReactive(new Map<string, TextImport>())
-  let cancelPicker: (() => boolean) | undefined
+  let cancelPicker: ((source?: 'editor-escape') => boolean) | undefined
   let documentSource: (() => string | null) | undefined
 
   function invalidateDocumentHTML() {
@@ -280,14 +280,14 @@ export function createCanvasBrowserPool(editor: Editor) {
       }
     },
     invalidateDocumentHTML,
-    registerPickerCancel(cancel: () => boolean) {
+    registerPickerCancel(cancel: (source?: 'editor-escape') => boolean) {
       cancelPicker = cancel
       return () => {
         if (cancelPicker === cancel) cancelPicker = undefined
       }
     },
-    cancelActivePicker() {
-      return cancelPicker?.() ?? false
+    cancelActivePicker(source?: 'editor-escape') {
+      return cancelPicker?.(source) ?? false
     },
     adopt(id: string, url: string, session: CanvasBrowserSession) {
       close(id)

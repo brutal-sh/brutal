@@ -54,19 +54,38 @@ pub(super) fn cancel_canvas_drag(
     view: &objc2_web_kit::WKWebView,
     mtm: objc2::MainThreadMarker,
     token: &str,
+    picked_only: Option<impl Fn() + 'static>,
 ) {
-    use objc2_foundation::NSString;
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSError, NSNumber, NSString};
     use objc2_web_kit::WKContentWorld;
 
     let token = serde_json::Value::String(token.to_owned());
-    let script = format!("window.__openPenElementPicker?.cancelDrag({token})");
+    let method = if picked_only.is_some() {
+        "cancelPickedDrag"
+    } else {
+        "cancelDrag"
+    };
+    let script = format!("window.__openPenElementPicker?.{method}({token})");
+    let completion = picked_only.map(|on_cancel| {
+        RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+            if error.is_null()
+                && unsafe { value.as_ref() }
+                    .and_then(AnyObject::downcast_ref::<NSNumber>)
+                    .is_some_and(NSNumber::boolValue)
+            {
+                on_cancel();
+            }
+        })
+    });
     // The guest cannot change the picker in WebKit's isolated world.
     unsafe {
         view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
             &NSString::from_str(&script),
             None,
             &WKContentWorld::defaultClientWorld(mtm),
-            None,
+            completion.as_deref(),
         );
     }
 }
