@@ -36,7 +36,9 @@ it('keeps an exposed canvas browser animating at its original viewport size', as
         requestAnimationFrame(paint)
       </script>`)
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve)
+  })
   const location = server.address()
   assert.ok(location && typeof location !== 'string')
 
@@ -62,7 +64,7 @@ it('keeps an exposed canvas browser animating at its original viewport size', as
       },
       pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl, url)
     )
-    await (await $('button=Open browser')).click()
+    await $('button=Open browser').click()
     await browser.waitUntil(() => frames >= 2, { timeoutMsg: 'Initial browser did not render' })
     assert.equal(viewport, '360,148')
 
