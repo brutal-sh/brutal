@@ -34,6 +34,8 @@
   "temporaryDisableSnappingHint": "Mantén pulsada la tecla Control mientras arrastras para desactivar temporalmente el ajuste.",
   "navigation": "Navegación",
   "navigationDescription": "Controla cómo se mueve el lienzo al desplazarte y hacer zoom.",
+  "panMomentum": "Inercia del lienzo",
+  "panMomentumDescription": "El lienzo sigue moviéndose brevemente al soltarlo después de arrastrar.",
   "zoomSpeed": "Velocidad de zoom",
   "zoomSpeedDescription": "Cuánto amplía el lienzo cada paso de la rueda del ratón o cada gesto de pellizco en el trackpad.",
   "usage": "Uso",

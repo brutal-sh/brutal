@@ -45,6 +45,7 @@ import { releaseEditorCanvas } from '@/app/editor/canvas/surfaces'
 import { useFollowView } from '@/app/presence/follow-view'
 import { appRuntimeConfig } from '@/app/runtime/config'
 import { appPreferences } from '@/app/settings/preferences/store'
+import { animationsEnabled } from '@/app/shell/motion'
 import CommentsLayer from '@/components/comments/CommentsLayer.vue'
 import IssueMarkerTooltip from '@/components/design-check/IssueMarkerTooltip.vue'
 import PreparationOverlay from '@/components/preparation/canvas/PreparationOverlay.vue'
@@ -206,7 +207,8 @@ const {
   updatePaneCursor,
   activatePane,
   () => isActivePane.value,
-  () => appPreferences.value.navigation.zoomSpeed
+  () => appPreferences.value.navigation.zoomSpeed,
+  () => animationsEnabled.value && appPreferences.value.navigation.panMomentum
 )
 
 watch(isActivePane, (active) => {

@@ -66,6 +66,8 @@ export const settingsMessageDefaults = {
   temporaryDisableSnappingHint: 'Hold Control while dragging to temporarily disable snapping.',
   navigation: 'Navigation',
   navigationDescription: 'Control how the canvas moves when you scroll and zoom.',
+  panMomentum: 'Pan momentum',
+  panMomentumDescription: 'Keep the canvas moving briefly after you release a pan drag.',
   zoomSpeed: 'Zoom speed',
   zoomSpeedDescription: 'How far each mouse wheel step or trackpad pinch zooms the canvas.',
   usage: 'Usage',

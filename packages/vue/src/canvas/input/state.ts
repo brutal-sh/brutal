@@ -10,6 +10,7 @@ import { createCanvasPointer } from '#vue/canvas/pointer/use'
 import { createTextEditInput } from '#vue/canvas/text-edit/input'
 import { createCanvasTransformInput } from '#vue/canvas/transform/input'
 import { createClickCounter } from '#vue/shared/input/click-count'
+import { createPanMomentum } from '#vue/shared/input/pan/momentum'
 import { useSpaceHeld } from '#vue/shared/input/space-key'
 import type { DragState } from '#vue/shared/input/types'
 
@@ -25,6 +26,7 @@ export type CanvasInputOptions = {
   onActivate?: () => void
   isEnabled: () => boolean
   zoomSpeed: () => number
+  panMomentum: () => boolean
 }
 
 export type InputCoordinates = ReturnType<ReturnType<typeof createCanvasPointer>['getCoords']>
@@ -50,6 +52,10 @@ function createBaseInputState(options: CanvasInputOptions) {
   const valueEdit = createAutoLayoutValueEdit(options.editor)
   return {
     options,
+    panMomentum: createPanMomentum(
+      options.editor,
+      () => options.isEnabled() && options.panMomentum()
+    ),
     drag,
     canvasLabelEdit,
     cursorOverride,

@@ -34,6 +34,8 @@
   "temporaryDisableSnappingHint": "Przytrzymaj Control podczas przeciągania, aby tymczasowo wyłączyć przyciąganie.",
   "navigation": "Nawigacja",
   "navigationDescription": "Określ, jak porusza się obszar roboczy podczas przewijania i powiększania.",
+  "panMomentum": "Bezwładność obszaru roboczego",
+  "panMomentumDescription": "Po zakończeniu przeciągania obszar roboczy porusza się jeszcze przez chwilę.",
   "zoomSpeed": "Szybkość powiększania",
   "zoomSpeedDescription": "Jak bardzo każdy krok kółka myszy lub gest uszczypnięcia na gładziku powiększa obszar roboczy.",
   "usage": "Użycie",

@@ -34,6 +34,8 @@
   "temporaryDisableSnappingHint": "ドラッグ中にControlキーを押すと、スナップを一時的に無効にできます。",
   "navigation": "ナビゲーション",
   "navigationDescription": "スクロールやズーム時のキャンバスの動きを設定します。",
+  "panMomentum": "キャンバスの慣性",
+  "panMomentumDescription": "ドラッグを離した後も、キャンバスが少しの間動き続けます。",
   "zoomSpeed": "ズーム速度",
   "zoomSpeedDescription": "マウスホイール1段階やトラックパッドのピンチ1回でキャンバスをどれだけズームするか。",
   "usage": "使用状況",

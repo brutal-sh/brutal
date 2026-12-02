@@ -34,6 +34,8 @@
   "temporaryDisableSnappingHint": "Halte beim Ziehen die Strg-Taste gedrückt, um das Ausrichten vorübergehend zu deaktivieren.",
   "navigation": "Navigation",
   "navigationDescription": "Lege fest, wie sich die Leinwand beim Scrollen und Zoomen bewegt.",
+  "panMomentum": "Trägheit beim Verschieben",
+  "panMomentumDescription": "Die Leinwand bewegt sich nach dem Loslassen noch kurz weiter.",
   "zoomSpeed": "Zoomgeschwindigkeit",
   "zoomSpeedDescription": "Wie weit jeder Mausradschritt oder jede Trackpad-Zoomgeste die Leinwand zoomt.",
   "usage": "Nutzung",

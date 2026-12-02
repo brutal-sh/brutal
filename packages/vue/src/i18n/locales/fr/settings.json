@@ -34,6 +34,8 @@
   "temporaryDisableSnappingHint": "Maintenez la touche Contrôle pendant le déplacement pour désactiver temporairement l’alignement.",
   "navigation": "Navigation",
   "navigationDescription": "Contrôlez le déplacement du canevas lors du défilement et du zoom.",
+  "panMomentum": "Inertie du canevas",
+  "panMomentumDescription": "Le canevas continue brièvement de bouger après la fin du glissement.",
   "zoomSpeed": "Vitesse du zoom",
   "zoomSpeedDescription": "L’ampleur du zoom à chaque cran de molette ou pincement sur le trackpad.",
   "usage": "Utilisation",

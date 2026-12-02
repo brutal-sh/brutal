@@ -53,7 +53,8 @@ function bindEditorLifecycle(s: CanvasInputState) {
   const stopTool = editor.onEditorEvent('tool:changed', () => {
     if (!isEnabled()) return
     editor.setMeasurementMode('off')
-    cancelPointerInteraction(s)
+    // Releasing Space restores the preceding tool after the pan has already ended.
+    cancelPointerInteraction(s, s.drag.value !== null)
   })
   const stopReadOnly = editor.onEditorEvent('document:read-only-changed', (readOnly) => {
     if (!readOnly) return
@@ -64,6 +65,7 @@ function bindEditorLifecycle(s: CanvasInputState) {
   const stopPlay = (['selection:changed', 'page:changed', 'graph:replaced'] as const).map((event) =>
     editor.onEditorEvent(event, () => {
       const type = s.drag.value?.type
+      if (event !== 'selection:changed') s.panMomentum.cancel()
       if (
         type === 'draw' ||
         type === 'sticky-draw' ||
@@ -107,7 +109,11 @@ function publicActions(s: CanvasInputState) {
 
 export function bindCanvasInput(s: CanvasInputState) {
   const { canvasRef, editor, zoomSpeed } = s.options
-  const down = (e: MouseEvent) => onMouseDown(s, e)
+  const down = (e: MouseEvent) => {
+    s.panMomentum.cancel()
+    onMouseDown(s, e)
+    if (s.drag.value?.type === 'pan') s.panMomentum.sample(e.clientX, e.clientY, performance.now())
+  }
   const move = (e: MouseEvent) => onMouseMove(s, e)
   const up = () => onMouseUp(s)
   useEventListener(canvasRef, 'pointerdown', (e) => onPointerDown(s, e))
@@ -134,6 +140,6 @@ export function bindCanvasInput(s: CanvasInputState) {
     { capture: true }
   )
   bindEditorLifecycle(s)
-  setupPanZoom(canvasRef, editor, s.drag, down, move, up, zoomSpeed)
+  setupPanZoom(canvasRef, editor, s.drag, down, move, up, zoomSpeed, s.panMomentum)
   return publicActions(s)
 }

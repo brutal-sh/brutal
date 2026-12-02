@@ -11,7 +11,8 @@ type CanvasInputArguments = [
   onActivate?: CanvasInputOptions['onActivate'],
   isEnabled?: CanvasInputOptions['isEnabled'],
   /** How far wheel and pinch zoom move per event; 1 is the default rate. */
-  zoomSpeed?: CanvasInputOptions['zoomSpeed']
+  zoomSpeed?: CanvasInputOptions['zoomSpeed'],
+  panMomentum?: CanvasInputOptions['panMomentum']
 ]
 
 /**
@@ -28,7 +29,8 @@ export function useCanvasInput(
     onCursorMove,
     onActivate,
     isEnabled = () => true,
-    zoomSpeed = () => 1
+    zoomSpeed = () => 1,
+    panMomentum = () => false
   ]: CanvasInputArguments
 ) {
   const state = createCanvasInputState({
@@ -40,7 +42,8 @@ export function useCanvasInput(
     onCursorMove,
     onActivate,
     isEnabled,
-    zoomSpeed
+    zoomSpeed,
+    panMomentum
   })
   return bindCanvasInput(state)
 }

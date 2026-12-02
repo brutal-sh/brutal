@@ -34,6 +34,8 @@
   "temporaryDisableSnappingHint": "Tieni premuto Control durante il trascinamento per disattivare temporaneamente l’aggancio.",
   "navigation": "Navigazione",
   "navigationDescription": "Controlla come si muove la tela quando scorri e fai zoom.",
+  "panMomentum": "Inerzia della tela",
+  "panMomentumDescription": "La tela continua a muoversi brevemente dopo il rilascio del trascinamento.",
   "zoomSpeed": "Velocità dello zoom",
   "zoomSpeedDescription": "Quanto ingrandisce la tela ogni scatto della rotellina o pizzico sul trackpad.",
   "usage": "Utilizzo",

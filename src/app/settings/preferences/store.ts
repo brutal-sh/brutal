@@ -103,6 +103,7 @@ export interface AppPreferences {
   }
   navigation: {
     zoomSpeed: ZoomSpeed
+    panMomentum: boolean
   }
   rendering: {
     canvasMode: CanvasRenderingMode
@@ -133,7 +134,7 @@ export const DEFAULT_APP_PREFERENCES: Readonly<AppPreferences> = {
   editing: {
     snapping: { ...DEFAULT_SNAPPING_PREFERENCES }
   },
-  navigation: { zoomSpeed: 1 },
+  navigation: { zoomSpeed: 1, panMomentum: true },
   rendering: { canvasMode: 'retained' },
   designCheck: { showOnCanvas: true, preset: 'recommended', disabledRules: [] },
   comments: {
@@ -198,7 +199,8 @@ const appPreferencesSchema = section({
     })
   }),
   navigation: section({
-    zoomSpeed: v.fallback(v.picklist(ZOOM_SPEEDS), defaults.navigation.zoomSpeed)
+    zoomSpeed: v.fallback(v.picklist(ZOOM_SPEEDS), defaults.navigation.zoomSpeed),
+    panMomentum: v.fallback(v.boolean(), defaults.navigation.panMomentum)
   }),
   rendering: section({
     canvasMode: v.fallback(v.picklist(CANVAS_RENDERING_MODES), defaults.rendering.canvasMode)
@@ -308,8 +310,11 @@ export function updateCanvasRenderingMode(canvasMode: CanvasRenderingMode): void
   }
 }
 
-export function updateZoomSpeed(zoomSpeed: ZoomSpeed): void {
-  appPreferences.value = { ...appPreferences.value, navigation: { zoomSpeed } }
+export function updateNavigationPreferences(changes: Partial<AppPreferences['navigation']>): void {
+  appPreferences.value = {
+    ...appPreferences.value,
+    navigation: { ...appPreferences.value.navigation, ...changes }
+  }
 }
 
 export function updateSnappingPreferences(changes: Partial<SnappingPreferences>): void {

@@ -37,6 +37,7 @@ export function bindEscape(s: CanvasInputState) {
     'keydown',
     (event) => {
       if (event.code !== 'Escape' || event.isComposing || !isEnabled()) return
+      s.panMomentum.cancel()
       const type = s.drag.value?.type
       // A vector edit marquee keeps its path open through Escape.
       const swallowed = type === 'edit-marquee'

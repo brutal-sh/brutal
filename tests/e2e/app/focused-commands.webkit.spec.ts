@@ -151,3 +151,48 @@ test('native button activation retains Enter and Space while canvas Space still 
   expect(await activeTool()).toBe('SELECT')
   canvas.assertNoErrors()
 })
+
+test('pan momentum follows the release and the setting persists across a reload', async ({
+  page
+}) => {
+  await page.goto('/?test')
+  const canvas = new CanvasHelper(page)
+  await canvas.waitForInit()
+  const panX = () => page.evaluate(() => window.openPencil?.getStore?.().state.panX ?? 0)
+
+  async function dragPan() {
+    const before = await panX()
+    await page.mouse.click(500, 400)
+    await page.keyboard.down('Space')
+    await page.mouse.move(500, 400)
+    await page.mouse.down()
+    await page.mouse.move(620, 400, { steps: 4 })
+    const atRelease = await panX()
+    await page.mouse.up()
+    await page.keyboard.up('Space')
+    expect(atRelease).toBeGreaterThan(before + 60)
+    return atRelease
+  }
+
+  const releaseWithMomentum = await dragPan()
+  await expect.poll(panX).toBeGreaterThan(releaseWithMomentum + 3)
+
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+,' : 'Control+,')
+  await page.getByTestId('settings-section-editor').click()
+  const setting = page.getByRole('switch', { name: 'Pan momentum', exact: true })
+  await expect(setting).toBeChecked()
+  await setting.click()
+  await expect(setting).not.toBeChecked()
+
+  await page.reload()
+  await canvas.waitForInit()
+  const releaseWithoutMomentum = await dragPan()
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, 300)
+      })
+  )
+  expect(await panX()).toBe(releaseWithoutMomentum)
+  canvas.assertNoErrors()
+})
