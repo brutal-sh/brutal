@@ -15,9 +15,9 @@ import { chooseDocumentHTML, discardDocumentHTML } from '@/app/browser-preview/d
 import { validateExtractedPage } from '@/app/browser-preview/dom/schema'
 import { browserPickerSchema } from '@/app/browser-preview/picker/schema'
 import {
-  canvasBrowserEscapeSchema,
+  canvasBrowserInputSchema,
   captureBytes,
-  type CanvasBrowserEscape
+  type CanvasBrowserInput
 } from '@/app/browser-preview/schema'
 import type { EditorStore } from '@/app/editor/active-store'
 import { IS_TAURI } from '@/constants'
@@ -251,8 +251,8 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
           await call('canvas_browser_sync', {
             url,
             placement,
-            ...(keepMediaPlaying ? { keepMediaPlaying } : {}),
-            ...(placement && request ? { documentRequestId: request } : {})
+            keepMediaPlaying,
+            documentRequestId: placement ? request : undefined
           })
           appliedPosition = position
         } catch (reason) {
@@ -282,7 +282,7 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
     },
     async listen(
       onStatus: (status: CanvasBrowserStatus) => void,
-      onEscape: (event: CanvasBrowserEscape) => void,
+      onInput: (event: CanvasBrowserInput) => void,
       onLink: (url: string) => void
     ): Promise<UnlistenFn> {
       const stops: UnlistenFn[] = []
@@ -301,10 +301,10 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
           })
         )
         stops.push(
-          await listen<unknown>(`canvas-browser-escape:${session}`, ({ payload }) => {
+          await listen<unknown>(`canvas-browser-input:${session}`, ({ payload }) => {
             if (disposed) return
-            const result = v.safeParse(canvasBrowserEscapeSchema, payload)
-            if (result.success) onEscape(result.output)
+            const result = v.safeParse(canvasBrowserInputSchema, payload)
+            if (result.success) onInput(result.output)
           })
         )
         stops.push(

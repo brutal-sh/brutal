@@ -8,7 +8,7 @@ import {
 } from '@open-pencil/scene-graph/plugin-data'
 
 import { createBrowserBackdrop } from '@/app/browser-preview/backdrop'
-import type { CanvasBrowserEscape } from '@/app/browser-preview/schema'
+import type { CanvasBrowserInput } from '@/app/browser-preview/schema'
 
 import {
   createCanvasBrowserSession,
@@ -18,7 +18,7 @@ import {
   type CanvasBrowserStatus
 } from './layers'
 
-type EscapeHandler = (event: CanvasBrowserEscape) => void
+type InputHandler = (event: CanvasBrowserInput) => void
 type LinkHandler = (url: string) => void
 type TextImport = {
   browserId: string
@@ -47,7 +47,7 @@ function createEntry(
   let initialWorktreeReveal = !!prepared?.worktree
   let owner: symbol | undefined
   let listening: ReturnType<typeof native.listen> | undefined
-  let handlers: { escape: EscapeHandler; openLink: LinkHandler } | undefined
+  let handlers: { input: InputHandler; openLink: LinkHandler } | undefined
   let permission: Promise<boolean> | undefined
   let permissionRevision = 0
   const live = local
@@ -121,15 +121,15 @@ function createEntry(
           initialWorktreeReveal = false
           return true
         },
-        listen(escape: EscapeHandler, openLink: LinkHandler) {
+        listen(input: InputHandler, openLink: LinkHandler) {
           if (owner !== token) return undefined
-          handlers = { escape, openLink }
+          handlers = { input, openLink }
           listening ??= session
             .listen(
               (next) => {
                 status.value = next
               },
-              (event) => handlers?.escape(event),
+              (event) => handlers?.input(event),
               (url) => handlers?.openLink(url)
             )
             .catch((reason: unknown) => {
@@ -164,6 +164,7 @@ function createEntry(
 export function createCanvasBrowserPool(editor: Editor) {
   const entries = new Map<string, ReturnType<typeof createEntry>>()
   const generation = ref(0)
+  const focusedId = shallowRef<string>()
   const presentedIds = ref<readonly string[]>([])
   const sidebar = shallowRef<CanvasBrowserSidebar | null>(null)
   const textImports = shallowReactive(new Map<string, TextImport>())
@@ -208,6 +209,7 @@ export function createCanvasBrowserPool(editor: Editor) {
   }
 
   function close(id: string) {
+    if (focusedId.value === id) focusedId.value = undefined
     if (sidebar.value?.id === id) closeSidebar()
     textImports.delete(id)
     const entry = entries.get(id)
@@ -243,6 +245,7 @@ export function createCanvasBrowserPool(editor: Editor) {
   return {
     generation,
     presentedIds,
+    focusedId,
     sidebar,
     openSidebar,
     closeSidebar,

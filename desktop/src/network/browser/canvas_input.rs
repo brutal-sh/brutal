@@ -1,4 +1,4 @@
-//! Route Escape before an owned canvas browser can send it to the page.
+//! Observe interaction with canvas browsers and handle Escape before the page receives it.
 
 use block2::RcBlock;
 use objc2::{
@@ -17,7 +17,8 @@ const ESCAPE_KEY_CODE: u16 = 53;
 
 #[derive(Clone, serde::Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
-enum Escape {
+enum Input {
+    Focused,
     PickerCancelled { token: String },
     FocusReturned,
 }
@@ -25,7 +26,7 @@ enum Escape {
 struct Child {
     view: Weak<WKWebView>,
     drag: Option<String>,
-    report: Rc<dyn Fn(Escape)>,
+    report: Rc<dyn Fn(Input)>,
 }
 
 #[derive(Default)]
@@ -100,15 +101,39 @@ fn handle_escape(event: &NSEvent) -> bool {
     if let Some((view, editor, drag, report)) = change.1 {
         if let Some(token) = drag {
             picker::cancel_canvas_drag(&view, mtm, &token, None::<fn()>);
-            report(Escape::PickerCancelled { token });
+            report(Input::PickerCancelled { token });
         } else {
             cancel_picked_siblings(&window, &view, mtm);
             if focus_editor(&window, editor.as_deref()) {
-                report(Escape::FocusReturned);
+                report(Input::FocusReturned);
             }
         }
     }
     change.0
+}
+
+fn report_focused_browser(event: &NSEvent) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let Some(responder) = event
+        .window(mtm)
+        .filter(|window| window.attachedSheet().is_none())
+        .and_then(|window| window.firstResponder())
+        .and_then(|responder| responder.downcast::<NSView>().ok())
+    else {
+        return;
+    };
+    let report = INPUT.with_borrow(|input| {
+        input.children.iter().find_map(|child| {
+            let view = child.view.load()?;
+            (!view.isHiddenOrHasHiddenAncestor() && responder.isDescendantOf(&view))
+                .then(|| child.report.clone())
+        })
+    });
+    if let Some(report) = report {
+        report(Input::Focused);
+    }
 }
 
 fn cancel_picked_siblings(window: &NSWindow, origin: &WKWebView, mtm: MainThreadMarker) {
@@ -149,7 +174,7 @@ fn cancel_picked_siblings(window: &NSWindow, origin: &WKWebView, mtm: MainThread
                     Some(child.report.clone())
                 });
                 if let Some(report) = report {
-                    report(Escape::PickerCancelled {
+                    report(Input::PickerCancelled {
                         token: current_token.clone(),
                     });
                 }
@@ -175,13 +200,18 @@ pub(super) async fn attach(view: &Webview, editor: &Webview, session: &str) -> R
     .await?;
     let app = editor.app_handle().clone();
     let editor_target = EventTarget::webview(editor.label().to_owned());
-    let event = format!("canvas-browser-escape:{session}");
+    let event = format!("canvas-browser-input:{session}");
     viewport::with_view(view, move |view, _| {
         INPUT.with_borrow_mut(|input| {
             if input.monitor.is_none() {
                 let handler = RcBlock::new(move |event: ptr::NonNull<NSEvent>| {
                     // AppKit runs the block on the main thread with a live event.
-                    if handle_escape(unsafe { event.as_ref() }) {
+                    let native = unsafe { event.as_ref() };
+                    if native.r#type() == NSEventType::LeftMouseUp {
+                        report_focused_browser(native);
+                        return event.as_ptr();
+                    }
+                    if handle_escape(native) {
                         ptr::null_mut()
                     } else {
                         event.as_ptr()
@@ -189,7 +219,7 @@ pub(super) async fn attach(view: &Webview, editor: &Webview, session: &str) -> R
                 });
                 input.monitor = unsafe {
                     NSEvent::addLocalMonitorForEventsMatchingMask_handler(
-                        NSEventMask::KeyDown | NSEventMask::KeyUp,
+                        NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::LeftMouseUp,
                         &handler,
                     )
                 };
@@ -297,6 +327,6 @@ pub(super) fn navigation_started(view: &WKWebView) {
         if let Some(mtm) = MainThreadMarker::new() {
             picker::cancel_canvas_drag(view, mtm, &token, None::<fn()>);
         }
-        report(Escape::PickerCancelled { token });
+        report(Input::PickerCancelled { token });
     }
 }

@@ -31,7 +31,7 @@ import { openCanvasBrowserSidebarKey } from '@/app/browser-preview/context'
 import { hasPreviewOverlay, previewDockViewport } from '@/app/browser-preview/dock'
 import {
   previewInputURL,
-  type CanvasBrowserEscape,
+  type CanvasBrowserInput,
   type PreviewPreset
 } from '@/app/browser-preview/schema'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
@@ -46,6 +46,7 @@ import Tip from '@/components/ui/overlay/Tip.vue'
 import CanvasBrowserPresentationView from './CanvasBrowserPresentationView.vue'
 import CanvasBrowserTileMenu from './CanvasBrowserTileMenu.vue'
 import type { useCanvasBrowserDrag } from './useCanvasBrowserDrag'
+import { useCanvasBrowserFocusParking } from './useCanvasBrowserFocusParking'
 
 const COMPACT_HEADER_WIDTH = 256
 
@@ -75,6 +76,7 @@ const store = useEditorStore()
 const activeStore = useActiveEditorStoreRef()
 const lease = store.canvasBrowsers.acquire(browser.id, browser.url)
 const { live, status, session, backdrop } = lease
+const { focusedId } = store.canvasBrowsers
 const openSidebar = inject(openCanvasBrowserSidebarKey, undefined)
 const { isMobile } = useViewportKind()
 const docked = computed(() => store.canvasBrowsers.sidebar.value?.id === browser.id)
@@ -106,6 +108,21 @@ const local = computed(() => isDocumentRelativeBrowserAddress(browser.url))
 const addressDraft = ref<string | number>(browser.url)
 const editingAddress = ref(false)
 const addressField = useTemplateRef<InstanceType<typeof AppInput>>('addressField')
+const { parked: parkedAfterFocusSwitch, reset: resetFocusParking } = useCanvasBrowserFocusParking(
+  browser.id,
+  focusedId,
+  () =>
+    activeStore.value === store &&
+    live.value &&
+    placed.value &&
+    !docked.value &&
+    !local.value &&
+    !presentationTarget &&
+    !suspended &&
+    status.value === 'ready' &&
+    drag.activeId.value !== browser.id &&
+    !editingAddress.value
+)
 let openedLocalForPresentation = false
 watch(
   () => presentationTarget,
@@ -121,7 +138,11 @@ const canvasBounds = useElementBounding(() => canvas)
 const browserBounds = useElementBounding(body)
 const canReveal = computed(
   () =>
-    !docked.value && live.value && (!placed.value || !!appliedPlacement.value?.clip) && !suspended
+    !docked.value &&
+    live.value &&
+    !parkedAfterFocusSwitch.value &&
+    (!placed.value || !!appliedPlacement.value?.clip) &&
+    !suspended
 )
 const revealFromLeadingEdge = computed(() => {
   const clip = appliedPlacement.value?.clip
@@ -134,30 +155,34 @@ const style = computed(() => ({
   width: `${browser.width * view.zoom}px`,
   height: `${browser.height * view.zoom}px`
 }))
+function presentationPlacement() {
+  const body = presentationBody.value
+  if (
+    !body ||
+    presentationSuspended ||
+    hasPreviewOverlay('browser-presentation') ||
+    (local.value && !live.value)
+  )
+    return null
+  const placement = previewDockViewport({
+    rect: body.getBoundingClientRect(),
+    preset: preset.value,
+    windowWidth: window.innerWidth,
+    windowHeight: window.innerHeight,
+    zoom: 1
+  })
+  return placement && { bounds: placement.bounds, viewport: placement.viewport }
+}
+
 function placementAfterReveal() {
   if (docked.value) {
     appliedPlacement.value = null
     return undefined
   }
-  if (presentationTarget) {
-    const body = presentationBody.value
-    if (
-      !body ||
-      presentationSuspended ||
-      hasPreviewOverlay('browser-presentation') ||
-      (local.value && !live.value)
-    )
-      return null
-    const placement = previewDockViewport({
-      rect: body.getBoundingClientRect(),
-      preset: preset.value,
-      windowWidth: window.innerWidth,
-      windowHeight: window.innerHeight,
-      zoom: 1
-    })
-    return placement && { bounds: placement.bounds, viewport: placement.viewport }
-  }
-  const visibleBody = live.value && !suspended && !hasPreviewOverlay() ? body.value : null
+  if (presentationTarget) return presentationPlacement()
+  const showBrowser = live.value && !suspended && !hasPreviewOverlay()
+  if (showBrowser && parkedAfterFocusSwitch.value) return 'offscreen'
+  const visibleBody = showBrowser ? body.value : null
   if (!visibleBody) return null
   const placement = canvasBrowserPlacement(
     visibleBody.getBoundingClientRect(),
@@ -187,6 +212,7 @@ let requested = 0
 let running = false
 let disposed = false
 let pickerAfterMenu = false
+let restoreBrowserFocus = false
 let stillRevision = 0
 watch([canAttachStill, () => store.state.currentPageId], () => stillRevision++, { flush: 'sync' })
 
@@ -213,7 +239,31 @@ async function attachBrowserStill() {
   }
 }
 
-function handleBrowserEscape(event: CanvasBrowserEscape) {
+watch(live, (opened) => {
+  if (opened) return
+  restoreBrowserFocus = false
+  resetFocusParking()
+})
+
+function wakeParkedBrowser() {
+  if (!parkedAfterFocusSwitch.value) return
+  restoreBrowserFocus = true
+  focusedId.value = browser.id
+  resetFocusParking()
+}
+
+function handleBrowserInput(event: CanvasBrowserInput) {
+  if (event.kind === 'focused') {
+    if (
+      ownsPlacement() &&
+      placed.value &&
+      !suspended &&
+      !presentationTarget &&
+      activeStore.value === store
+    )
+      focusedId.value = browser.id
+    return
+  }
   if (event.kind === 'picker-cancelled') {
     drag.cancelled(browser.id, event.token)
     return
@@ -231,6 +281,27 @@ function openLinkOnCanvas(url: string) {
     placeLiveCanvasBrowser(store, url)
 }
 
+async function applyPlacement(placement: CanvasBrowserPlacement | null) {
+  const wasPlaced = placed.value
+  appliedPlacement.value = placement
+  error.value = ''
+  if (wasPlaced && !placement) refreshParkedStill()
+  if (placement && restoreBrowserFocus) {
+    restoreBrowserFocus = false
+    if (
+      !presentationTarget &&
+      !failed.value &&
+      activeStore.value === store &&
+      focusedId.value === browser.id
+    )
+      await session.action('focus')
+  }
+  if (pickerAfterMenu && !presentationTarget && !suspended && !hasPreviewOverlay()) {
+    pickerAfterMenu = false
+    if (placement && !failed.value && !readOnly) togglePicker()
+  }
+}
+
 function scheduleSync() {
   if (disposed || running || frame) return
   frame = requestAnimationFrame(async () => {
@@ -242,19 +313,10 @@ function scheduleSync() {
       if (position === undefined) return
       const placement = position === 'offscreen' ? null : position
       if (!placement) drag.stop(browser.id)
-      if (placement) await lease.listen(handleBrowserEscape, openLinkOnCanvas)
+      if (placement) await lease.listen(handleBrowserInput, openLinkOnCanvas)
       if (!ownsPlacement()) return
       await session.sync(position)
-      if (ownsPlacement() && revision === requested) {
-        const wasPlaced = placed.value
-        appliedPlacement.value = placement
-        error.value = ''
-        if (wasPlaced && !placement) refreshParkedStill()
-        if (pickerAfterMenu && !presentationTarget && !suspended && !hasPreviewOverlay()) {
-          pickerAfterMenu = false
-          if (placement && !failed.value && !readOnly) togglePicker()
-        }
-      }
+      if (ownsPlacement() && revision === requested) await applyPlacement(placement)
     } catch (reason) {
       if (!disposed) {
         pickerAfterMenu = false
@@ -271,6 +333,7 @@ function scheduleSync() {
 watch(
   [
     live,
+    parkedAfterFocusSwitch,
     docked,
     () => suspended,
     () => chromeGeometry,
@@ -631,6 +694,15 @@ onScopeDispose(() => {
         alt=""
         draggable="false"
         class="absolute inset-0 size-full object-fill"
+      />
+      <button
+        v-if="parkedAfterFocusSwitch && !placed && !suspended && !docked"
+        type="button"
+        class="pointer-events-auto absolute inset-0 cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        :aria-label="`Resume ${browser.name}`"
+        data-editor-input-surface
+        @pointerdown.stop
+        @click.stop="wakeParkedBrowser"
       />
       <p v-if="error" role="status" class="m-2 text-xs text-muted">{{ error }}</p>
     </div>

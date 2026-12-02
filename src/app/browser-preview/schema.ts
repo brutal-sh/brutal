@@ -121,11 +121,12 @@ export const previewStatusSchema = v.object({
 })
 export type PreviewStatus = v.InferOutput<typeof previewStatusSchema>
 
-export const canvasBrowserEscapeSchema = v.variant('kind', [
+export const canvasBrowserInputSchema = v.variant('kind', [
   v.object({ kind: v.literal('picker-cancelled'), token: v.pipe(v.string(), v.uuid()) }),
-  v.object({ kind: v.literal('focus-returned') })
+  v.object({ kind: v.literal('focus-returned') }),
+  v.object({ kind: v.literal('focused') })
 ])
-export type CanvasBrowserEscape = v.InferOutput<typeof canvasBrowserEscapeSchema>
+export type CanvasBrowserInput = v.InferOutput<typeof canvasBrowserInputSchema>
 
 export function captureBytes(input: unknown): Uint8Array<ArrayBuffer> {
   if (!(input instanceof ArrayBuffer)) throw new Error('The browser returned an invalid image.')
