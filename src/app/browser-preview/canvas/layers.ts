@@ -22,7 +22,11 @@ import {
 import type { EditorStore } from '@/app/editor/active-store'
 import { IS_TAURI } from '@/constants'
 
-import { MAX_BROWSER_VIEW_HEIGHT, MAX_BROWSER_VIEW_WIDTH } from './viewport'
+import {
+  MAX_BROWSER_VIEW_HEIGHT,
+  MAX_BROWSER_VIEW_WIDTH,
+  visibleCanvasBrowserBounds
+} from './viewport'
 
 export const supportsCanvasBrowsers = IS_TAURI && platform() === 'macos'
 
@@ -83,10 +87,11 @@ export function placeLiveCanvasBrowser(store: EditorStore, url: string) {
 
 export interface CanvasBrowserPlacement {
   bounds: Rect
+  clip?: Rect
   viewport: Pick<Rect, 'width' | 'height'>
 }
 
-/** Use the fully visible rectangle at first so the native view never covers editor chrome. */
+/** Keep the page layout fixed while clipping the native view to the exposed canvas. */
 export function canvasBrowserPlacement(
   body: DOMRect,
   canvas: DOMRect,
@@ -95,25 +100,35 @@ export function canvasBrowserPlacement(
 ): CanvasBrowserPlacement | null {
   const { x, y, width, height } = body
   if (
-    x < Math.max(0, canvas.left) ||
-    y < Math.max(0, canvas.top) ||
-    body.right > Math.min(window.innerWidth, canvas.right) ||
-    body.bottom > Math.min(window.innerHeight, canvas.bottom) ||
     width < 1 ||
     width > MAX_BROWSER_VIEW_WIDTH ||
     height < 1 ||
     height > MAX_BROWSER_VIEW_HEIGHT ||
-    viewport.height < 1 ||
-    obstacles.some(
-      (obstacle) =>
-        x < canvas.x + obstacle.x + obstacle.width &&
-        x + width > canvas.x + obstacle.x &&
-        y < canvas.y + obstacle.y + obstacle.height &&
-        y + height > canvas.y + obstacle.y
-    )
+    viewport.height < 1
   )
     return null
-  return { bounds: { x, y, width, height }, viewport }
+  const bounds = { x, y, width, height }
+  const left = Math.max(0, canvas.left)
+  const top = Math.max(0, canvas.top)
+  const clip = visibleCanvasBrowserBounds(
+    bounds,
+    {
+      x: left,
+      y: top,
+      width: Math.min(window.innerWidth, canvas.right) - left,
+      height: Math.min(window.innerHeight, canvas.bottom) - top
+    },
+    obstacles.map((obstacle) => ({
+      ...obstacle,
+      x: obstacle.x + canvas.x,
+      y: obstacle.y + canvas.y
+    }))
+  )
+  if (!clip) return null
+  if (clip.x === x && clip.y === y && clip.width === width && clip.height === height) {
+    return { bounds, viewport }
+  }
+  return { bounds, viewport, clip }
 }
 
 type CanvasBrowserAction = 'back' | 'forward' | 'reload' | 'focus' | 'close'

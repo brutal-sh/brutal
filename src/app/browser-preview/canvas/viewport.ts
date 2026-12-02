@@ -32,16 +32,15 @@ function withoutObstacle(area: Rect, obstacle: Rect): Rect[] {
     { ...area, x: overlapRight, width: right - overlapRight },
     { ...area, height: overlapTop - area.y },
     { ...area, y: overlapBottom, height: bottom - overlapBottom }
-  ].filter(
-    (piece) =>
-      piece.width >= CANVAS_BROWSER_MIN_WIDTH && piece.height > CANVAS_BROWSER_HEADER_HEIGHT
-  )
+  ]
 }
 
-function browserAreas(viewport: Rect, obstacles: Rect[]) {
+function browserAreas(viewport: Rect, obstacles: Rect[], minWidth: number, minHeight: number) {
   return obstacles.reduce(
     (areas, obstacle) => {
-      const pieces = areas.flatMap((area) => withoutObstacle(area, obstacle))
+      const pieces = areas
+        .flatMap((area) => withoutObstacle(area, obstacle))
+        .filter((piece) => piece.width >= minWidth && piece.height >= minHeight)
       return pieces.filter(
         (piece, index) =>
           !pieces.some(
@@ -54,6 +53,25 @@ function browserAreas(viewport: Rect, obstacles: Rect[]) {
     },
     [viewport]
   )
+}
+
+/** Find the largest rectangle that can show the native page without covering editor controls. */
+export function visibleCanvasBrowserBounds(
+  browser: Rect,
+  viewport: Rect,
+  obstacles: Rect[]
+): Rect | null {
+  const x = Math.max(browser.x, viewport.x)
+  const y = Math.max(browser.y, viewport.y)
+  const width = Math.min(browser.x + browser.width, viewport.x + viewport.width) - x
+  const height = Math.min(browser.y + browser.height, viewport.y + viewport.height) - y
+  if (width < 1 || height < 1) return null
+
+  let visible: Rect | null = null
+  for (const area of browserAreas({ x, y, width, height }, obstacles, 1, 1)) {
+    if (!visible || area.width * area.height > visible.width * visible.height) visible = area
+  }
+  return visible
 }
 
 function fittedBrowserZoom(browser: Rect, area: Rect, ceiling: number): number | undefined {
@@ -80,7 +98,12 @@ export function frameCanvasBrowser(
   obstacles: Rect[]
 ): ViewportTransform | null {
   let best: ViewportTransform | null = null
-  for (const area of browserAreas(viewport, obstacles)) {
+  for (const area of browserAreas(
+    viewport,
+    obstacles,
+    CANVAS_BROWSER_MIN_WIDTH,
+    CANVAS_BROWSER_HEADER_HEIGHT
+  )) {
     const zoom = fittedBrowserZoom(browser, area, VIEWPORT_ZOOM_MAX)
     if (zoom === undefined || (best && zoom <= best.zoom)) continue
     best = {
@@ -105,7 +128,12 @@ export function revealCanvasBrowser(
     width: browser.width * view.zoom,
     height: browser.height * view.zoom
   }
-  const areas = browserAreas(viewport, obstacles)
+  const areas = browserAreas(
+    viewport,
+    obstacles,
+    CANVAS_BROWSER_MIN_WIDTH,
+    CANVAS_BROWSER_HEADER_HEIGHT
+  )
   if (
     current.width <= MAX_BROWSER_VIEW_WIDTH &&
     current.height - CANVAS_BROWSER_HEADER_HEIGHT <= MAX_BROWSER_VIEW_HEIGHT &&

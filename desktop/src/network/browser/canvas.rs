@@ -166,7 +166,38 @@ pub async fn canvas_browser_attach_worktree(
 #[serde(deny_unknown_fields)]
 pub struct CanvasBrowserPlacement {
     bounds: DockBounds,
+    clip: Option<DockBounds>,
     viewport: viewport::Size,
+}
+
+impl CanvasBrowserPlacement {
+    fn visible_bounds(&self, editor: &Webview) -> Result<DockBounds, String> {
+        let bounds = self.bounds;
+        let Some(clip) = self.clip else {
+            validate_bounds(editor, &bounds)?;
+            return Ok(bounds);
+        };
+        if !cfg!(target_os = "macos") {
+            return Err("Clipped canvas browsers are available on macOS.".into());
+        }
+        DockBounds {
+            x: 0.0,
+            y: 0.0,
+            ..bounds
+        }
+        .validate(bounds.width, bounds.height)?;
+        validate_bounds(editor, &clip)?;
+        if !bounds.x.is_finite()
+            || !bounds.y.is_finite()
+            || clip.x < bounds.x
+            || clip.y < bounds.y
+            || clip.x + clip.width > bounds.x + bounds.width
+            || clip.y + clip.height > bounds.y + bounds.height
+        {
+            return Err("The visible browser area must fit inside the canvas browser.".into());
+        }
+        Ok(clip)
+    }
 }
 
 /// Only the editor can create or position a child. A hidden child keeps its current page.
@@ -192,7 +223,7 @@ pub async fn canvas_browser_sync(
         return Ok(());
     };
     let bounds = placement.bounds;
-    validate_bounds(&webview, &bounds)?;
+    let visible = placement.visible_bounds(&webview)?;
     let size = placement.viewport.validate()?;
     let document_relative = url.starts_with("./") || url.starts_with("../");
     if document_relative != document_request_id.is_some() {
@@ -283,8 +314,8 @@ pub async fn canvas_browser_sync(
             .window()
             .add_child(
                 builder,
-                LogicalPosition::new(bounds.x, bounds.y),
-                LogicalSize::new(bounds.width, bounds.height),
+                LogicalPosition::new(visible.x, visible.y),
+                LogicalSize::new(visible.width, visible.height),
             )
             .map_err(|error| error.to_string())?;
         #[cfg(target_os = "macos")]
@@ -305,6 +336,9 @@ pub async fn canvas_browser_sync(
         }
         child
     };
+    #[cfg(target_os = "macos")]
+    viewport::set_canvas_bounds(&view, bounds, size, visible).await?;
+    #[cfg(not(target_os = "macos"))]
     viewport::set_bounds(&view, bounds, size).await?;
     viewport::canvas_visibility(&view, true).await.map(|_| ())
 }

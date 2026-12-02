@@ -78,6 +78,15 @@ mod platform {
         bounds: DockBounds,
         size: Size,
     ) -> Result<(), String> {
+        set_canvas_bounds(view, bounds, size, bounds).await
+    }
+
+    pub(crate) async fn set_canvas_bounds(
+        view: &tauri::Webview,
+        bounds: DockBounds,
+        size: Size,
+        visible: DockBounds,
+    ) -> Result<(), String> {
         with_view(view, move |view, mtm| {
             let wrapper = match host(view) {
                 Ok(wrapper) => wrapper,
@@ -85,6 +94,7 @@ mod platform {
                     let parent = unsafe { view.superview() }.ok_or("The browser dock closed.")?;
                     let wrapper = NSView::new(mtm);
                     wrapper.setIdentifier(Some(&NSString::from_str(HOST)));
+                    wrapper.setClipsToBounds(true);
                     parent.addSubview(&wrapper);
                     view.removeFromSuperview();
                     wrapper.addSubview(view);
@@ -93,17 +103,24 @@ mod platform {
             };
             let parent = unsafe { wrapper.superview() }.ok_or("The browser host closed.")?;
             let y = if parent.isFlipped() {
-                bounds.y
+                visible.y
             } else {
-                parent.frame().size.height - bounds.y - bounds.height
+                parent.frame().size.height - visible.y - visible.height
             };
             wrapper.setFrame(NSRect::new(
-                NSPoint::new(bounds.x, y),
-                NSSize::new(bounds.width, bounds.height),
+                NSPoint::new(visible.x, y),
+                NSSize::new(visible.width, visible.height),
             ));
+            let scale_x = size.width / bounds.width;
+            let scale_y = size.height / bounds.height;
+            let left = visible.x - bounds.x;
+            let bottom = (bounds.y + bounds.height) - (visible.y + visible.height);
             let content = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(size.width, size.height));
-            // Scale the host, keeping WebKit's own layout at its exact CSS viewport size.
-            wrapper.setBounds(content);
+            // Clip and scale the host while WebKit keeps its full CSS viewport and scroll state.
+            wrapper.setBounds(NSRect::new(
+                NSPoint::new(left * scale_x, bottom * scale_y),
+                NSSize::new(visible.width * scale_x, visible.height * scale_y),
+            ));
             view.setFrame(content);
             view.setBounds(content);
             view.setNeedsDisplay(true);
@@ -121,7 +138,7 @@ mod platform {
             let Some(parent) = (unsafe { wrapper.superview() }) else {
                 return Ok(None);
             };
-            let frame = wrapper.frame();
+            let frame = wrapper.convertRect_toView(view.frame(), Some(&parent));
             Ok(Some(DockBounds {
                 x: frame.origin.x,
                 y: if parent.isFlipped() {
@@ -198,7 +215,8 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 pub(super) use platform::{
-    bounds, canvas_visibility, detach, hidden, navigate_history, set_bounds, visible, with_view,
+    bounds, canvas_visibility, detach, hidden, navigate_history, set_bounds, set_canvas_bounds,
+    visible, with_view,
 };
 
 #[cfg(not(target_os = "macos"))]
