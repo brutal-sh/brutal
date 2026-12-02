@@ -9,6 +9,21 @@ async function loadFixture(name: string): Promise<string> {
 }
 
 describe('parsePenFile', () => {
+  test('uses Page 1 for a flat document and preserves its first layer name', () => {
+    const layer = {
+      id: 'shape',
+      type: 'rectangle',
+      name: 'Named rectangle',
+      width: 120,
+      height: 84
+    }
+    const graph = parsePenFile(JSON.stringify({ version: '2.8', children: [layer] }))
+
+    const [page] = graph.getPages()
+    expect(page.name).toBe('Page 1')
+    expect(graph.getChildren(page.id).map((child) => child.name)).toEqual([layer.name])
+  })
+
   test('imports variables and theme modes', async () => {
     const graph = parsePenFile(await loadFixture('pencil_simple.pen'))
     const collections = [...graph.variableCollections.values()]

@@ -1,4 +1,4 @@
-import { watchDebounced } from '@vueuse/core'
+import { debounceFilter, watchWithFilter } from '@vueuse/core'
 import { watch } from 'vue'
 
 import {
@@ -21,14 +21,15 @@ export function createDocumentRecovery(
   options: DocumentRecoveryOptions
 ): DocumentRecoveryController {
   const runtime = createRecoveryRuntime(options)
-  const stopVersionWatch = watchDebounced(
+  const recoveryDebounce = debounceFilter(3000, { maxWait: 10000 })
+  const stopVersionWatch = watchWithFilter(
     [runtime.version, () => hasManagedRecoverySource(runtime)],
     () => {
       void persistRecovery(runtime).catch((error) =>
         console.warn('[Recovery] Snapshot failed:', error)
       )
     },
-    { debounce: 3000, maxWait: 10000 }
+    { eventFilter: recoveryDebounce }
   )
   const stopEnabledWatch = watch(
     runtime.isEnabled,
@@ -54,6 +55,7 @@ export function createDocumentRecovery(
       runtime.disposed = true
       runtime.lifecycleGeneration++
       stopVersionWatch()
+      recoveryDebounce.cancel()
       stopEnabledWatch()
     }
   }

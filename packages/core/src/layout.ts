@@ -72,6 +72,7 @@ export function computeAllLayouts(graph: SceneGraph, scopeId?: string): void {
  * label is measured, as FigJam routes such a connector when it opens. A saved route is kept.
  */
 export function routeUnroutedConnectors(graph: SceneGraph, rootId: string): void {
+  if (graph.connectorIds.size === 0) return
   for (const { node } of graph.flattenTree(rootId)) {
     if (node.type !== 'CONNECTOR') continue
     const line = connectorSublayers(graph, node)?.line
@@ -104,6 +105,7 @@ export function layoutAuthoredNodes(graph: SceneGraph, rootIds: Iterable<string>
   // Layout gives wrapping text its width, which its height follows.
   if (roots.map((id) => sizeAutoResizingText(graph, id, true)).some(Boolean)) layout()
   // Connectors authored with the layers they join route once those layers are in place.
+  if (graph.connectorIds.size === 0) return
   for (const id of roots) {
     for (const { node } of graph.flattenTree(id)) {
       if (node.type === 'CONNECTOR') layoutConnector(graph, node)

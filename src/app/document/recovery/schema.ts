@@ -4,6 +4,10 @@ import * as v from 'valibot'
 import { WRITABLE_DOCUMENT_NAME } from '@/app/document/io/names'
 import { documentSourceIdentitySchema } from '@/app/document/io/schema'
 
+export const recoveryLayerIdsSchema = v.array(
+  v.tuple([v.pipe(v.string(), v.nonEmpty()), v.pipe(v.string(), v.nonEmpty())])
+)
+
 export const recoveryFileSourceSchema = v.pipe(
   v.object({
     fileName: v.pipe(v.string(), v.regex(WRITABLE_DOCUMENT_NAME)),

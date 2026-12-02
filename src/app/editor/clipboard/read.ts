@@ -1,6 +1,6 @@
 import { isDesignClipboardHTML } from '@/app/editor/clipboard/html'
 import { getInMemoryClipboardHTML } from '@/app/editor/clipboard/memory'
-import { readTauriClipboardText } from '@/app/tauri/clipboard'
+import { readTauriClipboardHTML, readTauriClipboardText } from '@/app/tauri/clipboard'
 import { isTauri } from '@/app/tauri/env'
 
 /** The browser's asynchronous clipboard, where this context has one. */
@@ -16,14 +16,16 @@ export async function readClipboardHTML(
 ): Promise<string | null> {
   if (isTauri()) {
     try {
+      const html = await readTauriClipboardHTML()
+      if (html && isDesignClipboardHTML(html)) return html
       const text = await readTauriClipboardText()
       if (isDesignClipboardHTML(text ?? '')) return text
       const memory = getInMemoryClipboardHTML(text ?? '')
-      return memory && isDesignClipboardHTML(memory) ? memory : null
+      return isDesignClipboardHTML(memory) ? memory : null
     } catch (error) {
       console.warn('Tauri clipboard read failed', error)
       const memory = getInMemoryClipboardHTML()
-      return memory && isDesignClipboardHTML(memory) ? memory : null
+      return isDesignClipboardHTML(memory) ? memory : null
     }
   }
 
@@ -43,5 +45,5 @@ export async function readClipboardHTML(
   }
 
   const memory = getInMemoryClipboardHTML()
-  return memory && isDesignClipboardHTML(memory) ? memory : null
+  return isDesignClipboardHTML(memory) ? memory : null
 }

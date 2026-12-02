@@ -4,6 +4,7 @@ export type CloseResult = 'saved' | 'discard' | 'cancel' | { keepBackupVersion: 
 export interface ClosableDocument {
   hasUnsavedChanges(): boolean
   saveFigFile(): Promise<boolean>
+  getPendingSave?(): Promise<boolean> | null
   getRecoveryCloseVersion?(): number | null
 }
 
@@ -11,6 +12,11 @@ export async function confirmDocumentClose(
   document: ClosableDocument,
   choose: (canKeepBackup: boolean) => Promise<CloseChoice>
 ): Promise<CloseResult> {
+  let pendingSave = document.getPendingSave?.()
+  while (pendingSave) {
+    if (!(await pendingSave.catch(() => false))) return 'cancel'
+    pendingSave = document.getPendingSave?.()
+  }
   if (!document.hasUnsavedChanges()) return 'saved'
   const choice = await choose(document.getRecoveryCloseVersion?.() != null)
   if (choice === 'keep-backup') {

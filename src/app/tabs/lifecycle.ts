@@ -1,3 +1,4 @@
+import { filename } from 'pathe/utils'
 import { shallowRef, computed, triggerRef } from 'vue'
 
 import type { SceneGraph } from '@open-pencil/scene-graph'
@@ -10,6 +11,7 @@ import { keepDocumentBackup } from '@/app/document/close/recovery'
 import { setActiveEditorStore } from '@/app/editor/active-store'
 import { createEditorStore, type EditorStore } from '@/app/editor/session'
 
+import { rememberClosedDocument } from './closed'
 import { stopWatchingOpenedFigCover } from './open/cover'
 
 export type TabKind = 'home' | 'document'
@@ -30,15 +32,22 @@ export const activeTabId = shallowRef('')
 export const activeTab = computed(() => tabsRef.value.find((t) => t.id === activeTabId.value))
 
 export const allTabs = computed(() =>
-  tabsRef.value.map((t) => ({
-    id: t.id,
-    name: t.store.state.documentName,
-    isHome: t.kind === 'home',
-    isDirty: t.kind === 'document' && t.store.hasUnsavedChanges(),
-    isPreparing: t.store.state.preparation !== null,
-    preparationProgress: t.store.state.preparation?.progress ?? null,
-    isActive: t.id === activeTabId.value
-  }))
+  tabsRef.value.map((t) => {
+    const preparation = t.store.state.preparation
+    const openingName =
+      preparation?.kind === 'document-open' || preparation?.kind === 'dom-import'
+        ? preparation.subject
+        : null
+    return {
+      id: t.id,
+      name: openingName ? (filename(openingName) ?? openingName) : t.store.state.documentName,
+      isHome: t.kind === 'home',
+      isDirty: t.kind === 'document' && t.store.hasUnsavedChanges(),
+      isPreparing: preparation !== null,
+      preparationProgress: preparation?.progress ?? null,
+      isActive: t.id === activeTabId.value
+    }
+  })
 )
 
 export function getActiveStore(): EditorStore {
@@ -196,7 +205,8 @@ export async function closeTab(tabId: string, unsaved?: 'save' | 'discard'): Pro
     await store.persistRecoveryNow()
     if (store.hasUnsavedChanges()) return
   }
-  if (!tabsRef.value.includes(closingTab)) return
+  if (!tabsRef.value.includes(closingTab) || store.getPendingSave()) return
+  rememberClosedDocument(store)
   removeTab(closingTab)
 }
 

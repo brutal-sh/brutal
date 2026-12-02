@@ -1,7 +1,13 @@
 import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 import { computeBounds, computeAbsoluteBounds } from '@open-pencil/scene-graph/geometry'
 
-import { ZOOM_DIVISOR, ZOOM_SCALE_MAX, ZOOM_SCALE_MIN } from '#core/constants'
+import {
+  VIEWPORT_ZOOM_MAX,
+  VIEWPORT_ZOOM_MIN,
+  ZOOM_DIVISOR,
+  ZOOM_SCALE_MAX,
+  ZOOM_SCALE_MIN
+} from '#core/constants'
 import { emitNavigationTrace } from '#core/profiler'
 
 import type { EditorContext } from './types'
@@ -38,7 +44,7 @@ export function createViewportActions(ctx: EditorContext) {
 
   function setZoomAroundPoint(level: number, centerX: number, centerY: number) {
     const previous = currentViewport()
-    const newZoom = Math.max(0.02, Math.min(256, level))
+    const newZoom = Math.max(VIEWPORT_ZOOM_MIN, Math.min(VIEWPORT_ZOOM_MAX, level))
     ctx.state.panX = centerX - (centerX - ctx.state.panX) * (newZoom / ctx.state.zoom)
     ctx.state.panY = centerY - (centerY - ctx.state.panY) * (newZoom / ctx.state.zoom)
     ctx.state.zoom = newZoom
@@ -69,7 +75,7 @@ export function createViewportActions(ctx: EditorContext) {
     const h = maxY - minY + padding * 2
 
     const { width: viewW, height: viewH } = ctx.getViewportSize()
-    const zoom = Math.min(viewW / w, viewH / h, 1)
+    const zoom = Math.max(VIEWPORT_ZOOM_MIN, Math.min(viewW / w, viewH / h, 1))
 
     ctx.state.zoom = zoom
     ctx.state.panX = (viewW - w * zoom) / 2 - minX * zoom + padding * zoom
@@ -82,7 +88,7 @@ export function createViewportActions(ctx: EditorContext) {
   function centerOn(x: number, y: number, zoom = ctx.state.zoom) {
     const previous = currentViewport()
     const { width, height } = ctx.getViewportSize()
-    const nextZoom = Math.max(0.02, Math.min(256, zoom))
+    const nextZoom = Math.max(VIEWPORT_ZOOM_MIN, Math.min(VIEWPORT_ZOOM_MAX, zoom))
     const panX = width / 2 - x * nextZoom
     const panY = height / 2 - y * nextZoom
     // Remote cursors are finite but unbounded; a point that overflows leaves the view alone.
@@ -104,16 +110,7 @@ export function createViewportActions(ctx: EditorContext) {
 
   function zoomToLevel(level: number) {
     const { width: viewW, height: viewH } = ctx.getViewportSize()
-    const centerX = (-ctx.state.panX + viewW / 2) / ctx.state.zoom
-    const centerY = (-ctx.state.panY + viewH / 2) / ctx.state.zoom
-
-    const previous = currentViewport()
-    ctx.state.zoom = Math.max(0.02, Math.min(256, level))
-    // Keep the world point at the center of the viewport where it was.
-    ctx.state.panX = viewW / 2 - centerX * ctx.state.zoom
-    ctx.state.panY = viewH / 2 - centerY * ctx.state.zoom
-    ctx.requestRepaint()
-    emitViewportChanged(previous)
+    setZoomAroundPoint(level, viewW / 2, viewH / 2)
   }
 
   function zoomTo100() {

@@ -4,6 +4,8 @@ import { copyScriptOutputState } from '@open-pencil/scene-graph/scripts'
 import { styleRunReferences } from '@open-pencil/scene-graph/text'
 import { variableValueReferences } from '@open-pencil/scene-graph/variables'
 
+import { copyDocumentFonts } from '#core/text/font/document'
+
 import type { ExportTarget } from './types'
 
 export interface ExtractOptions {
@@ -51,6 +53,7 @@ function cloneIntoGraph(
   { shareTables = false }: ExtractOptions = {}
 ): SceneGraph {
   const graph = new SceneGraph()
+  copyDocumentFonts(source, graph)
   graph.rootId = source.rootId
   graph.nodes = new Map()
   graph.images = new Map()

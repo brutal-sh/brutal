@@ -2,6 +2,7 @@ import type { SceneNode } from '@open-pencil/scene-graph'
 
 import { useAIChat } from '@/app/ai/chat/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { stepCanvasZoom } from '@/app/editor/canvas/zoom'
 import {
   setCommentsOnCanvas,
   setDesignIssuesOnCanvas,
@@ -73,8 +74,8 @@ export function createSharedEditorMenuActions(
     'inspector-lint': () => {
       activeTab.value = 'lint'
     },
-    'zoom-in': () => store.applyZoom(-100, window.innerWidth / 2, window.innerHeight / 2),
-    'zoom-out': () => store.applyZoom(100, window.innerWidth / 2, window.innerHeight / 2),
+    'zoom-in': () => stepCanvasZoom(store, 'in'),
+    'zoom-out': () => stepCanvasZoom(store, 'out'),
     'view-split-right': () => store.splitPane(store.activePaneId.value, 'horizontal'),
     'view-split-down': () => store.splitPane(store.activePaneId.value, 'vertical'),
     'view-rulers': () => {

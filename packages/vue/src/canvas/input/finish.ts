@@ -27,6 +27,7 @@ function commitDrag(s: CanvasInputState, d: DragState) {
   else if (d.type === 'rotate') commitRotation(s, d)
   else if ('commit' in d) d.commit()
   else if (d.type === 'marquee') finishMarquee(editor, d)
+  else if (d.type === 'pan') s.panMomentum.release()
 }
 
 export function onMouseUp(s: CanvasInputState) {
@@ -69,7 +70,8 @@ function discardDrag(s: CanvasInputState, d: DragState) {
   } else cancelNodeEditDrag(d, s.options.editor)
 }
 
-export function cancelPointerInteraction(s: CanvasInputState) {
+export function cancelPointerInteraction(s: CanvasInputState, cancelMomentum = true) {
+  if (cancelMomentum) s.panMomentum.cancel()
   const d = s.drag.value
   // Ending a preview can synchronously cancel again.
   s.drag.value = null

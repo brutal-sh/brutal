@@ -2,11 +2,10 @@ import { generateText } from 'ai'
 
 import { computeContentBounds } from '@open-pencil/core/io/formats/raster'
 
-import { IMAGE_ATTACHMENT_MAX_EDGE } from '@/app/ai/attachment/image/prepare'
+import { boundedImageScale, IMAGE_ATTACHMENT_MAX_EDGE } from '@/app/ai/attachment/image/prepare'
 import type { PreparedImageAttachment } from '@/app/ai/attachment/image/types'
 import { createAIModelRuntime } from '@/app/ai/models'
 import { runtimeReasoningSettings } from '@/app/ai/models/reasoning/settings'
-import { boundedImageScale } from '@/app/ai/tools/vision/inspect'
 import type { VisionModelDependencies } from '@/app/ai/tools/vision/runtime'
 import type { EditorStore } from '@/app/editor/active-store'
 
@@ -25,11 +24,15 @@ export async function analyzeAttachedImages(
   store: EditorStore,
   instruction: string,
   images: PreparedImageAttachment[],
-  dependencies: ImageAnalysisDependencies = {
-    createRuntime: createAIModelRuntime,
-    inspect: generateText
-  }
+  {
+    signal,
+    dependencies = { createRuntime: createAIModelRuntime, inspect: generateText }
+  }: {
+    signal?: AbortSignal
+    dependencies?: ImageAnalysisDependencies
+  } = {}
 ): Promise<string> {
+  signal?.throwIfAborted()
   const runtime = await dependencies.createRuntime('vision')
   if (runtime?.kind !== 'direct') throw new VisionModelUnavailableError()
 
@@ -68,6 +71,7 @@ export async function analyzeAttachedImages(
   }
 
   const result = await dependencies.inspect({
+    abortSignal: signal,
     model: runtime.model,
     maxOutputTokens: Math.min(runtime.role.profile.maxOutputTokens, MAX_IMAGE_ANALYSIS_TOKENS),
     ...runtimeReasoningSettings(runtime),

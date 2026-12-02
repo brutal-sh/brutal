@@ -1,4 +1,4 @@
-import { uniq } from 'es-toolkit'
+import { uniq, uniqBy } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 
@@ -9,6 +9,7 @@ import {
   NOTO_COLOR_EMOJI_FAMILY,
   savedEmojiCharacters
 } from '#core/text/emoji'
+import { resolveDocumentText } from '#core/text/font/document'
 import { fontGlyphCoverageSync } from '#core/text/font/glyphs'
 import { fontManager } from '#core/text/fonts'
 import { collectGraphFontRequirements, collectNodeFontFaces } from '#core/text/requirements'
@@ -48,13 +49,17 @@ export async function prepareGraphFonts(
   extraCharacters = ''
 ): Promise<DocumentFontStatus> {
   const collected = collectGraphFontRequirements(graph, nodeIds)
+  collected.nodes = collected.nodes.map((node) => resolveDocumentText(graph, node))
   const requirements = extraCharacters
     ? {
         ...collected,
         characters: uniq(Array.from(collected.characters + extraCharacters)).join('')
       }
     : collected
-  const faces = requirements.nodes.flatMap(collectNodeFontFaces)
+  const faces = uniqBy(
+    requirements.nodes.flatMap(collectNodeFontFaces),
+    ({ family, style }) => `${family}\0${style}`
+  )
   await Promise.all(
     faces.map(({ family, style }) => fontManager.loadFont(family, style, requirements.characters))
   )

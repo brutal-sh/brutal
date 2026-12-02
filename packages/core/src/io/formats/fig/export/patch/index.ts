@@ -22,6 +22,8 @@ import {
   figExportRecordOptions,
   figFileExtras,
   prepareFigExport,
+  recoveryLayerRecords,
+  reportRecoveryLayerIds,
   type FigFileExtrasOptions,
   type FigExportSetup,
   type KiwiNodeChange
@@ -331,8 +333,9 @@ async function buildPatch(
   runtime: FigNodeChangeExportRuntime,
   info: FigArchiveRecordInfo,
   changes: ArchiveChangeSummary,
-  archived: ArchiveRecords
-): Promise<{ patch: FigRecordPatch; graph: SceneGraph } | null> {
+  archived: ArchiveRecords,
+  preserveUnsetPageBackgrounds: boolean | undefined
+): Promise<{ patch: FigRecordPatch; setup: FigExportSetup } | null> {
   // Serializing reads the document and writes nothing to it, so the records come from it directly.
   const graph = source
   const plan = planRecords(graph, changes, archived)
@@ -341,7 +344,8 @@ async function buildPatch(
     blobs: Array.from({ length: info.blobCount }, () => new Uint8Array(0)),
     recordOwners: archived.byGuid,
     archiveRecordIds: info.recordIds,
-    archiveResourceIds: changes.resourceIds
+    archiveResourceIds: changes.resourceIds,
+    preserveUnsetPageBackgrounds
   })
   const records = writeRecords(setup, plan)
   if (!records) return null
@@ -364,7 +368,7 @@ async function buildPatch(
     baselineWriter(info)
   )
   return {
-    graph,
+    setup,
     patch: {
       records: narrowed.records,
       fields: narrowed.fields,
@@ -418,14 +422,27 @@ export async function writePatchedFigFile(
   const info = await archive.info()
   let built: Awaited<ReturnType<typeof buildPatch>>
   try {
-    built = await buildPatch(source, runtime, info, changes, archived)
+    built = await buildPatch(
+      source,
+      runtime,
+      info,
+      changes,
+      archived,
+      options.preserveUnsetPageBackgrounds
+    )
   } catch (error) {
     if (error instanceof UnpatchableChangeError) return null
     throw error
   }
   if (!built) return null
-  const imageNames = nameImagesForFigma(built.patch.records, built.graph.images)
-  const extras = await figFileExtras(built.graph, imageNames, options)
+  const { graph } = built.setup
+  if (options.onRecoveryLayerIds) {
+    const records = new Map(archived.byGuid)
+    for (const [guid, id] of recoveryLayerRecords(built.setup)) records.set(guid, id)
+    reportRecoveryLayerIds(options, graph, records)
+  }
+  const imageNames = nameImagesForFigma(built.patch.records, graph.images)
+  const extras = await figFileExtras(graph, imageNames, options)
   const archivedImages = new Set(info.imageHashes.map((hash) => `images/${hash}`))
   return archive.patch(built.patch, {
     thumbnailPNG: extras.thumbnailPNG,

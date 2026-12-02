@@ -37,6 +37,9 @@
   "settingsBrowserDescription": "Browserzugriff auf lokale Schriften erlauben und Online-Schriftanbieter verwalten.",
   "providerEnabled": "{provider} aktiviert.",
   "providerDisabled": "{provider} deaktiviert.",
+  "fallbackPackInstalled": "Heruntergeladen",
+  "fallbackPackArabic": "Arabisch",
+  "fallbackPacksMissing": "Fehlt noch: {packs}",
   "fallbackDownloaded": "Fallback-Schriften heruntergeladen.",
   "fallbackDownloadFailed": "Fallback-Schriften konnten nicht heruntergeladen werden.",
   "clearCache": "Cache leeren"

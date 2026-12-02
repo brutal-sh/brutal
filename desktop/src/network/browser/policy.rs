@@ -1,11 +1,15 @@
 use url::Url;
 
 pub const PREVIEW_LABEL: &str = "browser-preview";
+pub(super) const CANVAS_BROWSER_PREFIX: &str = "canvas-browser-";
+pub(super) const POPUP_PREFIX: &str = "browser-popup-";
 pub const MAX_CAPTURE_BYTES: usize = 16 * 1024 * 1024;
 
 /// This guard also covers a preview that somehow reaches a local application origin.
 pub fn permits_app_command(label: &str) -> bool {
     label != PREVIEW_LABEL
+        && !label.starts_with(CANVAS_BROWSER_PREFIX)
+        && !label.starts_with(POPUP_PREFIX)
 }
 
 pub fn require_editor(label: &str) -> Result<(), String> {
@@ -95,6 +99,8 @@ mod tests {
     #[test]
     fn preview_cannot_invoke_app_commands_even_after_local_origin_navigation() {
         assert!(!permits_app_command(PREVIEW_LABEL));
+        assert!(!permits_app_command("canvas-browser-session"));
+        assert!(!permits_app_command("browser-popup-owner-0"));
         assert!(require_editor(PREVIEW_LABEL).is_err());
         assert!(require_editor("updater").is_err());
         assert!(require_editor("main").is_ok());

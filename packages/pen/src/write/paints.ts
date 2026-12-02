@@ -5,9 +5,10 @@ import type { Fill, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { colorToHex8 } from '@open-pencil/scene-graph/color'
 import {
   IDENTITY_GRADIENT_TRANSFORM,
+  hasUnskewedGradientAxes,
   invertGradientTransform
 } from '@open-pencil/scene-graph/gradient'
-import { imageHeader } from '@open-pencil/scene-graph/images'
+import { imageHeader, type ImageMimeType } from '@open-pencil/scene-graph/images'
 import { meshGradientSchema } from '@open-pencil/scene-graph/paints'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 import { fragmentShaderOf, shaderOfPaint } from '@open-pencil/scene-graph/shaders'
@@ -17,6 +18,9 @@ import { projectMeshPoint } from '../paints/mesh-point'
 import type { PenGradientPaint, PenImagePaint, PenMeshPaint, PenPaint } from '../schema'
 
 export type PaintProblem = (path: string, message: string) => void
+export type ImageURL = (bytes: Uint8Array, mime: ImageMimeType, linkedURL?: string) => string
+
+const inlineImageURL: ImageURL = (bytes, mime) => `data:${mime};base64,${fromUint8Array(bytes)}`
 
 function gradient(fill: Fill, path: string, problem: PaintProblem): PenGradientPaint | null {
   const transform = fill.gradientTransform ?? IDENTITY_GRADIENT_TRANSFORM
@@ -41,9 +45,7 @@ function gradient(fill: Fill, path: string, problem: PaintProblem): PenGradientP
     rotation = (Math.atan2(-transform.m00, -transform.m01) * 180) / Math.PI
     gradientType = 'linear'
   } else {
-    const dot = matrix.m00 * matrix.m01 + matrix.m10 * matrix.m11
-    const determinant = matrix.m00 * matrix.m11 - matrix.m01 * matrix.m10
-    if (Math.abs(dot) > width * height * 1e-8 || determinant <= 0) {
+    if (!hasUnskewedGradientAxes(matrix)) {
       problem(path, 'Skewed or mirrored elliptical gradients are not supported by .pen.')
       return null
     }
@@ -92,11 +94,16 @@ function image(
   graph: SceneGraph,
   fill: Fill,
   path: string,
-  problem: PaintProblem
+  problem: PaintProblem,
+  imageURL: ImageURL
 ): PenImagePaint | null {
   const bytes = fill.imageHash ? graph.images.get(fill.imageHash) : undefined
   const header = bytes ? imageHeader(bytes) : null
-  if (!bytes || !header) {
+  const source = fill.imageSource
+  const unresolved = !fill.imageHash && source?.hash === '' ? source : null
+  const linkedURL = source && source.hash === fill.imageHash ? source.url : undefined
+  const url = bytes && header ? imageURL(bytes, header.type, linkedURL) : unresolved?.url
+  if (!url) {
     problem(
       `${path}/imageHash`,
       'Image bytes are missing or are not a supported PNG, JPEG, GIF or WebP.'
@@ -120,10 +127,12 @@ function image(
   }
   return {
     type: 'image',
-    url: `data:${header.type};base64,${fromUint8Array(bytes)}`,
-    mode: { CROP: 'stretch', FIT: 'contain', FILL: 'cover', TILE: 'cover' }[
-      fill.imageScaleMode ?? 'FILL'
-    ],
+    url,
+    mode: unresolved
+      ? (unresolved.pendingMode ?? 'cover')
+      : { CROP: 'stretch', FIT: 'contain', FILL: 'cover', TILE: 'cover' }[
+          fill.imageScaleMode ?? 'FILL'
+        ],
     opacity: fill.opacity,
     transform
   }
@@ -134,7 +143,8 @@ export function writePaints(
   fills: readonly Fill[],
   path: string,
   problem: PaintProblem,
-  node?: Pick<SceneNode, 'pluginData'>
+  node?: Pick<SceneNode, 'pluginData'>,
+  imageURL = inlineImageURL
 ): PenPaint[] {
   return fills.flatMap<PenPaint>((fill, index) => {
     const at = `${path}/${index}`
@@ -167,7 +177,7 @@ export function writePaints(
       return paint ? [{ ...paint, ...common }] : []
     }
     if (fill.type === 'IMAGE') {
-      const paint = image(graph, fill, at, problem)
+      const paint = image(graph, fill, at, problem, imageURL)
       return paint ? [{ ...paint, ...common }] : []
     }
     problem(at, `${fill.type} paints are not supported by this writer.`)

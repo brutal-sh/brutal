@@ -17,6 +17,7 @@ export type SVGPathParseResult = { ok: true; network: VectorNetwork } | { ok: fa
 interface ParseOptions {
   includeOpenRegions: boolean
   strictCommands: boolean
+  preserveSubpathTopology?: boolean
 }
 
 /**
@@ -27,14 +28,16 @@ interface ParseOptions {
  *
  * Only closed subpaths form the fill region unless `includeOpenRegions` is set. SVG fills every
  * subpath as if it were closed, so set it for a filled path to keep holes that an open subpath and
- * a closed one cut together under the path's fill rule.
+ * a closed one cut together under the path's fill rule. Preserve subpath topology when
+ * coincident endpoints must stay independently editable unless joined by a closepath command.
  */
 export function parseSVGPath(
   d: string,
   windingRule: WindingRule = 'NONZERO',
-  options: { includeOpenRegions?: boolean } = {}
+  options: { includeOpenRegions?: boolean; preserveSubpathTopology?: boolean } = {}
 ): VectorNetwork {
   const parsed = parsePath(d, windingRule, {
+    ...options,
     includeOpenRegions: options.includeOpenRegions ?? false,
     strictCommands: false
   })
@@ -75,6 +78,7 @@ function parsePath(
   const subPaths: SubPath[] = []
 
   let currentSubPath: SubPath | null = null
+  let currentVertexIndex: number | undefined
   let cx = 0
   let cy = 0
 
@@ -82,14 +86,31 @@ function parsePath(
   /** How many segment ends sit on each vertex. */
   const uses: number[] = []
 
+  function appendVertex(x: number, y: number): number {
+    const index = vertices.length
+    vertices.push({ x, y })
+    return index
+  }
+
   function getOrCreateVertex(x: number, y: number): number {
+    if (options.preserveSubpathTopology) return appendVertex(x, y)
     const key = `${x},${y}`
     const existing = vertexMap.get(key)
     if (existing !== undefined) return existing
-    const idx = vertices.length
-    vertices.push({ x, y })
-    vertexMap.set(key, idx)
-    return idx
+    const index = appendVertex(x, y)
+    vertexMap.set(key, index)
+    return index
+  }
+
+  function startSubPath(x: number, y: number): SubPath {
+    currentVertexIndex = getOrCreateVertex(x, y)
+    const subPath: SubPath = {
+      startVertexIndex: currentVertexIndex,
+      segmentIndices: [],
+      closed: false
+    }
+    subPaths.push(subPath)
+    return subPath
   }
 
   function addSegment(
@@ -102,8 +123,9 @@ function parsePath(
     tx2: number,
     ty2: number
   ): void {
-    const startIdx = getOrCreateVertex(x1, y1)
+    const startIdx = currentVertexIndex ?? getOrCreateVertex(x1, y1)
     const endIdx = getOrCreateVertex(x2, y2)
+    currentVertexIndex = endIdx
     uses[startIdx] = (uses[startIdx] ?? 0) + 1
     uses[endIdx] = (uses[endIdx] ?? 0) + 1
     const segIdx = segments.length
@@ -173,16 +195,19 @@ function parsePath(
 
   normalized.iterate((seg) => {
     const cmd = seg[0]
+    if (
+      options.preserveSubpathTopology &&
+      currentSubPath?.closed &&
+      cmd !== 'M' &&
+      cmd !== 'Z' &&
+      cmd !== 'z'
+    )
+      currentSubPath = startSubPath(cx, cy)
 
     if (cmd === 'M') {
       cx = seg[1]
       cy = seg[2]
-      currentSubPath = {
-        startVertexIndex: getOrCreateVertex(cx, cy),
-        segmentIndices: [],
-        closed: false
-      }
-      subPaths.push(currentSubPath)
+      currentSubPath = startSubPath(cx, cy)
     } else if (cmd === 'L') {
       addLine(cx, cy, seg[1], seg[2])
       cx = seg[1]
@@ -217,8 +242,9 @@ function parsePath(
         const rounding =
           Math.abs(cx - startVert.x) <= CLOSING_ROUNDING &&
           Math.abs(cy - startVert.y) <= CLOSING_ROUNDING
-        if (rounding) closeOnStart(currentSubPath)
-        else addLine(cx, cy, startVert.x, startVert.y)
+        if (!rounding) addLine(cx, cy, startVert.x, startVert.y)
+        closeOnStart(currentSubPath)
+        currentVertexIndex = currentSubPath.startVertexIndex
         currentSubPath.closed = true
         cx = startVert.x
         cy = startVert.y

@@ -9,10 +9,15 @@ import {
   type VariableType,
   type VariableValue
 } from '@open-pencil/scene-graph'
-import { tokenExpressionForValue, type BindingScope } from '@open-pencil/scene-graph/variables'
+import {
+  resolvedPaintBindings,
+  tokenExpressionForValue,
+  type BindingScope
+} from '@open-pencil/scene-graph/variables'
 
 import { reconcileVariableLayouts } from '#core/layout/variables'
 
+import { recordEdit } from './history/edit'
 import type { EditorContext } from './types'
 
 /** What a variable means as a design token beyond its values: how CSS and code read it. */
@@ -191,26 +196,33 @@ export function createVariableActions(ctx: EditorContext) {
     ctx.requestRefresh()
   }
 
-  function removeVariable(id: string) {
-    const variable = ctx.graph.variables.get(id)
-    if (!variable) return
-    const snapshot = structuredClone(variable)
-    const order = [...(ctx.graph.variableCollections.get(variable.collectionId)?.variableIds ?? [])]
-    ctx.graph.removeVariable(id)
-    ctx.undo.push({
-      label: 'Remove variable',
-      forward: () => {
-        ctx.graph.removeVariable(id)
-        refreshVariables({ variables: [id] })
+  function removeVariables(ids: readonly string[]) {
+    const existing = ids.filter((id) => ctx.graph.variables.has(id))
+    if (existing.length === 0) return
+    recordEdit(
+      ctx,
+      {
+        label: existing.length === 1 ? 'Remove variable' : 'Delete variables',
+        preserveSelection: true
       },
-      // Undo puts the variable back where it was, not at the end of its collection.
-      inverse: () => {
-        ctx.graph.addVariable(structuredClone(snapshot))
-        placeVariables(snapshot.collectionId, order)
-        refreshVariables({ variables: [id] })
+      () => {
+        const colors = new Set(
+          existing.filter((id) => ctx.graph.variables.get(id)?.type === 'COLOR')
+        )
+        if (colors.size) {
+          for (const node of ctx.graph.getAllNodes()) {
+            const paints = resolvedPaintBindings(ctx.graph, node, 'active', colors)
+            if (paints.fills || paints.strokes) ctx.graph.updateNode(node.id, paints)
+          }
+        }
+        for (const id of existing) ctx.graph.removeVariable(id)
+        refreshVariables({ variables: existing })
       }
-    })
-    refreshVariables({ variables: [id] })
+    )
+  }
+
+  function removeVariable(id: string) {
+    removeVariables([id])
   }
 
   /** Puts a collection's variables in `order`; ids it does not hold are ignored. */
@@ -557,6 +569,7 @@ export function createVariableActions(ctx: EditorContext) {
     removeCollection,
     addVariable,
     removeVariable,
+    removeVariables,
     renameVariable,
     updateVariableValue,
     addMode,

@@ -22,6 +22,16 @@ describe('parseAppPreferences', () => {
     }
   })
 
+  test('keeps independent browser preferences and defaults missing or invalid values', () => {
+    expect(parseAppPreferences({ browser: { searchEngine: 'baidu' } }).browser).toEqual({
+      searchEngine: 'baidu',
+      autoFrameOnOpen: true
+    })
+    expect(
+      parseAppPreferences({ browser: { searchEngine: 'unknown', autoFrameOnOpen: false } }).browser
+    ).toEqual({ searchEngine: 'google', autoFrameOnOpen: false })
+  })
+
   test('keeps a valid recent files limit and defaults missing or invalid limits to ten', () => {
     expect(parseAppPreferences({}).files.recentLimit).toBe(10)
     expect(parseAppPreferences({ files: { recentLimit: 25 } }).files.recentLimit).toBe(25)

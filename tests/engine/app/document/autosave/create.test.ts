@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, jest, test } from 'bun:test'
 
-import { reactive, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 
 import { createAutosave } from '@/app/document/autosave/create'
 
@@ -38,6 +38,21 @@ function setup(saveCurrentDocument: (version: number) => Promise<void>) {
 }
 
 describe('document autosave', () => {
+  test('closing the document releases its queued autosave timer', async () => {
+    jest.useFakeTimers()
+    const { version, autosave } = setup(async () => undefined)
+    try {
+      version.value++
+      await nextTick()
+      expect(jest.getTimerCount()).toBe(1)
+      autosave.disposeAutosave()
+      expect(jest.getTimerCount()).toBe(0)
+    } finally {
+      autosave.disposeAutosave()
+      jest.useRealTimers()
+    }
+  })
+
   test('skips saved versions and documents without writable sources', async () => {
     const versions: number[] = []
     const { version, autosave, setWritable } = setup(async (saved) => {

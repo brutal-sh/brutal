@@ -17,6 +17,7 @@
   "clipboardImagesUnavailableWeb": "Le design collé contient {count} images qui ne peuvent pas être chargées dans l’application web. Utilisez l’application de bureau pour les inclure.",
   "clipboardImageFetchFailed": "Impossible de récupérer 1 image depuis Figma. Vérifiez que le fichier source est accessible, puis réessayez.",
   "clipboardImagesFetchFailed": "Impossible de récupérer {count} images depuis Figma. Vérifiez que le fichier source est accessible, puis réessayez.",
+  "penClipboardImagesMissing": "Les calques Pen ont été collés avec des images manquantes. Ouvrez le fichier .pen d’origine avec son dossier de ressources pour les inclure.",
   "mermaidPasteFailed": "Impossible de lire le diagramme Mermaid. {error}",
   "recentFiles": "Fichiers récents",
   "recentFilesDescription": "Continuez un design ou commencez-en un nouveau.",
@@ -30,8 +31,12 @@
   "browserFileAPINotSupported": "Votre navigateur ne prend pas en charge l’API de fichiers locaux. Les fichiers seront téléchargés au lieu d’être enregistrés sur place.",
   "newDesignIn": "Nouveau design dans {place}",
   "snapshotTitle": "Exporter un instantané",
-  "snapshotDescription": "Un instantané regroupe ce design, ses images, ses shaders et ses scripts dans un ZIP pour un autre ordinateur.",
+  "snapshotDescription": "Un instantané regroupe ce design, ses images, ses polices, ses shaders et ses scripts dans un ZIP pour un autre ordinateur.",
   "snapshotDependencies": "Dépendances",
+  "snapshotFonts": {
+    "one": "{count} police",
+    "many": "{count} polices"
+  },
   "snapshotImages": {
     "one": "{count} image",
     "many": "{count} images"
@@ -40,6 +45,10 @@
     "one": "{count} nuanceur",
     "many": "{count} nuanceurs"
   },
+  "snapshotMissingTitle": "Dépendances manquantes",
+  "snapshotMissingDescription": "Restaurez les fichiers indiqués et réessayez, ou exportez une copie sans ces fichiers.",
+  "snapshotRetry": "Revérifier les dépendances",
+  "snapshotExportIncomplete": "Exporter un instantané incomplet",
   "snapshotFailed": "Impossible d’exporter l’instantané. Réessayez.",
   "codeGuideTitle": "Exporter le design en code",
   "codeGuideDescription": "Connectez un agent de programmation au serveur MCP local d’Brutal pour convertir vos designs en code dans votre projet.",
@@ -56,7 +65,10 @@
   "figmaGuideTitle": "Comment importer depuis Figma",
   "figmaGuideClipboard": "Copiez un calque ou un cadre dans Figma, puis collez-le sur le canevas Brutal.",
   "figmaGuideFile": "Pour inclure les images intégrées, enregistrez une copie locale .fig depuis Figma, puis ouvrez-la ou déposez-la dans Brutal.",
-  "figmaGuideLimits": "Vérifiez les graphismes avancés après l’importation. Ouvrir conserve plusieurs pages ; Importer sur le canevas accepte un fichier d’une seule page.",
+  "figmaGuideLimits": "Vérifiez les graphismes avancés après l’importation. L’ouverture conserve toutes les pages. L’importation dans le canevas permet de choisir une page.",
+  "figmaPageImportTitle": "Importer une page Figma",
+  "figmaPageImportDescription": "Choisissez une page de « {name} » à insérer dans ce design.",
+  "figmaPageImportUnnamed": "Page nº {number}",
   "snapshotScripts": {
     "one": "{count} script JavaScript",
     "many": "{count} scripts JavaScript"

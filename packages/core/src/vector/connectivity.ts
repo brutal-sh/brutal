@@ -5,6 +5,56 @@ import type {
   VectorVertex
 } from '@open-pencil/scene-graph'
 
+import { strokeRuns } from './path-helpers'
+
+/** Connect two open ends with a straight segment while keeping their points and handles. */
+export function joinVectorEndpoints(
+  network: VectorNetwork,
+  start: number,
+  end: number
+): VectorNetwork | null {
+  if (start === end || !network.vertices[start] || !network.vertices[end]) return null
+
+  function openEndSegment(vertex: number) {
+    const incident = network.segments.filter(
+      (segment) => segment.start === vertex || segment.end === vertex
+    )
+    if (incident.length !== 1) return null
+    const [segment] = incident
+    return segment.start === segment.end ? null : segment
+  }
+
+  const startSegment = openEndSegment(start)
+  const endSegment = openEndSegment(end)
+  if (!startSegment || !endSegment || startSegment === endSegment) return null
+
+  const added = network.segments.length
+  const segments = [
+    ...network.segments,
+    { start, end, tangentStart: { x: 0, y: 0 }, tangentEnd: { x: 0, y: 0 } }
+  ]
+  const closed = strokeRuns(segments).find((run) => run.closed && run.segments.includes(added))
+  if (!closed) return { ...network, segments }
+
+  // A fill imported from SVG can already close this contour implicitly. Extend that loop
+  // instead of drawing it twice or changing its winding rule.
+  const original = new Set(closed.segments.filter((index) => index !== added))
+  const isOriginalLoop = (loop: number[]) =>
+    loop.length === original.size && loop.every((index) => original.has(index))
+  const regionIndex = network.regions.findIndex((region) => region.loops.some(isOriginalLoop))
+  const regions = [...network.regions]
+  if (regionIndex === -1) {
+    regions.push({ windingRule: 'NONZERO', loops: [closed.segments] })
+  } else {
+    const region = regions[regionIndex]
+    regions[regionIndex] = {
+      ...region,
+      loops: region.loops.map((loop) => (isOriginalLoop(loop) ? [...loop, added] : loop))
+    }
+  }
+  return { ...network, segments, regions }
+}
+
 export function findConnectedComponents(network: VectorNetwork): number[][] {
   const n = network.vertices.length
   if (n === 0) return []

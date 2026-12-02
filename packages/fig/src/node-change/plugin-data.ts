@@ -4,6 +4,7 @@ import * as v from 'valibot'
 import type { NodeChange, PluginData, PluginRelaunchData } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type {
+  Effect,
   ExportSetting,
   Fill,
   PluginDataEntry,
@@ -13,6 +14,7 @@ import type {
 } from '@open-pencil/scene-graph'
 import type { ExportFormatId } from '@open-pencil/scene-graph/export-format'
 import { clampExportScale } from '@open-pencil/scene-graph/export-scale'
+import { FIGMA_BLUR_SIGMA_PER_RADIUS, blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 import { hasIconFills } from '@open-pencil/scene-graph/icons'
 import { computeImageHash } from '@open-pencil/scene-graph/images'
 import { fillSchema, meshGradientSchema } from '@open-pencil/scene-graph/paints'
@@ -283,6 +285,79 @@ export function restoreIconFills(nc: Pick<NodeChange, 'pluginData'>, fallback: F
   return structuredClone(
     readNodeChangePluginData(nc, OPEN_PENCIL_PLUGIN_DATA.iconFills) ?? fallback
   )
+}
+
+export function figEffectRadius(effect: Effect): number {
+  return effect.type !== 'SHADER' && effect.blurRadiusMode === 'PEN'
+    ? blurEffectSigma(effect) / FIGMA_BLUR_SIGMA_PER_RADIUS
+    : effect.radius
+}
+
+/** The FIG radius keeps the Gaussian strength. Native reopen recovers the original Pen units. */
+export function applyPenBlurPluginData(node: SceneNode): void {
+  const radii = node.effects
+    .filter((effect) => effect.type !== 'SHADER')
+    .map((effect) =>
+      effect.type !== 'SHADER' && effect.blurRadiusMode === 'PEN' ? effect.radius : null
+    )
+  node.pluginData = withPluginData(
+    node.pluginData,
+    OPEN_PENCIL_PLUGIN_DATA.penLayerBlurRadii,
+    radii.some((radius) => radius !== null) ? radii : undefined
+  )
+}
+
+export function restorePenBlurRadii(
+  nc: Pick<NodeChange, 'pluginData'>,
+  effects: Effect[]
+): Effect[] {
+  const radii = readNodeChangePluginData(nc, OPEN_PENCIL_PLUGIN_DATA.penLayerBlurRadii)
+  if (radii?.length !== effects.length) return effects
+  return effects.map((effect, index) => {
+    const radius = radii[index]
+    if (radius == null || effect.type === 'SHADER') return effect
+    const restored = { ...effect, radius, blurRadiusMode: 'PEN' as const }
+    return Math.fround(figEffectRadius(restored)) === Math.fround(effect.radius) ? restored : effect
+  })
+}
+
+/** Kiwi keeps standard effects in their usual field and shaders at their original slots. */
+export function applyShaderEffectsPluginData(node: SceneNode): void {
+  const slots = node.effects.flatMap((effect, index) => {
+    if (effect.type !== 'SHADER') return []
+    if (!effect.shader || (effect.blendMode && effect.blendMode !== 'NORMAL'))
+      throw new Error(
+        'Cannot preserve a shader effect without a source or with a custom blend mode.'
+      )
+    return [{ index, shader: effect.shader, visible: effect.visible }]
+  })
+  node.pluginData = withPluginData(
+    node.pluginData,
+    OPEN_PENCIL_PLUGIN_DATA.shaderEffectSlots,
+    slots.length ? slots : undefined
+  )
+}
+
+export function restoreShaderEffects(
+  nc: Pick<NodeChange, 'pluginData'>,
+  effects: Effect[]
+): Effect[] {
+  const slots = readNodeChangePluginData(nc, OPEN_PENCIL_PLUGIN_DATA.shaderEffectSlots)
+  if (!slots?.length) return effects
+  const restored = [...effects]
+  for (const { shader, visible, index } of slots) {
+    restored.splice(index, 0, {
+      type: 'SHADER',
+      shader,
+      visible,
+      color: { r: 0, g: 0, b: 0, a: 0.25 },
+      offset: { x: 0, y: 0 },
+      radius: 0,
+      spread: 0,
+      blendMode: 'NORMAL'
+    })
+  }
+  return restored
 }
 
 /** Paint slots keep presets distinct when identical PNG frames share a FIG content hash. */

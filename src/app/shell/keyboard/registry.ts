@@ -3,10 +3,16 @@ import { createKeybindingsHandler } from 'tinykeys'
 import type { KeyBindingMap } from 'tinykeys'
 
 import { isCanvasTextInput } from '@open-pencil/vue/canvas/text-edit'
-import { editorCommandMetadata, type EditorCommandId } from '@open-pencil/vue/editor/commands'
+import { setTextAlignment } from '@open-pencil/vue/controls/typography'
+import {
+  editorCommandMetadata,
+  shortcutPlatform,
+  type EditorCommandId
+} from '@open-pencil/vue/editor/commands'
 
 import { isCloudBinding, openVersionDialog } from '@/app/cloud/integration'
 import { useComments } from '@/app/comments/use'
+import { stepCanvasZoom } from '@/app/editor/canvas/zoom'
 import {
   copySelectionProperties,
   pasteClipboardProperties
@@ -40,6 +46,7 @@ type ShortcutDefinition = {
   run: ShortcutAction
   shouldPreventDefault?: (event: KeyboardEvent) => boolean
   global?: boolean
+  canvasText?: boolean
   /** Whether the shortcut also works while a canvas previews. */
   preview?: boolean
 }
@@ -62,11 +69,8 @@ function commandShortcuts(...commands: EditorCommandId[]): ShortcutDefinition[] 
   })
 }
 
-function zoomAtViewportCenter(delta: number): ShortcutAction {
-  return ({ store }) => {
-    const center = store.viewportCanvasCenter()
-    store.applyZoom(delta, center.x, center.y)
-  }
+function zoomAtViewportCenter(direction: 'in' | 'out'): ShortcutAction {
+  return ({ store }) => stepCanvasZoom(store, direction)
 }
 
 function opacityBindings(): ShortcutDefinition[] {
@@ -103,6 +107,12 @@ function siblingShortcut(
   }
 }
 
+const macTextAlignmentKeys = [
+  ['KeyL', 'LEFT'],
+  ['KeyT', 'CENTER'],
+  ['KeyR', 'RIGHT']
+] as const
+
 /**
  * Other shortcuts wait for open popovers to close, but undo and redo work while a fill, stroke,
  * or colour picker is open. Canvas text uses editor history; ordinary fields keep their own.
@@ -110,18 +120,22 @@ function siblingShortcut(
 function shouldIgnoreShortcut(
   event: KeyboardEvent,
   options: KeyboardShortcutOptions,
-  history = false
+  history: boolean,
+  allowCanvasText: boolean
 ) {
-  const documentHistory =
-    history && (isToggleInput(event.target) || isCanvasTextInput(document.activeElement))
+  const canvasText = (history || allowCanvasText) && isCanvasTextInput(document.activeElement)
+  const acceptsInput = canvasText || (history && isToggleInput(event.target))
   return (
     event.isComposing ||
     // The scrubbing field cancels on document capture, after this window listener.
     (event.code === 'Escape' && document.querySelector('[data-scrubbing]') !== null) ||
     isControlActivation(event) ||
     overlayHandlesKeyboard(event, history) ||
-    (!documentHistory && (isEditing(event) || options.inputFocused.value)) ||
-    (!history && options.store.state.editingTextId !== null && event.code !== 'Escape') ||
+    (!acceptsInput && (isEditing(event) || options.inputFocused.value)) ||
+    (!history &&
+      !canvasText &&
+      options.store.state.editingTextId !== null &&
+      event.code !== 'Escape') ||
     !!options.store.state.numberFieldFocused
   )
 }
@@ -140,6 +154,7 @@ function bindToolShortcuts(bindings: KeyBindingMap, options: KeyboardShortcutRun
     bindings[code] = (event: KeyboardEvent) => {
       event.preventDefault()
       options.spaceTool.resetToolBeforeSpace()
+      options.store.setNodeEditCutMode(false)
       options.store.setTool(tool)
     }
   }
@@ -168,6 +183,14 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
       'selection.distributeHorizontal',
       'selection.distributeVertical'
     ),
+    ...(shortcutPlatform() === 'mac'
+      ? macTextAlignmentKeys.map(([key, alignment]): ShortcutDefinition => ({
+          id: `text-align-${alignment.toLowerCase()}`,
+          keys: `Meta+Alt+${key}`,
+          canvasText: true,
+          run: ({ store }) => setTextAlignment(store, alignment)
+        }))
+      : []),
     {
       id: 'copy-properties',
       keys: '$mod+Alt+KeyC',
@@ -247,7 +270,17 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
       keys: appMenuTinykeysShortcut('toggle-ui') ?? '$mod+Backslash',
       run: ({ actions }) => actions.toggleUI()
     },
-    { id: 'toggle-ai', keys: '$mod+KeyJ', run: ({ actions }) => actions.toggleAI() },
+    {
+      id: 'toggle-ai',
+      keys: '$mod+KeyJ',
+      run: ({ actions, keyEvent, store }) => {
+        if (store.state.nodeEditState && isCanvasFocus(keyEvent)) {
+          store.nodeEditJoinSelectedEndpoints()
+        } else {
+          actions.toggleAI()
+        }
+      }
+    },
     {
       id: 'toggle-comments',
       keys: appMenuTinykeysShortcut('view-comments') ?? 'Shift+KeyC',
@@ -262,24 +295,24 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
     {
       id: 'zoom-in',
       keys: [appMenuTinykeysShortcut('zoom-in') ?? '$mod+Equal', '$mod+Shift+Equal'],
-      run: zoomAtViewportCenter(-100),
+      run: zoomAtViewportCenter('in'),
       global: true
     },
     {
       id: 'zoom-out',
       keys: appMenuTinykeysShortcut('zoom-out') ?? '$mod+Minus',
-      run: zoomAtViewportCenter(100),
+      run: zoomAtViewportCenter('out'),
       global: true
     },
     {
       id: 'zoom-in-unmodified',
       keys: 'Shift+Equal',
-      run: zoomAtViewportCenter(-100)
+      run: zoomAtViewportCenter('in')
     },
     {
       id: 'zoom-out-unmodified',
       keys: 'Minus',
-      run: zoomAtViewportCenter(100)
+      run: zoomAtViewportCenter('out')
     },
     {
       id: 'close-tab',
@@ -357,11 +390,23 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
     { id: 'delete-backspace', keys: 'Backspace', run: ({ actions }) => actions.smartDelete(false) },
     { id: 'delete', keys: 'Delete', run: ({ actions }) => actions.smartDelete(false) },
     { id: 'delete-alt', keys: 'Alt+Delete', run: ({ actions }) => actions.smartDelete(true) },
+    {
+      id: 'cut-path',
+      keys: 'KeyX',
+      run: ({ keyEvent, store }) => {
+        if (!isCanvasFocus(keyEvent) || !store.state.nodeEditState || store.state.readOnly) return
+        store.setTool('SELECT')
+        store.setNodeEditCutMode(true)
+      },
+      shouldPreventDefault: isCanvasFocus
+    },
     { id: 'enter', keys: 'Enter', run: ({ actions }) => actions.confirmOrEditSelection() },
     {
       id: 'escape',
       keys: 'Escape',
-      run: ({ actions }) => actions.escapeOrDeselect(),
+      run: ({ actions, keyEvent }) => {
+        if (!keyEvent.repeat) actions.escapeOrDeselect()
+      },
       preview: true
     },
     siblingShortcut('selection.selectNextSibling'),
@@ -380,6 +425,11 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
       .filter((shortcut) => shortcut.id === 'edit.undo' || shortcut.id === 'edit.redo')
       .flatMap((shortcut) => [shortcut.keys].flat())
   )
+  const canvasTextKeys = new Set(
+    shortcuts
+      .filter((shortcut) => shortcut.canvasText)
+      .flatMap((shortcut) => [shortcut.keys].flat())
+  )
   bindToolShortcuts(bindings, runOptions(new KeyboardEvent('keydown')))
 
   for (const shortcut of shortcuts) {
@@ -394,7 +444,8 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
       Object.entries(bindings).map(([keys, handler]) => [
         keys,
         (event: KeyboardEvent) => {
-          if (shouldIgnoreShortcut(event, options, historyKeys.has(keys))) return
+          if (shouldIgnoreShortcut(event, options, historyKeys.has(keys), canvasTextKeys.has(keys)))
+            return
           if (options.store.state.play && !previewKeys.has(keys)) return
           handler(event)
         }

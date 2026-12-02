@@ -79,7 +79,13 @@ export class ResourceCache<K, V> {
     return slot.value
   }
 
-  set(key: K, value: V): boolean {
+  private fitsWithoutEviction(existing: number | undefined, weight: number): boolean {
+    if (existing === undefined && this.size >= this.maxEntries) return false
+    const previousWeight = existing === undefined ? 0 : this.slot(existing).weight
+    return weight - previousWeight <= this.maxWeight - this.totalWeight
+  }
+
+  set(key: K, value: V, { evict = true }: { evict?: boolean } = {}): boolean {
     const weight = this.options.weight?.(value, key) ?? 1
     if (
       !Number.isSafeInteger(weight) ||
@@ -92,8 +98,10 @@ export class ResourceCache<K, V> {
     }
     if (this.maxEntries === 0 || weight > this.maxWeight) return false
 
-    const removed: Removal<K, V>[] = []
     const existing = this.index.get(key)
+    if (!evict && !this.fitsWithoutEviction(existing, weight)) return false
+
+    const removed: Removal<K, V>[] = []
     if (existing !== undefined) {
       const old = this.remove(existing)
       if (old.value !== value) removed.push({ slot: old, reason: 'replace' })

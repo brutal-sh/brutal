@@ -29,10 +29,12 @@ export function useScrollOverflow(
   })
   /** Whether the row is wider than its box, from sizes alone, so scrolling never changes it. */
   const overflowing = ref(false)
+  const viewportWidth = ref(0)
   function remeasure() {
     measure()
     const element = scroller.value
-    overflowing.value = !!element && element.scrollWidth > element.clientWidth
+    viewportWidth.value = element?.clientWidth ?? 0
+    overflowing.value = !!element && element.scrollWidth > viewportWidth.value
   }
   useResizeObserver(scroller, remeasure)
   const content = () => {
@@ -55,5 +57,5 @@ export function useScrollOverflow(
     })
   }
 
-  return { overflowing, overflowStart, overflowEnd, scrollTowardHidden }
+  return { overflowing, viewportWidth, overflowStart, overflowEnd, scrollTowardHidden }
 }

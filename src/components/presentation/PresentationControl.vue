@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onScopeDispose } from 'vue'
 
+import { presentBrowsers } from '@/app/browser-preview/canvas/presentation'
 import { useEditorStore } from '@/app/editor/active-store'
 import { createPresentationSession } from '@/app/presentation/session'
 import { collectPresentationSlides } from '@/app/presentation/slides'
@@ -11,7 +12,7 @@ import AppAlert from '@/components/ui/feedback/AppAlert.vue'
 import AppPlaceholder from '@/components/ui/feedback/AppPlaceholder.vue'
 import AppSkeleton from '@/components/ui/feedback/AppSkeleton.vue'
 
-defineProps<{ label?: boolean }>()
+const { label } = defineProps<{ label?: boolean }>()
 
 const store = useEditorStore()
 const presentation = createPresentationSession({
@@ -22,6 +23,7 @@ const { open, slides, index, current, imageURL, loading, failed } = presentation
 let trigger: HTMLElement | null = null
 
 function start(event: MouseEvent) {
+  if (!label && presentBrowsers(store)) return
   trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null
   presentation.start()
 }
@@ -61,7 +63,7 @@ onScopeDispose(presentation.dispose)
   <AppDialog
     :open="open"
     heading="Presentation"
-    description="Slides follow the top-to-bottom frame order in Layers. Use arrow keys, Home or End to navigate."
+    description="Use arrow keys, Home or End to navigate. Drag frames in the Slides panel to change their order."
     close-label="Exit presentation"
     size="screen"
     height="screen"
@@ -77,7 +79,7 @@ onScopeDispose(presentation.dispose)
     <AppPlaceholder
       v-if="!slides.length"
       label="No slides on this page"
-      description="Add a frame to this page to present it. Hidden and nested frames are excluded. Reorder top-level frames in Layers to change the slide order."
+      description="Add a visible top-level frame to this page to present it."
     >
       <template #icon><icon-lucide-presentation /></template>
     </AppPlaceholder>

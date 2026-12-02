@@ -22,6 +22,7 @@ impl Size {
 
 #[cfg(target_os = "macos")]
 mod platform {
+    use super::super::canvas_navigation;
     use super::*;
     use objc2::{rc::Retained, MainThreadMarker};
     use objc2_app_kit::{NSUserInterfaceItemIdentification, NSView};
@@ -30,7 +31,7 @@ mod platform {
 
     const HOST: &str = "open-pen-browser-viewport";
 
-    async fn with_view<T: Send + 'static>(
+    pub(crate) async fn with_view<T: Send + 'static>(
         view: &tauri::Webview,
         operation: impl FnOnce(&WKWebView, MainThreadMarker) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
@@ -51,6 +52,18 @@ mod platform {
             .map_err(|_| "The browser closed before its layout was ready.".to_owned())?
     }
 
+    pub(crate) async fn navigate_history(view: &tauri::Webview, back: bool) -> Result<(), String> {
+        with_view(view, move |view, _| {
+            if back {
+                let _ = unsafe { view.goBack() };
+            } else {
+                let _ = unsafe { view.goForward() };
+            }
+            Ok(())
+        })
+        .await
+    }
+
     fn host(view: &WKWebView) -> Result<Retained<NSView>, String> {
         // The retained parent stays alive throughout this main-thread operation.
         let parent = unsafe { view.superview() }.ok_or("The browser dock closed.")?;
@@ -66,6 +79,15 @@ mod platform {
         bounds: DockBounds,
         size: Size,
     ) -> Result<(), String> {
+        set_canvas_bounds(view, bounds, size, bounds).await
+    }
+
+    pub(crate) async fn set_canvas_bounds(
+        view: &tauri::Webview,
+        bounds: DockBounds,
+        size: Size,
+        visible: DockBounds,
+    ) -> Result<(), String> {
         with_view(view, move |view, mtm| {
             let wrapper = match host(view) {
                 Ok(wrapper) => wrapper,
@@ -73,6 +95,7 @@ mod platform {
                     let parent = unsafe { view.superview() }.ok_or("The browser dock closed.")?;
                     let wrapper = NSView::new(mtm);
                     wrapper.setIdentifier(Some(&NSString::from_str(HOST)));
+                    wrapper.setClipsToBounds(true);
                     parent.addSubview(&wrapper);
                     view.removeFromSuperview();
                     wrapper.addSubview(view);
@@ -81,17 +104,24 @@ mod platform {
             };
             let parent = unsafe { wrapper.superview() }.ok_or("The browser host closed.")?;
             let y = if parent.isFlipped() {
-                bounds.y
+                visible.y
             } else {
-                parent.frame().size.height - bounds.y - bounds.height
+                parent.frame().size.height - visible.y - visible.height
             };
             wrapper.setFrame(NSRect::new(
-                NSPoint::new(bounds.x, y),
-                NSSize::new(bounds.width, bounds.height),
+                NSPoint::new(visible.x, y),
+                NSSize::new(visible.width, visible.height),
             ));
+            let scale_x = size.width / bounds.width;
+            let scale_y = size.height / bounds.height;
+            let left = visible.x - bounds.x;
+            let bottom = (bounds.y + bounds.height) - (visible.y + visible.height);
             let content = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(size.width, size.height));
-            // Scale the host, keeping WebKit's own layout at its exact CSS viewport size.
-            wrapper.setBounds(content);
+            // Clip and scale the host while WebKit keeps its full CSS viewport and scroll state.
+            wrapper.setBounds(NSRect::new(
+                NSPoint::new(left * scale_x, bottom * scale_y),
+                NSSize::new(visible.width * scale_x, visible.height * scale_y),
+            ));
             view.setFrame(content);
             view.setBounds(content);
             view.setNeedsDisplay(true);
@@ -109,7 +139,7 @@ mod platform {
             let Some(parent) = (unsafe { wrapper.superview() }) else {
                 return Ok(None);
             };
-            let frame = wrapper.frame();
+            let frame = wrapper.convertRect_toView(view.frame(), Some(&parent));
             Ok(Some(DockBounds {
                 x: frame.origin.x,
                 y: if parent.isFlipped() {
@@ -124,13 +154,41 @@ mod platform {
         .await
     }
 
+    fn set_visibility(view: &WKWebView, visible: bool) -> Result<bool, String> {
+        let focused = !visible
+            && view
+                .window()
+                .and_then(|window| window.firstResponder())
+                .and_then(|responder| responder.downcast::<NSView>().ok())
+                .is_some_and(|focus| focus.isDescendantOf(view));
+        let wrapper = host(view)?;
+        wrapper.setHidden(!visible);
+        view.setHidden(!visible);
+        Ok(focused)
+    }
+
     pub(crate) async fn visible(view: &tauri::Webview, visible: bool) -> Result<(), String> {
         with_view(view, move |view, _| {
-            host(view)?.setHidden(!visible);
-            view.setHidden(!visible);
-            Ok(())
+            set_visibility(view, visible).map(|_| ())
         })
         .await
+    }
+
+    pub(crate) async fn canvas_visibility(
+        view: &tauri::Webview,
+        visible: bool,
+        keep_media_playing: bool,
+    ) -> Result<bool, String> {
+        with_view(view, move |view, _| {
+            let focused = set_visibility(view, visible)?;
+            canvas_navigation::set_playback_suspended(view, !visible && !keep_media_playing);
+            Ok(focused)
+        })
+        .await
+    }
+
+    pub(crate) async fn hidden(view: &tauri::Webview) -> Result<bool, String> {
+        with_view(view, |native, _| Ok(native.isHidden())).await
     }
 
     pub(crate) async fn detach(view: &tauri::Webview) -> Result<(), String> {
@@ -154,7 +212,10 @@ mod platform {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) use platform::{bounds, detach, set_bounds, visible};
+pub(super) use platform::{
+    bounds, canvas_visibility, detach, hidden, navigate_history, set_bounds, set_canvas_bounds,
+    visible, with_view,
+};
 
 #[cfg(not(target_os = "macos"))]
 pub(super) async fn set_bounds(
@@ -193,6 +254,16 @@ pub(super) async fn bounds(view: &tauri::Webview) -> Result<Option<DockBounds>, 
 #[cfg(not(target_os = "macos"))]
 pub(super) async fn visible(view: &tauri::Webview, visible: bool) -> Result<(), String> {
     (if visible { view.show() } else { view.hide() }).map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) async fn canvas_visibility(
+    view: &tauri::Webview,
+    shown: bool,
+    _keep_media_playing: bool,
+) -> Result<bool, String> {
+    visible(view, shown).await?;
+    Ok(false)
 }
 
 #[cfg(not(target_os = "macos"))]

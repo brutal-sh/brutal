@@ -126,7 +126,7 @@ export function updateNode(
   ) as Partial<SceneNode>
   if (Object.keys(applied).length === 0) return
   // Auto-sizing text measures its new content, as the editor's updates do.
-  Object.assign(applied, textAutoResizeChanges(g.getNode(id), applied))
+  Object.assign(applied, textAutoResizeChanges(g.getNode(id), applied, g))
   const before = g.getNode(id)
   // Figma overrides only what an edit changes, so setting a layer's own value claims nothing.
   const changed = Object.keys(applied).filter(

@@ -36,6 +36,9 @@
   "settingsBrowserDescription": "ローカルフォントへのブラウザーアクセスを許可し、オンラインフォントプロバイダーを管理します。",
   "providerEnabled": "{provider} を有効にしました。",
   "providerDisabled": "{provider} を無効にしました。",
+  "fallbackPackInstalled": "ダウンロード済み",
+  "fallbackPackArabic": "アラビア語",
+  "fallbackPacksMissing": "未取得: {packs}",
   "fallbackDownloaded": "フォールバックフォントをダウンロードしました。",
   "fallbackDownloadFailed": "フォールバックフォントをダウンロードできませんでした。",
   "clearCache": "キャッシュをクリア"

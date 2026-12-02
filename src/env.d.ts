@@ -7,6 +7,8 @@ interface ImportMetaEnv {
   readonly VITE_OPENPENCIL_FEEDBACK?: string
   /** Explicitly enabled in Brutal beta builds after its receiver and disclosure are ready. */
   readonly VITE_BRUTAL_USAGE_STATS_ORIGIN?: string
+  /** HTTPS issuer for short-lived live-room TURN credentials. */
+  readonly VITE_BRUTAL_TURN_CREDENTIALS_URL?: string
 }
 
 declare const __OPENPENCIL_APP_VERSION__: string

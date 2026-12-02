@@ -1,5 +1,6 @@
-import { compressFigDataSync, renameFigArchive } from '@open-pencil/fig'
+import { compressFigDataSync, figCheckpointRecords, renameFigArchive } from '@open-pencil/fig'
 import {
+  assertFigInstanceChildren,
   nameImagesForFigma,
   placeSlotContent,
   type FigNodeChangeExportRuntime,
@@ -19,7 +20,8 @@ import { cloneSceneGraphForFigExport } from '#core/kiwi/fig/parse/transfer'
 import {
   hasPendingReaderPages,
   populateFigInternalPages,
-  populateReaderExport
+  populateReaderExport,
+  readerCheckpoint
 } from '#core/kiwi/fig/session/document-state'
 import { originalFigArchive } from '#core/kiwi/fig/session/original-archive'
 
@@ -30,6 +32,8 @@ import {
   figFileExtras,
   type FigFileExtrasOptions,
   prepareFigExport,
+  recoveryLayerRecords,
+  reportRecoveryLayerIds,
   type FigExportSetup,
   type KiwiNodeChange
 } from './setup'
@@ -108,13 +112,20 @@ export async function exportFigFile(
   sourceGraph: SceneGraph,
   options: FigFileExtrasOptions = {}
 ): Promise<Uint8Array> {
+  for (const node of sourceGraph.nodes.values()) assertFigInstanceChildren(node)
   const reuse = await figArchiveReuse(sourceGraph)
   const originalArchive = reuse.copy ? await originalFigArchive(sourceGraph) : null
   const reused =
     originalArchive && options.documentName
       ? renameFigArchive(originalArchive, options.documentName)
       : originalArchive
-  if (reused) return reused === originalArchive ? reused.slice() : reused
+  if (reused) {
+    if (options.onRecoveryLayerIds) {
+      const checkpoint = readerCheckpoint(sourceGraph)
+      if (checkpoint) reportRecoveryLayerIds(options, sourceGraph, figCheckpointRecords(checkpoint))
+    }
+    return reused === originalArchive ? reused.slice() : reused
+  }
   return withFigExportRuntime(
     sourceGraph,
     options.ck,
@@ -138,7 +149,9 @@ async function writeFigFile(
     graph = cloneSceneGraphForFigExport(sourceGraph)
     populateReaderExport(sourceGraph, graph)
   }
-  const setup = await prepareFigExport(graph, runtime)
+  const setup = await prepareFigExport(graph, runtime, {
+    preserveUnsetPageBackgrounds: options.preserveUnsetPageBackgrounds
+  })
   const { compiled, schemaDeflated } = exportSchema(graph)
   const { canvasEntries, internalCanvasGuid, localIdCounter, blobs } = setup
   const nodeChanges: KiwiNodeChange[] = [setup.documentNc]
@@ -189,6 +202,8 @@ async function writeFigFile(
   }
 
   const imageNames = nameImagesForFigma(nodeChanges, graph.images)
+  if (options.onRecoveryLayerIds)
+    reportRecoveryLayerIds(options, graph, recoveryLayerRecords(setup))
   const kiwiData = compiled.encodeMessage(msg)
   const extras = await figFileExtras(graph, imageNames, options)
 

@@ -9,6 +9,7 @@ import { SkiaRenderer } from '#core/canvas'
 import { createPathCache, NodePathCaches } from '#core/canvas/paths/cache'
 import { render, renderSceneToCanvas } from '#core/canvas/renderer/pipeline'
 import { initCanvasKit } from '#core/io/formats/raster/headless'
+import { fontManager } from '#core/text/fonts'
 
 const ck = await initCanvasKit()
 
@@ -103,6 +104,66 @@ describe('path cache', () => {
 })
 
 describe('renderer path caches', () => {
+  test('a full backing redraw keeps warm paths when the page exceeds the cache budget', () => {
+    const { graph, pageId } = triangles(20)
+    withRenderer(pageId, (renderer) => {
+      renderer.nodePaths = new NodePathCaches({ maxPoints: 72 })
+      const cache = renderer.nodePaths.vector
+      render(renderer, graph, new Set(), {}, 1, 'scene')
+      const warmed = [...cache]
+      expect(warmed.length).toBeGreaterThan(0)
+      expect(warmed.length).toBeLessThan(20)
+      const before = expectDefined(renderer.sceneBacking, 'first backing').image.encodeToBytes()
+      expect(before?.byteLength).toBeGreaterThan(0)
+
+      render(renderer, graph, new Set(), {}, 2, 'scene')
+      for (const [id, paths] of warmed) {
+        expect(cache.peek(id)).toBe(paths)
+        expect(paths.every((path) => !path.isDeleted())).toBe(true)
+      }
+      expect(cache.weight).toBeLessThanOrEqual(72)
+      const after = expectDefined(renderer.sceneBacking, 'rebuilt backing').image.encodeToBytes()
+      expect(after).toEqual(before)
+    })
+  })
+
+  test('an incremental font redraw keeps warm paths and the same backing pixels', () => {
+    const { graph, pageId } = triangles(20)
+    withRenderer(pageId, (renderer) => {
+      renderer.nodePaths = new NodePathCaches({ maxPoints: 72 })
+      const cache = renderer.nodePaths.vector
+      const selection = new Set<string>()
+      render(renderer, graph, selection, {}, 1, 'scene')
+      const prior = expectDefined(renderer.sceneBacking, 'first backing')
+      const before = expectDefined(prior.image.encodeToBytes(), 'first backing pixels')
+      const warmed = [...cache]
+      expect(warmed.length).toBeGreaterThan(0)
+      expect(warmed.length).toBeLessThan(20)
+
+      const provider = ck.TypefaceFontProvider.Make()
+      fontManager.attachProvider(ck, provider)
+      try {
+        renderer.sceneBackingPreviewUntil = 0
+        for (let frame = 0; frame < 20; frame++) {
+          render(renderer, graph, selection, {}, 1, 'scene')
+          if (!renderer.sceneBackingBuild) break
+        }
+        expect(renderer.sceneBackingBuild).toBeNull()
+      } finally {
+        fontManager.detachProvider(provider)
+        provider.delete()
+      }
+      const updated = expectDefined(renderer.sceneBacking, 'updated backing')
+      expect(updated.fontGeneration).toBeGreaterThan(prior.fontGeneration)
+      expect(updated.image.encodeToBytes()).toEqual(before)
+      for (const [id, paths] of warmed) {
+        expect(cache.peek(id)).toBe(paths)
+        expect(paths.every((path) => !path.isDeleted())).toBe(true)
+      }
+      expect(cache.weight).toBeLessThanOrEqual(72)
+    })
+  })
+
   test('stay within their point budget however many vectors are drawn', () => {
     const { graph, pageId } = triangles(200)
     withRenderer(pageId, (renderer) => {

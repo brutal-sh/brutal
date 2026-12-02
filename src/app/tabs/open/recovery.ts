@@ -1,9 +1,13 @@
+import { restoreRecoveryGraph } from '@open-pencil/core/io'
+
 import { validateRecoveryFileSource } from '@/app/document/io/source/recovery'
 import type { DocumentSourceIdentity } from '@/app/document/io/types'
 import { getRecoveryStore } from '@/app/document/recovery'
+import { parseRecoveryLayerIds } from '@/app/document/recovery/metadata'
 import type { RecoverySnapshot, RecoverySnapshotMeta } from '@/app/document/recovery/types'
 import type { EditorPreparationHandle } from '@/app/editor/preparation/types'
 import type { EditorStore } from '@/app/editor/session'
+import type { DocumentView } from '@/app/tabs/closed'
 import { getTabForStore, switchTab, tabsRef } from '@/app/tabs/lifecycle'
 import { fileOpenCoordinator } from '@/app/tabs/open/coordinator'
 import { fileIdentitiesMatch, hasFileIdentity } from '@/app/tabs/open/identity'
@@ -46,12 +50,20 @@ export async function findRetainedRecovery(
 export async function showRecoverySnapshot(
   store: EditorStore,
   load: EditorPreparationHandle,
-  snapshot: RecoverySnapshot
+  snapshot: RecoverySnapshot,
+  view?: DocumentView
 ): Promise<void> {
   const source = snapshot.source === undefined ? null : validateRecoveryFileSource(snapshot.source)
   load.update({ phase: 'reading', detail: snapshot.documentName })
   load.update({ phase: 'decoding', detail: snapshot.documentName })
-  const imported = await readFigBytes(snapshot.figBytes, snapshot.documentName, load.signal)
+  const imported = snapshot.graph
+    ? restoreRecoveryGraph(snapshot.graph)
+    : await readFigBytes(
+        snapshot.figBytes,
+        snapshot.documentName,
+        load.signal,
+        parseRecoveryLayerIds(snapshot.layerIds)
+      )
   await showImportedGraph(
     store,
     imported,
@@ -59,7 +71,8 @@ export async function showRecoverySnapshot(
       store.state.documentName = snapshot.documentName
       await store.adoptRecoverySnapshot(snapshot.id, source ?? undefined)
     },
-    load
+    load,
+    view
   )
 }
 

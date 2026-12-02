@@ -56,3 +56,39 @@ soft deletion.
 The Garage profile ([`compose.garage.yml`](./compose.garage.yml)) pins Garage `v2.3.0` as a single
 node. Configure Cloud for it with `region = "garage"`, `force_path_style = true`, and
 `checksum_verification = "metadata"`, and leave server-side encryption unset.
+
+## Brutal Rooms credential endpoint
+
+The [Pages ingress](./cloudflare/rooms-ingress) forwards only `/ice` to the private
+[`brutal-rooms-turn` Worker](./cloudflare/wrangler.brutal-turn.jsonc). The Worker owns credential
+issuance, request limits, and origin checks. Its public preview and Workers URLs are disabled.
+The checked-in Worker configuration starts with `TURN_ENABLED=off`. Credentials are Worker secrets.
+
+From `packages/cloud`, start the local issuer with the pinned Wrangler:
+
+```sh
+bunx --no-install wrangler dev --local --config deploy/cloudflare/wrangler.brutal-turn.jsonc --ip 127.0.0.1 --port 18742
+```
+
+From `packages/cloud/deploy/cloudflare/rooms-ingress`, start the local Pages service in another
+terminal:
+
+```sh
+bunx --no-install wrangler pages dev --ip 127.0.0.1 --port 18743 --service TURN_ISSUER=brutal-rooms-turn
+curl -i -H 'Origin: https://brutal.sh' http://127.0.0.1:18743/ice
+```
+
+Expect HTTP 503 with the matching origin and `Cache-Control: no-store`. An unrelated origin receives
+403 and an unrelated path receives 404. The local rehearsal uses no provider credentials.
+
+For production, deploy the issuer and Pages project with issuance off. Associate
+`rooms-turn.brutal.sh` with the Pages project, then add the CNAME using the site's existing DNS
+provider. Confirm the route and the per-client rate limit through the actual hostname before setting
+`VITE_BRUTAL_TURN_CREDENTIALS_URL=https://rooms-turn.brutal.sh/ice` for both the desktop and Rooms
+web builds. Stage the exact issuer origin in the Rooms site's `connect-src` using
+`tools/release/release-packages/src/rooms/prepare-policy.ts`.
+
+Enable issuance after approval for metered TURN traffic. Exercise document delivery, edits in
+both directions, and reconnect between the signed desktop app and public browser on separate
+networks. To stop new credentials, turn issuance off on the Worker. Already issued credentials
+remain valid for up to four hours.

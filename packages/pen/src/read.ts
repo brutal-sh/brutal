@@ -1,17 +1,34 @@
 import * as v from 'valibot'
 
-import { SceneGraph } from '@open-pencil/scene-graph'
+import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
+import {
+  OPEN_PENCIL_PLUGIN_DATA,
+  parseDocumentFontDeclarations,
+  withPluginData
+} from '@open-pencil/scene-graph/plugin-data'
 
-import { assertPenCompatible } from './compatibility'
-import { pathNetwork } from './geometry'
+import { PenImportError, assertPenCompatible } from './compatibility'
+import { createPathNetworkBuilder } from './geometry'
 import { removeUnusedIconComponents } from './icons'
 import { createImageStore } from './images'
 import { inAncestorThemes, populateInstances } from './instances'
-import { createSceneNode, redrawIconAtLaidOutSize, type Build, type PenIconSource } from './nodes'
+import {
+  assertLinkedInstances,
+  installLibraryDefinitions,
+  withPenLibraries,
+  type PenLinkedLibraries
+} from './libraries'
+import {
+  createSceneNodeSteps,
+  redrawIconAtLaidOutSize,
+  type Build,
+  type PenIconSource
+} from './nodes'
 import { normalizeNoteReferences } from './notes/normalize'
 import { placeLayers } from './placement'
-import { penFileSchema, type PenDocument, type PenNode } from './schema'
+import { PEN_PAGED_VERSION, penFileSchema, type PenDocument, type PenNode } from './schema'
 import { installPenSlots } from './slots'
+import { knownPenVariables } from './unavailable-library'
 import { buildVarContext } from './variables'
 
 /** Options for reading a document. */
@@ -23,6 +40,8 @@ export interface PenReadOptions {
   layout?(graph: SceneGraph): void
   /** The image files the document's paints name, by their URL in it; see `penAssets`. */
   images?: ReadonlyMap<string, Uint8Array>
+  /** Definitions resolved by the host from the document's relative library imports. */
+  libraries?: PenLinkedLibraries
   /** GLSL sources loaded by the host, keyed by the shader URL. */
   shaders?: ReadonlyMap<string, string>
   /** Where icon glyphs come from; icons are empty frames without it. */
@@ -50,13 +69,29 @@ function groupsInFlow(graph: SceneGraph, groupIds: Iterable<string>): boolean {
  * Draws each path in its box once boxes have their final size, which fill and fit sizing only give
  * once laid out, and redraws each icon laying out sized.
  */
-function drawAtFinalSize(build: Build, laidOut: boolean): void {
+function* drawAtFinalSize(
+  build: Build,
+  laidOut: boolean,
+  pathSizes?: Map<string, Pick<SceneNode, 'width' | 'height'>>
+): Generator<void> {
+  let pathNetwork: ReturnType<typeof createPathNetworkBuilder> | undefined
   for (const [id, pen] of build.effective) {
     const node = build.graph.getNode(id)
     if (!node) continue
     if (pen.type === 'path') {
-      const network = pathNetwork(pen, node.width, node.height)
-      if (network) node.vectorNetwork = network
+      const previous = pathSizes?.get(id)
+      if (
+        !previous ||
+        !Object.is(previous.width, node.width) ||
+        !Object.is(previous.height, node.height)
+      ) {
+        pathNetwork ??= createPathNetworkBuilder(build.effective.values())
+        const network = pathNetwork(pen, node.width, node.height)
+        if (network) {
+          node.vectorNetwork = network
+          pathSizes?.set(id, { width: node.width, height: node.height })
+        }
+      }
     } else if (pen.type === 'icon' && laidOut) {
       // In the themes the icon was read in, which its colour and glyph may take variables from.
       inAncestorThemes(build, node, () => {
@@ -68,6 +103,23 @@ function drawAtFinalSize(build: Build, laidOut: boolean): void {
         }
       })
     }
+    yield
+  }
+}
+
+function* layOutLayers(build: Build, options: PenReadOptions): Generator<void> {
+  const { graph, groupIds, placements } = build
+  options.layout?.(graph)
+  // Fitting a group can reflow surrounding layers. Preserve the geometry of unchanged paths.
+  const pathSizes =
+    options.layout && groupsInFlow(graph, groupIds)
+      ? new Map<string, Pick<SceneNode, 'width' | 'height'>>()
+      : undefined
+  yield* drawAtFinalSize(build, options.layout !== undefined, pathSizes)
+  placeLayers(graph, placements, [...groupIds])
+  if (options.layout && groupsInFlow(graph, groupIds)) {
+    options.layout(graph)
+    yield* drawAtFinalSize(build, true, pathSizes)
   }
 }
 
@@ -81,10 +133,135 @@ export function parsePenDocument(json: string): PenDocument {
 }
 
 /** Builds the scene graph of a document `parsePenDocument` read. */
-export function buildPenGraph(doc: PenDocument, options: PenReadOptions = {}): SceneGraph {
-  assertPenCompatible(doc)
-  doc = normalizeNoteReferences(doc)
+export function buildPenGraph(source: PenDocument, options: PenReadOptions = {}): SceneGraph {
   const graph = new SceneGraph()
+  for (const _ of buildPenGraphSteps(graph, source, options)) {
+    // Synchronous readers do not need to yield back to the host.
+  }
+  return graph
+}
+
+interface PenReadScheduling {
+  signal?: AbortSignal
+  yieldToHost: () => Promise<void>
+}
+
+const PEN_READ_SLICE_MS = 12
+
+/** Builds the same private graph, yielding between layers and path geometry on interactive reads. */
+export async function buildPenGraphInSlices(
+  source: PenDocument,
+  options: PenReadOptions,
+  { signal, yieldToHost }: PenReadScheduling
+): Promise<SceneGraph> {
+  signal?.throwIfAborted()
+  await yieldToHost()
+  signal?.throwIfAborted()
+  const graph = new SceneGraph()
+  let deadline = performance.now() + PEN_READ_SLICE_MS
+  for (const _ of buildPenGraphSteps(graph, source, options)) {
+    if (performance.now() < deadline) continue
+    await yieldToHost()
+    signal?.throwIfAborted()
+    deadline = performance.now() + PEN_READ_SLICE_MS
+  }
+  return graph
+}
+
+function penFilePluginData(
+  doc: PenDocument,
+  imports: PenDocument['imports'],
+  libraries: PenLinkedLibraries | undefined
+) {
+  const fonts = parseDocumentFontDeclarations(doc.fonts)
+  let pluginData = withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penFileToken, doc.fileToken)
+  if (doc.version === PEN_PAGED_VERSION)
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penSchemaVersion,
+      PEN_PAGED_VERSION
+    )
+  if (imports)
+    pluginData = withPluginData(pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports, imports)
+  if (libraries?.unavailable.size) {
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryImports,
+      Object.fromEntries(libraries.unavailable)
+    )
+  }
+  const unavailableVariables = libraries?.unavailableContent?.variables
+  if (unavailableVariables && Object.keys(unavailableVariables).length) {
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryVariables,
+      unavailableVariables
+    )
+  }
+  if (fonts.success && fonts.output.length) {
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.documentFontDeclarations,
+      fonts.output
+    )
+  }
+  if (libraries && Object.keys(libraries.fonts).length)
+    pluginData = withPluginData(
+      pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penLibraryFontDeclarations,
+      libraries.fonts
+    )
+  return pluginData
+}
+
+function* createAuthoredPages(
+  build: Build,
+  version: PenDocument['version'],
+  authored: PenNode[]
+): Generator<void> {
+  const { graph } = build
+  if (version !== PEN_PAGED_VERSION) {
+    const page = graph.addPage('Page 1')
+    for (const child of authored) yield* createSceneNodeSteps(child, page.id, build)
+    return
+  }
+
+  for (const [index, sourcePage] of authored.entries()) {
+    if (graph.isEntityIdTaken(sourcePage.id))
+      throw new PenImportError([
+        {
+          code: 'unsupported-field',
+          path: `/children/${index}/id`,
+          message: 'Page ID conflicts with an existing entity.',
+          nodeId: sourcePage.id
+        }
+      ])
+    graph.createNodeWithId(sourcePage.id, 'CANVAS', graph.rootId, {
+      name: sourcePage.name ?? `Page ${index + 1}`,
+      width: 0,
+      height: 0
+    })
+  }
+  for (const sourcePage of authored) {
+    for (const child of sourcePage.children ?? []) {
+      yield* createSceneNodeSteps(child, sourcePage.id, build)
+    }
+  }
+}
+
+function* buildPenGraphSteps(
+  graph: SceneGraph,
+  source: PenDocument,
+  options: PenReadOptions
+): Generator<void> {
+  const imports = options.libraries ? source.imports : undefined
+  const linkedDefinitionCount = options.libraries?.definitions.length ?? 0
+  let doc = options.libraries ? withPenLibraries(source, options.libraries) : source
+  const authoredCount = doc.children.length - linkedDefinitionCount
+  assertPenCompatible(doc, linkedDefinitionCount)
+  doc = normalizeNoteReferences(doc)
+  const pluginData = penFilePluginData(doc, imports, options.libraries)
+  if (pluginData.length) graph.updateNode(graph.rootId, { pluginData })
 
   for (const page of graph.getPages(true)) {
     graph.deleteNode(page.id)
@@ -92,10 +269,16 @@ export function buildPenGraph(doc: PenDocument, options: PenReadOptions = {}): S
 
   const build: Build = {
     graph,
-    ctx: buildVarContext(graph, doc),
+    ctx: buildVarContext(
+      graph,
+      { ...source, variables: knownPenVariables(source, options.libraries?.unavailableContent) },
+      options.libraries?.variableSources
+    ),
     images: createImageStore(graph, options.images, options.shaders),
     icons: options.icons,
     components: new Map(),
+    unavailableLibraries: options.libraries?.unavailable ?? new Map(),
+    unavailableLayers: options.libraries?.unavailableContent?.layers,
     effective: new Map(),
     instances: new Map(),
     placements: new Map(),
@@ -106,25 +289,18 @@ export function buildPenGraph(doc: PenDocument, options: PenReadOptions = {}): S
   }
   collectComponents(doc.children, build.components)
 
-  const page = graph.addPage(doc.children[0]?.name ?? 'Page 1')
-  for (const child of doc.children) createSceneNode(child, page.id, build)
+  yield* createAuthoredPages(build, doc.version, doc.children.slice(0, authoredCount))
+  installLibraryDefinitions(build, doc.children.slice(authoredCount))
   installPenSlots(build)
   populateInstances(build)
+  if (imports) assertLinkedInstances(build, imports)
 
-  options.layout?.(graph)
-  drawAtFinalSize(build, options.layout !== undefined)
-  placeLayers(graph, build.placements, [...build.groupIds])
-  if (options.layout && groupsInFlow(graph, build.groupIds)) {
-    options.layout(graph)
-    drawAtFinalSize(build, true)
-  }
+  yield* layOutLayers(build, options)
   removeUnusedIconComponents(build)
 
   if (graph.getPages(true).length === 0) {
     graph.addPage('Page 1')
   }
-
-  return graph
 }
 
 export function parsePenFile(json: string, options: PenReadOptions = {}): SceneGraph {

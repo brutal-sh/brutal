@@ -35,3 +35,44 @@ for (const surface of ['floating controls', 'zoom menu'] as const) {
     editor.canvas.assertNoErrors()
   })
 }
+
+test('zoom steps return to a sub-percent fitted view of a large design', async () => {
+  await editor.page.evaluate(() => {
+    const store = window.openPencil?.getStore?.()
+    if (!store) throw new Error('Editor is unavailable')
+    const page = store.state.currentPageId
+    store.graph.createNode('RECTANGLE', page, { x: 0, width: 600, height: 300 })
+    store.graph.createNode('RECTANGLE', page, { x: 240_000, width: 600, height: 300 })
+  })
+  const trigger = editor.page.getByTestId('zoom-dropdown-trigger')
+  await trigger.click()
+  await editor.page.getByRole('menuitem', { name: /^Zoom to fit\b/ }).click()
+  const fitted = await centerPoint()
+  expect(fitted.zoom).toBeLessThan(0.01)
+  const initialLabel = await trigger.innerText()
+
+  await editor.page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+  const zoomedIn = await centerPoint()
+  expect(zoomedIn.zoom).toBeGreaterThan(fitted.zoom)
+  await trigger.click()
+  await editor.page.getByRole('menuitem', { name: /^Zoom out\b/ }).click()
+
+  const returned = await centerPoint()
+  expect(returned.zoom).toBeCloseTo(fitted.zoom, 10)
+  expect(returned.point.x).toBeCloseTo(fitted.point.x, 5)
+  expect(returned.point.y).toBeCloseTo(fitted.point.y, 5)
+  expect(initialLabel).toMatch(/^0\.\d+%$/)
+  await expect(trigger).toHaveText(initialLabel)
+
+  await trigger.click()
+  await editor.page.getByTestId('zoom-input-trigger').click()
+  const input = editor.page.getByTestId('zoom-input')
+  await input.fill('0.01%')
+  await input.press('Enter')
+  expect((await centerPoint()).zoom).toBeCloseTo(0.0001, 10)
+  await expect(trigger).toHaveText('0.01%')
+  await editor.page.keyboard.press('Escape')
+  await editor.page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+  await expect(trigger).toHaveText('0.013%')
+  editor.canvas.assertNoErrors()
+})

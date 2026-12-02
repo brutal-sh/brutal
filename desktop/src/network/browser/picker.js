@@ -22,6 +22,12 @@ function controlPicker(command) {
     let suspended = false
     let action = null
     let rememberedChild = null
+    let dragScope = null
+    let dragElement = null
+    let dragAttribute = null
+    let dragged = null
+    let pickedForDrag = null
+    let drop = null
     const properties = [
       'display', 'position', 'top', 'right', 'bottom', 'left', 'z-index', 'flex-direction',
       'justify-content', 'align-items', 'gap', 'background-color', 'background-image',
@@ -45,8 +51,10 @@ function controlPicker(command) {
       return path
     }
     function draw() {
-      const target = hovered?.isConnected ? hovered : selected?.isConnected ? selected : null
-      cursor.textContent = picking && !suspended ? 'html,html *{cursor:crosshair!important}' : ''
+      const picked = dragScope ? pickedForDrag : selected
+      const target = hovered?.isConnected ? hovered : picked?.isConnected ? picked : null
+      cursor.textContent = suspended ? '' : dragScope ? 'html,html *{cursor:grab!important}' :
+        picking ? 'html,html *{cursor:crosshair!important}' : ''
       host.style.display = suspended ? 'none' : 'block'
       if (!target) {
         outline.style.display = 'none'
@@ -56,7 +64,7 @@ function controlPicker(command) {
       Object.assign(outline.style, {
         display: 'block', left: `${rect.x}px`, top: `${rect.y}px`,
         width: `${rect.width}px`, height: `${rect.height}px`,
-        outlineWidth: target === selected ? '1px' : '2px'
+        outlineWidth: target === picked ? '1px' : '2px'
       })
       label.textContent = tag(target)
       label.style.bottom = rect.top < 18 ? 'auto' : '100%'
@@ -75,11 +83,65 @@ function controlPicker(command) {
       draw()
     }
     const leave = () => { hovered = null; draw() }
+    function releaseDraggable() {
+      if (!dragElement) return
+      if (dragAttribute === null) dragElement.removeAttribute('draggable')
+      else dragElement.setAttribute('draggable', dragAttribute)
+      dragElement = null
+      dragAttribute = null
+    }
+    const pointerDown = event => {
+      if (!dragScope || dragScope.url !== location.href || suspended ||
+        !event.isTrusted || event.button !== 0) return
+      releaseDraggable()
+      dragged = null
+      drop = null
+      const target = event.target instanceof Element ? event.target.closest('svg') ?? event.target : null
+      if (!valid(target) || target === document.body) return
+      // HTML elements have native drag behavior. Use the SVG's HTML parent only as the handle.
+      const handle = target instanceof HTMLElement ? target : target.parentElement
+      if (!(handle instanceof HTMLElement)) return
+      dragElement = handle
+      dragAttribute = handle.getAttribute('draggable')
+      handle.setAttribute('draggable', 'true')
+      dragged = { target, started: false }
+    }
+    const dragStart = event => {
+      if (!dragScope || suspended || !event.isTrusted || !dragged ||
+        event.target !== dragElement || !event.dataTransfer) return
+      event.stopImmediatePropagation()
+      event.dataTransfer.clearData()
+      // WebKit exposes plain text to the other view. Only the gesture identifier crosses.
+      event.dataTransfer.setData('text/plain', `brutal-element:${dragScope.token}`)
+      event.dataTransfer.effectAllowed = 'copy'
+      dragged.started = true
+    }
+    const pointerRelease = event => {
+      if (dragScope && !suspended && event.isTrusted && dragged?.started) {
+        const { clientX: x, clientY: y } = event
+        if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
+          drop = { x, y, viewportWidth: innerWidth, viewportHeight: innerHeight }
+      }
+      releaseDraggable()
+    }
+    const dragEnd = event => {
+      if (event.dataTransfer?.dropEffect === 'copy') pointerRelease(event)
+      else {
+        // A cancelled native drag can end outside the browser without a pointer release.
+        if (!drop) dragged = null
+        releaseDraggable()
+      }
+    }
     const click = event => {
       if (suspended || (!picking && !selected) || !valid(event.target)) return
       event.preventDefault()
       event.stopImmediatePropagation()
-      select(event.target)
+      if (!dragScope) select(event.target)
+      else if (event.isTrusted && event.button === 0 && dragged) {
+        pickedForDrag = dragged.target
+        hovered = null
+        draw()
+      }
     }
     const keydown = event => {
       if (suspended || (!picking && !selected)) return
@@ -87,7 +149,12 @@ function controlPicker(command) {
       if (!keys.includes(event.key) || event.altKey) return
       event.preventDefault()
       event.stopImmediatePropagation()
-      if (event.key === 'Escape') { picking = false; selected = null; hovered = null; action = null; draw(); return }
+      if (event.key === 'Escape') {
+        releaseDraggable()
+        dragScope = null; dragged = null; drop = null
+        picking = false; selected = null; hovered = null; action = null; draw(); return
+      }
+      if (dragScope) return
       if (!selected?.isConnected) return
       if (event.key === 'Enter') { action = event.metaKey || event.ctrlKey ? 'capture' : 'import'; return }
       if (event.key === 'ArrowUp' && valid(selected.parentElement)) {
@@ -102,10 +169,34 @@ function controlPicker(command) {
     window.addEventListener('mouseleave', leave, true)
     window.addEventListener('click', click, true)
     window.addEventListener('keydown', keydown, true)
+    window.addEventListener('pointerdown', pointerDown, true)
+    window.addEventListener('pointerup', pointerRelease, true)
+    window.addEventListener('dragstart', dragStart, true)
+    window.addEventListener('dragend', dragEnd, true)
     window.addEventListener('scroll', draw, true)
     window.addEventListener('resize', draw)
     picker = {
-      start() { picking = true; hovered = null; action = null; draw() },
+      start(token) {
+        releaseDraggable()
+        dragged = null
+        pickedForDrag = null
+        drop = null
+        dragScope = token ? { token, url: location.href } : null
+        picking = true; hovered = null; action = null; draw()
+      },
+      draggedRoot(token) {
+        return dragScope?.token === token && dragScope.url === location.href &&
+          dragged?.started && valid(dragged.target) ? dragged.target : null
+      },
+      cancelDrag(token) {
+        if (dragScope?.token === token) this.stop()
+      },
+      cancelPickedDrag(token) {
+        if (dragScope?.token !== token || (!pickedForDrag?.isConnected && !dragged?.started))
+          return false
+        this.stop()
+        return true
+      },
       selectIndex(index) { select(ancestors()[index]) },
       root() {
         if (selected && !selected.isConnected) throw new Error('The selected element is no longer available. Select it again.')
@@ -128,13 +219,20 @@ function controlPicker(command) {
         }
         const next = action
         action = null
-        return { picking, pick, action: next }
+        const released = drop
+        drop = null
+        return { picking, pick, action: next, ...(dragScope && released ? { drop: released } : {}) }
       },
       stop() {
         window.removeEventListener('pointermove', move, true)
         window.removeEventListener('mouseleave', leave, true)
         window.removeEventListener('click', click, true)
         window.removeEventListener('keydown', keydown, true)
+        window.removeEventListener('pointerdown', pointerDown, true)
+        window.removeEventListener('pointerup', pointerRelease, true)
+        window.removeEventListener('dragstart', dragStart, true)
+        window.removeEventListener('dragend', dragEnd, true)
+        releaseDraggable()
         window.removeEventListener('scroll', draw, true)
         window.removeEventListener('resize', draw)
         host.remove()
@@ -145,8 +243,16 @@ function controlPicker(command) {
     window[key] = picker
     draw()
   }
-  if (command.action === 'stop') { picker?.stop(); picker = null }
-  else if (command.action === 'start') picker.start()
+  if (command.action === 'stop') {
+    if (command.dragToken) {
+      picker?.cancelDrag(command.dragToken)
+      picker = window[key]
+    } else {
+      picker?.stop()
+      picker = null
+    }
+  }
+  else if (command.action === 'start') picker.start(command.dragToken)
   else if (command.action === 'select') picker?.selectIndex(command.index)
   else if (command.action === 'suspend') picker?.stage(true)
   else if (command.action === 'resume') picker?.stage(false)

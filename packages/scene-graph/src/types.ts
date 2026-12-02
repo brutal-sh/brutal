@@ -4,6 +4,7 @@ import type { ExportFormatId } from './export-format'
 import type { CanvasGuide } from './guides'
 import type { InstanceOverrideState } from './instances/overrides'
 import type { Color, Matrix, Rect, Vector } from './primitives'
+import type { FragmentShader } from './shaders/schema'
 import type { ShapeWithTextType } from './shape-with-text/kinds'
 
 export interface SceneGraphEvents {
@@ -193,8 +194,13 @@ export interface Fill {
   gradientTransform?: GradientTransform
   meshGradient?: MeshGradient
   imageHash?: string
-  /** Original image path; valid only while the paint still draws these bytes. */
-  imageSource?: { hash: string; url: string }
+  /** Original image path. An empty hash retains an unresolved link and its authored fitting mode. */
+  imageSource?: {
+    hash: string
+    url: string
+    pendingMode?: 'cover' | 'contain' | 'stretch'
+    unavailable?: 'invalid' | 'missing'
+  }
   imageScaleMode?: ImageScaleMode
   /** A crop's image-space window; Fill, Fit and Tile ignore it. */
   imageTransform?: GradientTransform
@@ -260,7 +266,17 @@ export interface Stroke extends Fill {
 }
 
 export interface Effect {
-  type: 'DROP_SHADOW' | 'INNER_SHADOW' | 'LAYER_BLUR' | 'BACKGROUND_BLUR' | 'FOREGROUND_BLUR'
+  type:
+    | 'DROP_SHADOW'
+    | 'INNER_SHADOW'
+    | 'LAYER_BLUR'
+    | 'BACKGROUND_BLUR'
+    | 'FOREGROUND_BLUR'
+    | 'SHADER'
+  /** A fragment shader that reads the layer and its children after preceding effects. */
+  shader?: FragmentShader
+  /** Pen authors blur radius in units of two Gaussian standard deviations. */
+  blurRadiusMode?: 'PEN'
   color: Color
   offset: Vector
   radius: number

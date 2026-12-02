@@ -1,4 +1,4 @@
-import { computed, ref, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, type Ref } from 'vue'
 
 import { isSVGFile } from '@open-pencil/scene-graph/images'
 
@@ -14,15 +14,21 @@ import { prepareTextAttachment } from '@/app/ai/attachment/text/prepare'
 import type { TextAttachmentDraft } from '@/app/ai/attachment/text/types'
 import type { ChatSubmission } from '@/app/ai/chat/submission/types'
 
+type ReportError = (message: string) => void
+
 interface DraftState {
   images: Ref<ImageAttachmentDraft[]>
   textFiles: Ref<TextAttachmentDraft[]>
   pending: Ref<number>
   generation: number
-  reportError: (message: string) => void
 }
 
-async function addFile(state: DraftState, file: File, generation: number): Promise<void> {
+async function addFile(
+  state: DraftState,
+  file: File,
+  generation: number,
+  reportError: ReportError
+): Promise<void> {
   if (!isAttachableImageFile(file)) {
     const prepared = await prepareTextAttachment(file)
     if (generation === state.generation) state.textFiles.value.push(prepared)
@@ -30,30 +36,34 @@ async function addFile(state: DraftState, file: File, generation: number): Promi
   }
   const image = isSVGFile(file) ? await rasterizeSVGAttachment(file) : file
   if (generation !== state.generation) return
-  if (state.images.value.length >= MAX_IMAGE_ATTACHMENTS) {
-    state.reportError(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} images.`)
-    return
-  }
-  const error = validateImageAttachmentFile(image)
-  if (error) state.reportError(error)
-  else
-    state.images.value.push({
-      file: image,
-      previewURL: createImagePreviewURL(image)
-    })
+  addImage(state, image, reportError)
 }
 
-async function addFiles(state: DraftState, files: File[]): Promise<void> {
+function addImage(state: DraftState, file: File, reportError: ReportError): boolean {
+  if (state.images.value.length >= MAX_IMAGE_ATTACHMENTS) {
+    reportError(`You can attach up to ${MAX_IMAGE_ATTACHMENTS} images.`)
+    return false
+  }
+  const error = validateImageAttachmentFile(file)
+  if (error) {
+    reportError(error)
+    return false
+  }
+  state.images.value.push({ file, previewURL: createImagePreviewURL(file) })
+  return true
+}
+
+async function addFiles(state: DraftState, files: File[], reportError: ReportError): Promise<void> {
   const generation = state.generation
   state.pending.value++
   try {
     for (const file of files) {
       if (generation !== state.generation) return
       try {
-        await addFile(state, file, generation)
+        await addFile(state, file, generation, reportError)
       } catch (error) {
         if (generation === state.generation) {
-          state.reportError(error instanceof Error ? error.message : String(error))
+          reportError(error instanceof Error ? error.message : String(error))
         }
       }
     }
@@ -85,23 +95,58 @@ function removeImage(state: DraftState, index: number): void {
   state.images.value.splice(index, 1)
 }
 
-export function createAttachmentDrafts(reportError: DraftState['reportError']) {
+/** An open document owns the draft even while its composer is unmounted. */
+export function createChatDraft() {
+  const text = ref('')
   const state: DraftState = {
     images: ref([]),
     textFiles: ref([]),
     pending: ref(0),
-    generation: 0,
-    reportError
+    generation: 0
   }
+  let disposed = false
+  onScopeDispose(() => {
+    disposed = true
+    clearDraft(state)
+  })
   return {
+    text,
     images: state.images,
     textFiles: state.textFiles,
     preparing: computed(() => state.pending.value > 0),
-    addFiles: (files: File[]) => addFiles(state, files),
+    addFiles: (files: File[], reportError: ReportError) => addFiles(state, files, reportError),
+    async addCapturedImage(
+      capture: () => Promise<File>,
+      isSourceCurrent: () => boolean,
+      reportError: ReportError
+    ) {
+      if (disposed) return false
+      const generation = state.generation
+      const isCurrent = () => generation === state.generation && isSourceCurrent()
+      state.pending.value++
+      try {
+        const file = await capture()
+        return isCurrent() && addImage(state, file, reportError)
+      } catch (error) {
+        if (isCurrent()) reportError(error instanceof Error ? error.message : String(error))
+        return false
+      } finally {
+        state.pending.value--
+      }
+    },
     take: () => takeDraft(state),
-    clear: () => clearDraft(state),
     restore: (submission: ChatSubmission) => restoreDraft(state, submission),
+    restoreUnsent(submission: ChatSubmission) {
+      if (disposed || text.value.trim()) {
+        for (const image of submission.images) revokeImagePreviewURL(image.previewURL)
+        return
+      }
+      text.value = submission.draftText ?? submission.displayText
+      restoreDraft(state, submission)
+    },
     removeImage: (index: number) => removeImage(state, index),
     removeTextFile: (index: number) => state.textFiles.value.splice(index, 1)
   }
 }
+
+export type ChatDraft = ReturnType<typeof createChatDraft>

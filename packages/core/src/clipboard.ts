@@ -259,3 +259,4 @@ export {
   type TextPictureBuilder
 } from './clipboard/openpencil'
 export { captureClipboardSnapshot } from './editor/clipboard/snapshot'
+export { hasPenClipboardHTML, PenClipboardError } from './clipboard/pen'

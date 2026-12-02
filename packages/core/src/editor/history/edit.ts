@@ -19,8 +19,14 @@ export interface RecordEditOptions {
    * edit, such as a picker drag. `recordEditAsync` always does.
    */
   ownStep?: boolean
+  /** Keep the canvas selection for edits that do not add, remove, or replace layers. */
+  preserveSelection?: boolean
+  /** Leave other pages in their live order when restoring a single deleted page. */
+  preserveRootOrder?: boolean
   /** Receives what the edit changed, also when it fails, before its step closes. */
   onRecorded?: (change: DocumentChange) => void
+  /** Updates editor navigation after this step changes which pages exist. */
+  afterRestore?: () => void
 }
 
 function begin(ctx: EditorContext, options: RecordEditOptions) {
@@ -29,10 +35,14 @@ function begin(ctx: EditorContext, options: RecordEditOptions) {
     const change = finish()
     // An edit that changed nothing, such as a read-only script, leaves no empty step behind.
     if (options.push !== false && !isEmptyDocumentChange(change)) {
+      const restore = (side: 'after' | 'before') => {
+        restoreDocumentChange(ctx, change, side, options)
+        options.afterRestore?.()
+      }
       const entry = {
         label: options.label,
-        forward: () => restoreDocumentChange(ctx, change, 'after'),
-        inverse: () => restoreDocumentChange(ctx, change, 'before')
+        forward: () => restore('after'),
+        inverse: () => restore('before')
       }
       if (options.ownStep) ctx.undo.pushStep(entry)
       else ctx.undo.push(entry)

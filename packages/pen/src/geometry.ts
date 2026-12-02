@@ -1,5 +1,6 @@
-import type { ArcData, VectorNetwork } from '@open-pencil/scene-graph'
+import type { ArcData, VectorNetwork, WindingRule } from '@open-pencil/scene-graph'
 import { parseSVGPath } from '@open-pencil/scene-graph/parse-path'
+import { cloneVectorNetwork } from '@open-pencil/scene-graph/vector-network'
 
 import type { PenNode } from './schema'
 import { resolveNumber, type VarContext } from './variables'
@@ -40,9 +41,7 @@ function networkBounds(network: VectorNetwork): ViewBox {
  * box; without one, the geometry's own bounds do. An axis the geometry has no extent on is not
  * scaled, so a straight line keeps its place.
  */
-export function pathNetwork(pen: PenNode, width: number, height: number): VectorNetwork | null {
-  if (!pen.geometry) return null
-  const network = parseSVGPath(pen.geometry, pen.fillRule === 'evenodd' ? 'EVENODD' : 'NONZERO')
+function fitPathNetwork(network: VectorNetwork, pen: PenNode, width: number, height: number) {
   if (network.vertices.length === 0) return network
   const [vx, vy, vw, vh] = pen.viewBox ?? networkBounds(network)
   const sx = vw > 0 ? width / vw : 1
@@ -52,8 +51,50 @@ export function pathNetwork(pen: PenNode, width: number, height: number): Vector
     vertex.y = (vertex.y - vy) * sy
   }
   for (const segment of network.segments) {
-    segment.tangentStart = { x: segment.tangentStart.x * sx, y: segment.tangentStart.y * sy }
-    segment.tangentEnd = { x: segment.tangentEnd.x * sx, y: segment.tangentEnd.y * sy }
+    // The parser or clone already gave this network its own tangent objects.
+    segment.tangentStart.x *= sx
+    segment.tangentStart.y *= sy
+    segment.tangentEnd.x *= sx
+    segment.tangentEnd.y *= sy
   }
   return network
+}
+
+type PathUse = { remaining: number; template?: VectorNetwork }
+
+function pathWindingRule(pen: PenNode): WindingRule {
+  return pen.fillRule === 'evenodd' ? 'EVENODD' : 'NONZERO'
+}
+
+/** Keep a parsed template only until the last layer that needs that geometry. */
+export function createPathNetworkBuilder(nodes: Iterable<PenNode>) {
+  const uses: Record<WindingRule, Map<string, PathUse>> = {
+    NONZERO: new Map(),
+    EVENODD: new Map()
+  }
+  for (const node of nodes) {
+    if (node.type !== 'path' || !node.geometry) continue
+    const paths = uses[pathWindingRule(node)]
+    const usage = paths.get(node.geometry)
+    if (usage) usage.remaining++
+    else paths.set(node.geometry, { remaining: 1 })
+  }
+  return (pen: PenNode, width: number, height: number): VectorNetwork | null => {
+    const geometry = pen.geometry
+    if (!geometry) return null
+    const rule = pathWindingRule(pen)
+    const paths = uses[rule]
+    const usage = paths.get(geometry)
+    const network =
+      usage?.template ?? parseSVGPath(geometry, rule, { preserveSubpathTopology: true })
+    if (usage) {
+      usage.remaining--
+      if (usage.remaining > 0) {
+        usage.template = network
+        return fitPathNetwork(cloneVectorNetwork(network), pen, width, height)
+      }
+      paths.delete(geometry)
+    }
+    return fitPathNetwork(network, pen, width, height)
+  }
 }

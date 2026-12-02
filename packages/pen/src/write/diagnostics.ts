@@ -2,6 +2,7 @@ import { isEqual } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { noteOfNode } from '@open-pencil/scene-graph/generated'
+import { ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
 import { createDefaultNode } from '@open-pencil/scene-graph/node-defaults'
 import {
   contentPluginData,
@@ -12,6 +13,8 @@ import {
 } from '@open-pencil/scene-graph/plugin-data'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { fragmentShaderOf, readShaderPaints } from '@open-pencil/scene-graph/shaders'
+
+import { withoutWrittenBrowserMetadata } from '../metadata'
 
 export interface PenExportDiagnostic {
   nodeId?: string
@@ -120,7 +123,8 @@ export function nodeDiagnostics(
   node: SceneNode,
   path: string,
   copy = false,
-  handled?: ReadonlySet<keyof SceneNode>
+  handled?: ReadonlySet<keyof SceneNode>,
+  written: ReadonlySet<keyof SceneNode> = WRITTEN
 ): PenExportDiagnostic[] {
   const diagnostics: PenExportDiagnostic[] = []
   const add = (field: string, message: string) =>
@@ -129,19 +133,10 @@ export function nodeDiagnostics(
   for (const field of Object.keys(defaults) as (keyof SceneNode)[]) {
     if (copy && (field === 'componentId' || field === 'instanceOverrides')) continue
     if (field === 'componentId' && node.componentId === '') continue
-    // FIG recovery writes these default shaping features explicitly.
-    if (
-      field === 'fontFeatures' &&
-      node.type === 'TEXT' &&
-      node.fontFeatures.every(({ tag, enabled }) => {
-        const feature = tag.toUpperCase()
-        return enabled && (feature === 'LIGA' || feature === 'CALT')
-      })
-    )
-      continue
+    if (hasExplicitDefault(node, field)) continue
     if (
       !handled?.has(field) &&
-      !WRITTEN.has(field) &&
+      !written.has(field) &&
       !EDITOR_ONLY.has(field) &&
       !isEqual(node[field], defaults[field])
     ) {
@@ -155,10 +150,26 @@ export function nodeDiagnostics(
   return diagnostics
 }
 
+function hasExplicitDefault(node: SceneNode, field: keyof SceneNode): boolean {
+  // Native archives can write explicit identity factors for bound numeric properties.
+  if (field === 'variableBindingScales') {
+    return Object.values(node.variableBindingScales).every((scale) => scale === 1)
+  }
+
+  // FIG recovery writes these default shaping features explicitly.
+  if (field === 'fontFeatures' && node.type === 'TEXT') {
+    return node.fontFeatures.every(({ tag, enabled }) => {
+      const feature = tag.toUpperCase()
+      return enabled && (feature === 'LIGA' || feature === 'CALT')
+    })
+  }
+
+  return false
+}
+
 type NodeProblem = (field: string, message: string) => unknown
 
-function inspectPluginContent(node: SceneNode, add: NodeProblem) {
-  const shaders = readShaderPaints(node)
+function inspectPluginMetadataValidity(node: SceneNode, add: NodeProblem) {
   if (
     hasPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution) &&
     readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution) === undefined
@@ -183,19 +194,30 @@ function inspectPluginContent(node: SceneNode, add: NodeProblem) {
     add('script', 'Invalid Script metadata cannot be exported.')
   if (hasPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.note) && !noteOfNode(node))
     add('note', 'Invalid Note metadata cannot be exported.')
+}
+
+function inspectPluginContent(node: SceneNode, add: NodeProblem) {
+  inspectPluginMetadataValidity(node, add)
+  const shaders = readShaderPaints(node)
   if (
     contentPluginData(
-      withoutPluginData(node.pluginData, [
+      withoutPluginData(withoutWrittenBrowserMetadata(node), [
         ...(shaders.length > 0 && shaders.every((shader) => fragmentShaderOf(shader.preset))
           ? [OPEN_PENCIL_PLUGIN_DATA.shader]
           : []),
         OPEN_PENCIL_PLUGIN_DATA.nodeContext,
+        ...(ownsInstanceChildren(node) ? [OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren] : []),
+        ...(node.type === 'FRAME' &&
+        readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.slideOrder) !== undefined
+          ? [OPEN_PENCIL_PLUGIN_DATA.slideOrder]
+          : []),
         ...(scriptOfNode(node) ? [OPEN_PENCIL_PLUGIN_DATA.script] : []),
         ...(noteOfNode(node) ? [OPEN_PENCIL_PLUGIN_DATA.note] : []),
         OPEN_PENCIL_PLUGIN_DATA.meshPaints,
         OPEN_PENCIL_PLUGIN_DATA.deferredFill,
         OPEN_PENCIL_PLUGIN_DATA.hugFallback,
-        OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution
+        OPEN_PENCIL_PLUGIN_DATA.mainAxisDistribution,
+        OPEN_PENCIL_PLUGIN_DATA.mainAxisGapMode
       ])
     ).length
   )
@@ -217,13 +239,9 @@ function inspectNodeFeatures(node: SceneNode, add: NodeProblem) {
     add('strokes', 'Text strokes are not supported by the .pen reader.')
   if (
     node.type === 'GROUP' &&
-    (node.fills.length ||
-      node.strokes.length ||
-      node.effects.length ||
-      node.layoutMode !== 'NONE' ||
-      node.clipsContent)
+    (node.fills.length || node.strokes.length || node.layoutMode !== 'NONE' || node.clipsContent)
   )
-    add('type', 'Groups with their own paint, effects, clipping or layout are not supported.')
+    add('type', 'Groups with their own paint, clipping or layout are not supported.')
   inspectLayout(node, add)
 }
 
@@ -238,18 +256,31 @@ function inspectLayout(node: SceneNode, add: NodeProblem) {
     add('layoutGrow', 'Weighted fill sizing is not supported.')
 }
 
-export function documentDiagnostics(graph: SceneGraph): PenExportDiagnostic[] {
+export function documentDiagnostics(graph: SceneGraph, paged: boolean): PenExportDiagnostic[] {
   const diagnostics: PenExportDiagnostic[] = []
-  if (
-    graph.getPages(true).filter((page) => !page.internalOnly || page.childIds.length > 0).length !==
-    1
-  )
+  const root = graph.getNode(graph.rootId)
+  const imports = readPluginData(root?.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports)
+  const pages = graph.getPages(true)
+  const authoredPages = pages.filter((page) => {
+    if (!page.internalOnly) return true
+    return graph.getChildren(page.id).some((node) => {
+      const source = readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryLayerId)
+      return !source || !imports || !Object.hasOwn(imports, source.split(':', 1)[0])
+    })
+  })
+  if (paged) {
+    if (!authoredPages.length || authoredPages.some((page) => page.internalOnly))
+      diagnostics.push({
+        path: '/pages',
+        message: 'A paged Pen document needs visible pages and cannot preserve hidden page content.'
+      })
+  } else if (authoredPages.length !== 1) {
     diagnostics.push({
       path: '/pages',
       message: '.pen stores one canvas. Export one page at a time.'
     })
-  const root = graph.getNode(graph.rootId)
-  for (const node of [root, ...graph.getPages(true)]) {
+  }
+  for (const node of [root, ...pages]) {
     if (!node) continue
     const path = node.id === graph.rootId ? '/document' : `/pages/${node.id}`
     if (

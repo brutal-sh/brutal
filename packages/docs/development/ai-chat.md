@@ -5,11 +5,14 @@ How the built-in AI chat turns a message into edits, how a reply ends, and how w
 Text/source-file drafts share the composer's attachment lifecycle with images.
 `attachment/text/prepare.ts` validates bounded UTF-8 input; `attachment/text/context.ts`
 adds JSON reference data to the model request. History retains the separate visible
-request and file presentation, and previews render escaped text. The draft owner
-in `src/components/chat/input/attachment-drafts.ts` invalidates late reads on clear/send.
+request and file presentation, and previews render escaped text. Each open document owns
+its draft in `src/app/ai/chat/draft.ts`, which invalidates late file reads when the
+document closes or the composer takes the attachments for sending.
 `chat/submission/use.ts` composes the submission lifecycle (`submit.ts`), attachment
-delivery (`attachments.ts`) and history actions (`history-actions.ts`); they retain
-unsent drafts, operation-version guards and reply Undo/Redo ownership.
+delivery (`attachments.ts`) and history actions (`history-actions.ts`). The pending image
+preview stays in the composer’s transcript view until the Design request is dispatched.
+Leaving the tab cancels preparation and returns the unsent text and attachments to the
+originating open document. A reply’s Undo/Redo records use the editor captured at dispatch.
 
 ## A message goes out
 

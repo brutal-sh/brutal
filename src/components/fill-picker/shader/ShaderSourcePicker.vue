@@ -29,7 +29,11 @@ import AppInput from '@/components/ui/input/AppInput.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 import PanelFieldGroup from '@/components/ui/panel/PanelFieldGroup.vue'
 
-const { shader, image } = defineProps<{ shader: FragmentShader; image: string }>()
+const {
+  shader,
+  image,
+  effect = false
+} = defineProps<{ shader: FragmentShader; image: string; effect?: boolean }>()
 const emit = defineEmits<{
   update: [preset: ShaderPreset]
   preview: [preset: ShaderPreset]
@@ -41,17 +45,25 @@ const store = useEditorStore()
 const path = ref(shader.url)
 const error = ref('')
 const loading = ref(false)
-const sourceError = computed(() => store.shaderSourceErrors.get(shader.url))
+const sourceError = computed(() => (effect ? undefined : store.shaderSourceErrors.get(shader.url)))
 const usedSources = computed(() => {
   void store.state.sceneVersion
   const sources = new Map<string, FragmentShader>()
-  for (const node of store.graph.getAllNodes())
+  for (const node of store.graph.getAllNodes()) {
     for (const paint of [...node.fills, ...node.strokes]) {
       const shaderPaint = shaderOfPaint(node, paint)
       const source = shaderPaint && fragmentShaderOf(shaderPaint.preset)
       if (source?.url) sources.set(source.url, source)
     }
-  return [...store.shaderSourceOrder].flatMap((url) => sources.get(url) ?? [])
+    if (effect) {
+      for (const item of node.effects) {
+        if (item.type === 'SHADER' && item.shader?.url) sources.set(item.shader.url, item.shader)
+      }
+    }
+  }
+  return effect
+    ? [...sources.values()]
+    : [...store.shaderSourceOrder].flatMap((url) => sources.get(url) ?? [])
 })
 const numberUI = {
   leading: 'px-2 [&_span]:text-xs',
@@ -75,7 +87,9 @@ onScopeDispose(() => request?.abort())
 const metadata = computed(() => {
   try {
     return {
-      controls: fragmentUniforms(shader.source).filter((control) => !control.automatic),
+      controls: fragmentUniforms(shader.source).filter(
+        (control) => !control.automatic && control.type !== 'sampler2D'
+      ),
       error: ''
     }
   } catch (failure) {
@@ -90,6 +104,13 @@ const sourceDiagnostic = computed(
     (shader.url.trim() && !shader.source.trim() ? panels.value.shaderLoadFailed : '')
 )
 const displayError = computed(() => error.value || sourceDiagnostic.value)
+
+function bindObjectUniforms(next: FragmentShader): void {
+  for (const control of fragmentUniforms(next.source)) {
+    if (control.type === 'sampler2D' && !control.value && next.uniforms[control.name] === undefined)
+      next.uniforms[control.name] = 'pencil:object'
+  }
+}
 
 async function apply(load: (signal: AbortSignal) => Promise<FragmentShader>) {
   request?.abort()
@@ -110,11 +131,12 @@ async function apply(load: (signal: AbortSignal) => Promise<FragmentShader>) {
   try {
     const next = await load(current.signal)
     if (next.url === shader.url) next.uniforms = structuredClone(shader.uniforms)
-    await validateFragmentSource(next)
+    if (effect) bindObjectUniforms(next)
+    await validateFragmentSource(next, effect)
     if (ownsPaint()) {
       path.value = next.url
-      if (next.url !== shader.url) emit('update', fragmentShaderPreset(next))
-      store.watchShaderSource(next)
+      if (effect || next.url !== shader.url) emit('update', fragmentShaderPreset(next))
+      if (!effect) store.watchShaderSource(next)
     }
   } catch (failure) {
     if (ownsPaint()) {
@@ -124,7 +146,7 @@ async function apply(load: (signal: AbortSignal) => Promise<FragmentShader>) {
           MAX_FRAGMENT_ERROR_LENGTH
         ) || 'Shader source could not be loaded.'
       error.value = message
-      if (target && target.length <= 16384) {
+      if (!effect && target && target.length <= 16384) {
         const failed: FragmentShader = {
           url: target,
           source: shader.source,
@@ -238,7 +260,7 @@ function setNumber(control: FragmentUniform, at: number, next: number) {
         @change="loadPath"
       />
       <IconButton
-        v-if="shader.source && !/^https?:/i.test(shader.url)"
+        v-if="shader.source && shader.url && !/^https?:/i.test(shader.url)"
         class="rounded-md bg-panel-field"
         :label="panels.revealShaderFile"
         :disabled="loading || !isTauri()"

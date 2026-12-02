@@ -13,6 +13,7 @@ import {
   DEFAULT_APP_PREFERENCES,
   setShowUpdateWindow,
   updateAccentPreference,
+  updateBrowserPreferences,
   updatePointerStyle,
   type PointerStyle
 } from '@/app/settings/preferences/store'
@@ -31,6 +32,7 @@ import SettingsSection from '@/components/settings/layout/SettingsSection.vue'
 import PresetNumberField from '@/components/ui/input/PresetNumberField.vue'
 import AppSelect from '@/components/ui/select/AppSelect.vue'
 import AppSwitch from '@/components/ui/toggle/AppSwitch.vue'
+import { IS_TAURI } from '@/constants'
 
 const { availableLocales, locale, localeLabels, menu, recovery, setLocale, settings, updates } =
   useI18n()
@@ -67,6 +69,16 @@ const defaultShowUpdateWindow = DEFAULT_APP_PREFERENCES.updates.showWindow
 const showUpdateWindow = computed({
   get: () => appPreferences.value.updates.showWindow,
   set: setShowUpdateWindow
+})
+const { searchEngine: defaultSearchEngine, autoFrameOnOpen: defaultAutoFrameOnOpen } =
+  DEFAULT_APP_PREFERENCES.browser
+const searchEngine = computed({
+  get: () => appPreferences.value.browser.searchEngine,
+  set: (searchEngine) => updateBrowserPreferences({ searchEngine })
+})
+const autoFrameOnOpen = computed({
+  get: () => appPreferences.value.browser.autoFrameOnOpen,
+  set: (autoFrameOnOpen: boolean) => updateBrowserPreferences({ autoFrameOnOpen })
 })
 const accentModified = computed(
   () => !isEqual(appPreferences.value.appearance.accent, DEFAULT_ACCENT)
@@ -158,6 +170,37 @@ const preserveUnsavedWork = computed({
             ]"
             :ui="selectUI"
           />
+        </SettingsRow>
+      </SettingsGroup>
+    </SettingsSection>
+
+    <SettingsSection v-if="IS_TAURI">
+      <template #title>{{ settings.browserSection }}</template>
+      <SettingsGroup>
+        <SettingsRow
+          as="label"
+          :label="settings.browserSearchEngine"
+          :modified="searchEngine !== defaultSearchEngine"
+          @reset="searchEngine = defaultSearchEngine"
+        >
+          <AppSelect
+            v-model="searchEngine"
+            :label="settings.browserSearchEngine"
+            :options="[
+              { value: 'google', label: 'Google' },
+              { value: 'baidu', label: 'Baidu' }
+            ]"
+            :ui="selectUI"
+          />
+        </SettingsRow>
+        <SettingsRow
+          as="label"
+          :label="settings.browserAutoFrame"
+          :description="settings.browserAutoFrameDescription"
+          :modified="autoFrameOnOpen !== defaultAutoFrameOnOpen"
+          @reset="autoFrameOnOpen = defaultAutoFrameOnOpen"
+        >
+          <AppSwitch v-model="autoFrameOnOpen" :label="settings.browserAutoFrame" />
         </SettingsRow>
       </SettingsGroup>
     </SettingsSection>

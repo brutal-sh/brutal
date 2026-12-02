@@ -1,16 +1,74 @@
 import { expect, test } from '@playwright/test'
 
+import { readScenePixels } from '#tests/helpers/canvas/pixels'
 import {
   expectRectangles,
+  openOwnedFile,
   pickOwnedFile,
+  prepareExistingFileRecovery,
   readOwnedFile,
   recoverExistingFile,
+  reloadAndRestore,
   saveOriginal,
   savePicker
 } from '#tests/helpers/document/existing-file-recovery'
 import { recoveryBytes } from '#tests/helpers/document/recovery'
 import { useRecoverySetup } from '#tests/helpers/document/recovery/setup'
 import { openAppMenu } from '#tests/helpers/menu'
+
+test('restoring a Pen backup keeps the dark canvas background and the edit', async ({ page }) => {
+  const canvas = await openOwnedFile(page)
+  const original = await readOwnedFile(page)
+  const corner = [{ x: 24, y: 24 }]
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const background = await readScenePixels(page, corner)
+  expect(background).toEqual([[24, 24, 27, 255]])
+
+  await page.getByTestId('layers-item').first().click()
+  await canvas.duplicate()
+  await expect.poll(async () => (await recoveryBytes(page)).length).toBe(1)
+  await reloadAndRestore(page)
+  await expect(page.getByTestId('layers-item')).toHaveCount(2)
+  expect(await readScenePixels(page, corner)).toEqual(background)
+  expect(await readOwnedFile(page)).toEqual(original)
+  await saveOriginal(page)
+  await expectRectangles(await readOwnedFile(page), 2)
+})
+
+test('a backup written without layer identity metadata still restores', async ({ page }) => {
+  const { original } = await prepareExistingFileRecovery(page)
+  const backup = await recoveryBytes(page)
+  await page.evaluate(async () => {
+    const opening = indexedDB.open('open-pencil-recovery')
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      opening.onsuccess = () => resolve(opening.result)
+      opening.onerror = () => reject(opening.error)
+    })
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction('meta', 'readwrite')
+        const store = transaction.objectStore('meta')
+        const rows = store.getAll()
+        transaction.oncomplete = () => resolve()
+        transaction.onabort = () => reject(transaction.error ?? new Error('Missing recovery entry'))
+        rows.onsuccess = () => {
+          if (rows.result.length !== 1 || !Array.isArray(rows.result[0]?.layerIds)) {
+            transaction.abort()
+            return
+          }
+          const { layerIds: _layerIds, ...oldMetadata } = rows.result[0]
+          store.put(oldMetadata)
+        }
+      })
+    } finally {
+      database.close()
+    }
+  })
+  expect(await recoveryBytes(page)).toEqual(backup)
+  await reloadAndRestore(page)
+  await expect(page.getByTestId('layers-item')).toHaveCount(2)
+  expect(await readOwnedFile(page)).toEqual(original)
+})
 
 test.describe('recovered original Save and history', () => {
   const ctx = useRecoverySetup(recoverExistingFile)
@@ -133,7 +191,7 @@ test.describe('recovered Save As outcomes', () => {
       await expect(page.getByRole('img', { name: 'Unsaved changes' })).not.toBeVisible()
       await expect.poll(async () => (await recoveryBytes(page)).length).toBe(0)
       expect(await readOwnedFile(page)).toEqual(original)
-      await expectRectangles(await readOwnedFile(page, 'copy.brut'), 2)
+      await expectRectangles(await readOwnedFile(page, 'copy.brut'), 2, 'brut')
     } finally {
       await copy.evaluate((restore) => restore())
       await copy.dispose()

@@ -1,3 +1,5 @@
+import { platform } from '@tauri-apps/plugin-os'
+
 import { IS_TAURI } from '@open-pencil/core/constants'
 import type { ReadDocumentInput } from '@open-pencil/core/io'
 
@@ -14,11 +16,25 @@ export function documentAssetReader(path: string | undefined): ReadDocumentInput
   if (!IS_TAURI || !path) return undefined
   return async (relative, options) => {
     const target = await documentAssetPath(path, relative)
-    if (!target) return null
-    const { readFile } = await import('@tauri-apps/plugin-fs')
-    const read =
-      options?.maxBytes === undefined ? readFile(target) : readBoundedFile(target, options.maxBytes)
-    return read.catch(() => null)
+    if (target) {
+      const { readFile } = await import('@tauri-apps/plugin-fs')
+      const read =
+        options?.maxBytes === undefined
+          ? readFile(target)
+          : readBoundedFile(target, options.maxBytes)
+      const data = await read.catch(() => null)
+      if (data) return data
+    }
+    // On macOS the picker grants a file under Pen's hidden package directory
+    // without granting its siblings through the general filesystem plugin.
+    if (!path.toLowerCase().endsWith('.pen') || platform() !== 'macos') return null
+    const { invoke } = await import('@tauri-apps/api/core')
+    const data = await invoke<ArrayBuffer>('read_managed_pen_asset', {
+      document: path,
+      relative,
+      maxBytes: options?.maxBytes
+    }).catch(() => null)
+    return data === null ? null : new Uint8Array(data)
   }
 }
 

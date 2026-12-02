@@ -1,28 +1,40 @@
 import type * as v from 'valibot'
 
-import type { recoveryFileSourceSchema } from '@/app/document/recovery/schema'
+import type { EditorRecoveryGraph } from '@open-pencil/core/io'
+
+import type {
+  recoveryFileSourceSchema,
+  recoveryLayerIdsSchema
+} from '@/app/document/recovery/schema'
 
 export type RecoveryFileSource = v.InferOutput<typeof recoveryFileSourceSchema>
+export type RecoveryLayerIds = v.InferOutput<typeof recoveryLayerIdsSchema>
 
 export interface RecoverySnapshotMeta {
   id: string
   documentName: string
   updatedAt: string
-  byteLength: number
-  formatVersion: 1
+  byteLength?: number
+  formatVersion: 1 | 2
   source?: RecoveryFileSource
   retainedOnClose?: true
+  layerIds?: RecoveryLayerIds
 }
 
-export interface RecoverySnapshot extends RecoverySnapshotMeta {
-  figBytes: Uint8Array
+type RecoveryPayload =
+  | { figBytes: Uint8Array; graph?: never }
+  | { graph: EditorRecoveryGraph; figBytes?: never }
+
+export type RecoverySnapshot = RecoverySnapshotMeta & RecoveryPayload
+
+export type RecoverySnapshotData = RecoveryPayload & {
+  layerIds?: RecoveryLayerIds
 }
 
-export interface RecoverySnapshotInput {
+export type RecoverySnapshotInput = RecoverySnapshotData & {
   source?: RecoveryFileSource
   id: string
   documentName: string
-  figBytes: Uint8Array
 }
 
 export interface RecoveryStore {
@@ -38,7 +50,10 @@ export interface DocumentRecoveryOptions {
   state: { documentName: string }
   /** The document's content revision; rendering and layout do not advance it. */
   version: () => number
-  buildFigFile: () => Promise<Uint8Array> | Uint8Array
+  buildSnapshot: () =>
+    | RecoverySnapshotData
+    | Uint8Array
+    | Promise<RecoverySnapshotData | Uint8Array>
   hasWritableSource: () => boolean
   /** Confirmed local-file identity; absent for drafts and managed/provisional targets. */
   getSource?: () => RecoveryFileSource | null

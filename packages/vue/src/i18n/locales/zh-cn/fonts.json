@@ -36,6 +36,9 @@
   "settingsBrowserDescription": "允许浏览器访问本地字体，并管理在线字体提供商。",
   "providerEnabled": "已启用 {provider}。",
   "providerDisabled": "已停用 {provider}。",
+  "fallbackPackInstalled": "已下载",
+  "fallbackPackArabic": "阿拉伯语",
+  "fallbackPacksMissing": "尚缺：{packs}",
   "fallbackDownloaded": "后备字体已下载。",
   "fallbackDownloadFailed": "无法下载后备字体。",
   "clearCache": "清除缓存"

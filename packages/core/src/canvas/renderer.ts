@@ -22,6 +22,7 @@ import { installRendererDomainMethods, type RendererDomainMethods } from './rend
 import { initializeRendererPaints } from './renderer/paints'
 import { rendererResourcesMethods } from './renderer/resources'
 import type { SceneBacking, SceneBackingBuild } from './renderer/retained-backing/types'
+import type { FragmentEffectRenderer } from './scene/post-effects'
 import type { SavedDecorationCache } from './text/decorations'
 import { createDerivedGlyphPathCache, createGlyphSilhouetteCache } from './text/derived'
 import { createEmojiImageCache } from './text/emoji'
@@ -58,6 +59,7 @@ export class SkiaRenderer {
   surface: Skia.Surface
   declare fillPaint: Skia.Paint
   diamondGradientEffect: Skia.RuntimeEffect | null = null
+  invalidImageEffect: Skia.RuntimeEffect | null = null
   pixelGridEffect: Skia.RuntimeEffect | null = null
   declare strokePaint: Skia.Paint
   declare selectionPaint: Skia.Paint
@@ -71,6 +73,8 @@ export class SkiaRenderer {
   maskFilterCache = new Map<number, Skia.MaskFilter | null>()
   _tmpColor = new Float32Array(4)
   _tmpRect = new Float32Array(4)
+  /** The profiler borrows this handle until its HUD is created or the renderer is destroyed. */
+  canvasTypeface: Skia.Typeface | null = null
   textFont: Skia.Font | null = null
   labelFont: Skia.Font | null = null
   sizeFont: Skia.Font | null = null
@@ -80,6 +84,7 @@ export class SkiaRenderer {
   componentLabelFont: Skia.Font | null = null
   fontMgr: Skia.FontMgr | null = null
   fontProvider: Skia.TypefaceFontProvider | null = null
+  fontGraph: SceneGraph | null = null
   fontsLoaded = false
   fontGeneration = 0
   onFontResolutionSettled: RendererTypes.FontResolutionListener | undefined
@@ -93,6 +98,9 @@ export class SkiaRenderer {
    */
   readonly liveImages = new Map<string, { image: Skia.Image; surface: Skia.Surface }>()
   viewportImageRendering = false
+  fragmentEffectRenderer: FragmentEffectRenderer | null = null
+  renderingIsolatedScene = false
+  capturingPostEffectArtwork = false
   imageMemoryGraph: SceneGraph | null = null
   imageMemoryPage: string | null = null
   onImagePreviewReady: (() => void) | null = null

@@ -1,10 +1,12 @@
 import type { NodeChange, Paint } from '@open-pencil/kiwi/fig/codec'
 import type { CharacterStyleOverride, SceneNode } from '@open-pencil/scene-graph'
 import { normalizeFontFamily } from '@open-pencil/scene-graph/font-style'
+import { OPEN_PENCIL_PLUGIN_DATA, pluginDataEntry } from '@open-pencil/scene-graph/plugin-data'
 
 import { applyFontFeaturesToKiwi } from '../font/features'
-import { weightToFigmaStyle } from '../font/style'
+import { exactFontWeightForSave, weightToFigmaStyle } from '../font/style'
 import { stringToFigmaAxisTag } from '../font/variations'
+import { mergePluginData } from '../plugin-data'
 import { exportTextLines } from './lines'
 import { figmaLetterSpacing, figmaLineHeight } from './values'
 
@@ -44,10 +46,17 @@ function textStyleOverrideToKiwi(
   const override: Record<string, unknown> = { styleID: id }
   const weight = style.fontWeight ?? node.fontWeight
   const italic = style.italic ?? node.italic
-  override.fontName = {
+  const fontName = {
     family: normalizeFontFamily(style.fontFamily ?? node.fontFamily),
     style: weightToFigmaStyle(weight, italic),
     postscript: ''
+  }
+  override.fontName = fontName
+  const exactWeight = exactFontWeightForSave(weight, fontName)
+  if (exactWeight !== undefined) {
+    override.pluginData = mergePluginData([
+      pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.exactFontWeight, exactWeight)
+    ])
   }
   if (style.fontSize !== undefined) override.fontSize = style.fontSize
   if (style.fontVariations && style.fontVariations.length > 0) {

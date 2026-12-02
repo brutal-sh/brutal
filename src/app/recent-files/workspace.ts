@@ -68,7 +68,7 @@ export async function openRecentDocument(
 ): Promise<void> {
   try {
     if (document.kind === 'local') {
-      await openFileFromPath(document.path)
+      await openFileFromPath(document.path, { reselectIfDenied: true })
       return
     }
     const location = storageLocationOf(document)
@@ -84,6 +84,7 @@ export async function openRecentDocument(
       location
     )
   } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
     forgetRecentDocument(document.id)
     throw error
   }

@@ -170,18 +170,28 @@ export interface IssueAction {
   kind: LintFix['kind']
 }
 
+export function contrastReviewMessage(issue: DesignIssue, messages: Messages): string | null {
+  if (issue.ruleId !== 'color-contrast') return null
+  if (issue.data?.reviewReason === 'linked') return messages.contrastReviewLinked
+  if (issue.data?.reviewReason === 'mixed') return messages.contrastReviewMixed
+  if (issue.data?.reviewReason === 'context') return messages.contrastReviewContext
+  return null
+}
+
 function fixLabel(fix: LintFix, messages: Messages): string {
   if (fix.kind === 'bind-variable') {
     return messages.bindVariable({ variable: fix.variableName })
   }
   if (fix.kind === 'convert-to-frame') return messages.fixConvertToFrame
   if (fix.kind === 'delete') return messages.fixDeleteLayer
+  if (fix.kind === 'adjust-text-contrast') return messages.contrastApplyColor({ color: fix.color })
   const changes = Object.entries(fix.changes)
   // Geometry changes only come from rounding to whole pixels.
   if (changes.length !== 1 || changes.some(([property]) => property in GEOMETRY_LABELS)) {
     return messages.fixRoundPixels
   }
   const [property, value] = changes[0]
+  if (property === 'fontSize') return messages.fixTextSize({ value: `${formatNumber(value)} px` })
   if (property === 'cornerRadius' && value === FULL_RADIUS) return messages.fixFullRadius
   return messages.fixUseValue({ value: `${formatNumber(value)} px` })
 }

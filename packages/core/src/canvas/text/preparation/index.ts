@@ -1,9 +1,10 @@
 import type { TypefaceFontProvider } from 'canvaskit-wasm'
 
-import type { SceneNode } from '@open-pencil/scene-graph'
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 
 import type { TextLayout } from '#core/canvas/text/layout'
 import type { ParagraphBuildOptions } from '#core/canvas/text/paint'
+import { resolveDocumentText } from '#core/text/font/document'
 import { fontManager } from '#core/text/fonts'
 
 import type { PreparedText, TextPreparationCache } from './cache'
@@ -11,6 +12,7 @@ import type { PreparedText, TextPreparationCache } from './cache'
 interface PreparationRenderer {
   textPreparationCache?: TextPreparationCache
   fontProvider?: TypefaceFontProvider | null
+  fontGraph?: SceneGraph | null
 }
 
 export function withPreparedText<T>(
@@ -23,7 +25,7 @@ export function withPreparedText<T>(
 ): T {
   if (cacheAllowed && r.textPreparationCache && r.fontProvider) {
     return r.textPreparationCache.use(
-      node,
+      resolveDocumentText(r.fontGraph, node),
       variant,
       fontManager.generation(),
       r.fontProvider,

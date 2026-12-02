@@ -38,6 +38,8 @@ pub fn run() {
         .manage(launch::PendingOpen::default())
         .manage(ProxyHttpRequests::default())
         .manage(network::oauth::ChatGPTOAuthLoopback::default())
+        .manage(network::browser::worktrees::WorktreePreviews::default())
+        .manage(network::browser::popups::PopupRequests::default())
         .manage(launch::PendingRooms::default())
         .manage(NativeMenuState(Mutex::new(NativeMenuInputs::default())))
         .manage(launch::PendingCloudLinks::default())

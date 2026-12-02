@@ -4,6 +4,7 @@ import type { Ref } from 'vue'
 import type { Editor } from '@open-pencil/core'
 
 import { setupSafariGestureZoom } from '#vue/shared/input/gesture'
+import type { createPanMomentum } from '#vue/shared/input/pan/momentum'
 import type { DragState } from '#vue/shared/input/types'
 import { setupWheelPanZoom } from '#vue/shared/input/wheel'
 
@@ -14,7 +15,8 @@ export function setupPanZoom(
   onMouseDown: (e: MouseEvent) => void,
   onMouseMove: (e: MouseEvent) => void,
   onMouseUp: () => void,
-  zoomSpeed: () => number = () => 1
+  zoomSpeed: () => number,
+  momentum: ReturnType<typeof createPanMomentum>
 ) {
   let activeTouches: Touch[] = []
   let pinchStartDist = 0
@@ -45,6 +47,7 @@ export function setupPanZoom(
     activeTouches = Array.from(e.touches)
     const canvas = canvasRef.value
     if (!canvas) return
+    momentum.cancel()
 
     if (activeTouches.length === 2) {
       if (touchAsMouse) {
@@ -63,6 +66,7 @@ export function setupPanZoom(
       const tool = editor.state.activeTool
       if (tool === 'HAND') {
         touchAsMouse = false
+        momentum.sample(t.clientX, t.clientY, performance.now())
         drag.value = {
           type: 'pan',
           startScreenX: t.clientX,
@@ -112,6 +116,7 @@ export function setupPanZoom(
         const d = drag.value
         editor.state.panX = d.startPanX + (t.clientX - d.startScreenX)
         editor.state.panY = d.startPanY + (t.clientY - d.startScreenY)
+        momentum.sample(t.clientX, t.clientY, performance.now())
         editor.requestRepaint()
       }
     }
@@ -121,17 +126,20 @@ export function setupPanZoom(
     e.preventDefault()
     activeTouches = Array.from(e.touches)
 
+    if (e.type === 'touchcancel') momentum.cancel()
     if (activeTouches.length === 0) {
       if (touchAsMouse) {
         onMouseUp()
         touchAsMouse = false
       } else {
+        if (drag.value?.type === 'pan') momentum.release()
         drag.value = null
       }
       pinchStartDist = 0
     } else if (activeTouches.length === 1) {
       const t = activeTouches[0]
       if (!touchAsMouse) {
+        momentum.sample(t.clientX, t.clientY, performance.now())
         drag.value = {
           type: 'pan',
           startScreenX: t.clientX,

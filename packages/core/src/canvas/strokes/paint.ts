@@ -22,7 +22,8 @@ import {
   strokeOutlineKey,
   drawVectorPathStrokes,
   drawAlignedVectorPathStrokes,
-  drawVectorStrokeGeometry
+  drawVectorStrokeGeometry,
+  vectorStrokePaths
 } from '#core/canvas/strokes/vector'
 import { vectorNetworkToCenterlinePath, vectorNetworkToPath } from '#core/vector'
 
@@ -206,13 +207,21 @@ function drawTrimmedVector(
   return true
 }
 
-export function paintNodeStrokes(context: NodePaintContext, paths: NodeStrokePaths): void {
+export function paintNodeStrokes(context: NodePaintContext): void {
   const { r, canvas, node, graph } = context
+  let paths: NodeStrokePaths | undefined
   forVisibleStrokes(r, node, graph, (stroke, color) => {
     const paint = { stroke, color }
     if (node.type === 'LINE') {
       drawLineStroke(r, canvas, node, stroke, color)
       return
+    }
+    // Paths for stroking are only needed once a paint will actually draw.
+    const vector = node.type === 'VECTOR'
+    paths ??= {
+      saved: node.strokeGeometry.length > 0 ? r.getStrokeGeometry(node) : null,
+      vector: vector ? r.getVectorPaths(node) : null,
+      runs: vector ? vectorStrokePaths(r, node) : null
     }
     if (drawDashedVector(context, paint) || drawTrimmedVector(context, paint, paths)) {
       drawNodeArrowHeads(context, paint)

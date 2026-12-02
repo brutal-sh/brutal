@@ -1,8 +1,8 @@
 import {
-  DEFAULT_DOCUMENT_EXTENSION,
   documentNameFromFigPath,
   downloadNameFromPath,
-  documentDownloadName
+  documentDownloadName,
+  isWritableDocumentFormat
 } from '@/app/document/io/names'
 import { validateRecoveryFileSource } from '@/app/document/io/source/recovery'
 import type { SourceContext } from '@/app/document/io/source/types'
@@ -30,10 +30,6 @@ function renameDocument(context: SourceContext, name: string) {
   if (getStorageBinding()) context.changes.markChanged()
 }
 
-function isWritableFormat(format: string) {
-  return format === 'fig' || format === 'pen'
-}
-
 function setDocumentSource(
   context: SourceContext,
   { fileName, sourceFormat, handle, path }: FileSource
@@ -50,18 +46,14 @@ function setDocumentSource(
   context.fileWatch.reset()
   stopWatchingFile()
   setStorageBinding(null)
-  const writable = isWritableFormat(sourceFormat)
+  const writable = isWritableDocumentFormat(sourceFormat)
   setFileHandle(writable ? (handle ?? null) : null)
   setFilePath(writable ? (path ?? null) : null)
   setDownloadName(documentDownloadName(fileName, sourceFormat))
   setSourceIdentity({ handle: handle ?? null, path: path ?? null })
   markDocumentSaved(context)
   void context.recovery.markProtectedVersion(context.changes.capture())
-  const usageFormat =
-    sourceFormat === 'pen' && fileName.toLowerCase().endsWith(DEFAULT_DOCUMENT_EXTENSION)
-      ? 'brut'
-      : sourceFormat
-  trackDocumentFormat('document_opened', usageFormat)
+  trackDocumentFormat('document_opened', sourceFormat)
   if (writable && (handle || path)) void context.fileWatch.start()
 }
 

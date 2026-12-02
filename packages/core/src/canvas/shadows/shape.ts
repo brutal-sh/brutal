@@ -1,9 +1,9 @@
 import type { BlendMode, Canvas, Path } from 'canvaskit-wasm'
 
 import type { Effect, SceneNode, Stroke } from '@open-pencil/scene-graph'
+import { blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 
 import { figmaBlendModeToSkia } from '#core/canvas/blend'
-import { blurSigma } from '#core/canvas/effects'
 import type { SkiaRenderer } from '#core/canvas/renderer'
 import { drawOutline, makeNodeShapePath, nodeHasRadius, withNodeOutline } from '#core/canvas/shapes'
 import { sideStrokeRRects, strokeAlignShare } from '#core/canvas/strokes/sides'
@@ -129,7 +129,7 @@ function drawMaskShadow(
   draw: () => void
 ): void {
   r.auxFill.setColor(r.color4f(effect.color.r, effect.color.g, effect.color.b, effect.color.a))
-  r.auxFill.setMaskFilter(r.getCachedMaskBlur(blurSigma(effect.radius)))
+  r.auxFill.setMaskFilter(r.getCachedMaskBlur(blurEffectSigma(effect)))
   r.auxFill.setImageFilter(null)
   r.auxFill.setBlendMode(blendMode)
   canvas.save()
@@ -242,7 +242,7 @@ export function drawShapeInnerShadow(
 ): void {
   const sp = spread
   r.auxFill.setColor(r.ck.Color4f(effect.color.r, effect.color.g, effect.color.b, effect.color.a))
-  r.auxFill.setImageFilter(r.getCachedDecalBlur(blurSigma(effect.radius)))
+  r.auxFill.setImageFilter(r.getCachedDecalBlur(blurEffectSigma(effect)))
 
   canvas.save()
   try {

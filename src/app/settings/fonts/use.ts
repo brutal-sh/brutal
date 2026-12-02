@@ -10,6 +10,7 @@ import { useI18n } from '@open-pencil/vue/i18n'
 import {
   clearDownloadedFontCache,
   downloadedFontCacheSummary,
+  fallbackPackStatus,
   fontProviderSettings,
   localFontAccessState,
   onlineFontsEnabled,
@@ -18,6 +19,7 @@ import {
   type FontProviderSettings
 } from '@/app/editor/fonts'
 import type { DownloadedFontCacheSummary } from '@/app/editor/fonts/cache'
+import type { FallbackPack, FallbackPackStatus } from '@/app/editor/fonts/fallback-pack'
 import { useDateFormat } from '@/app/i18n/date'
 
 type FontCacheSummary = DownloadedFontCacheSummary
@@ -25,8 +27,9 @@ type FontCacheSummary = DownloadedFontCacheSummary
 export interface FontSettingsActions {
   clearDownloadedFontCache: () => Promise<void>
   downloadedFontCacheSummary: () => Promise<FontCacheSummary>
+  fallbackPackStatus: () => Promise<FallbackPackStatus>
   localFontAccessState: () => LocalFontAccessState
-  predownloadFallbackFonts: () => Promise<unknown>
+  predownloadFallbackFonts: () => Promise<void>
   requestLocalFontAccess: () => Promise<string[] | FontFamilyOption[]>
   onlineFontsEnabled: { value: boolean }
   fontProviderSettings: { value: FontProviderSettings }
@@ -37,6 +40,7 @@ export type FontSettingsBusyAction = 'access' | 'download' | 'clear' | 'refresh'
 const defaultActions: FontSettingsActions = {
   clearDownloadedFontCache,
   downloadedFontCacheSummary,
+  fallbackPackStatus,
   localFontAccessState,
   predownloadFallbackFonts,
   requestLocalFontAccess,
@@ -53,6 +57,13 @@ export function useFontSettings(actions: FontSettingsActions = defaultActions) {
   const accessState = ref(actions.localFontAccessState())
   const busyAction = ref<FontSettingsBusyAction | null>(null)
   const status = ref('')
+  const missingFallbackPacks = ref<FallbackPack[]>(['cjk', 'arabic'])
+  const packFileCount = ref(0)
+  const attemptedDownload = ref(false)
+  const fallbackDownloadState = computed(() => {
+    if (missingFallbackPacks.value.length === 0) return 'downloaded'
+    return attemptedDownload.value || packFileCount.value > 0 ? 'retry' : 'download'
+  })
   const onlineFontsEnabled = actions.onlineFontsEnabled
   const fontProviderSettings = actions.fontProviderSettings
 
@@ -80,10 +91,18 @@ export function useFontSettings(actions: FontSettingsActions = defaultActions) {
   async function refreshSummary() {
     busyAction.value = busyAction.value ?? 'refresh'
     try {
-      const summary = await actions.downloadedFontCacheSummary()
-      cacheCount.value = summary.count
-      cacheByteLength.value = summary.byteLength
-      cacheUpdatedAt.value = summary.updatedAt
+      const [summary, packs] = await Promise.all([
+        actions.downloadedFontCacheSummary(),
+        actions.fallbackPackStatus()
+      ])
+      missingFallbackPacks.value = packs.missing
+      packFileCount.value = packs.count
+      cacheCount.value = summary.count + packs.count
+      cacheByteLength.value = summary.byteLength + packs.byteLength
+      cacheUpdatedAt.value =
+        packs.updatedAt === null
+          ? summary.updatedAt
+          : Math.max(packs.updatedAt, summary.updatedAt ?? packs.updatedAt)
       accessState.value = actions.localFontAccessState()
     } finally {
       if (busyAction.value === 'refresh') busyAction.value = null
@@ -121,11 +140,15 @@ export function useFontSettings(actions: FontSettingsActions = defaultActions) {
 
   async function downloadFallbacks() {
     busyAction.value = 'download'
+    attemptedDownload.value = true
     status.value = ''
     try {
       await actions.predownloadFallbackFonts()
       await refreshSummary()
-      status.value = fonts.value.fallbackDownloaded
+      status.value =
+        fallbackDownloadState.value === 'downloaded'
+          ? fonts.value.fallbackDownloaded
+          : fonts.value.fallbackDownloadFailed
     } catch {
       status.value = fonts.value.fallbackDownloadFailed
     } finally {
@@ -138,7 +161,12 @@ export function useFontSettings(actions: FontSettingsActions = defaultActions) {
     status.value = ''
     try {
       await actions.clearDownloadedFontCache()
+      attemptedDownload.value = false
       await refreshSummary()
+      if (cacheCount.value !== 0) {
+        status.value = fonts.value.downloadedFontCacheClearFailed
+        return
+      }
       status.value = fonts.value.downloadedFontCacheCleared
     } catch {
       status.value = fonts.value.downloadedFontCacheClearFailed
@@ -151,6 +179,8 @@ export function useFontSettings(actions: FontSettingsActions = defaultActions) {
     accessState,
     accessStateLabel,
     busyAction,
+    fallbackDownloadState,
+    missingFallbackPacks,
     canRequestLocalFonts,
     cacheCount,
     cacheSize,

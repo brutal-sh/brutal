@@ -44,7 +44,6 @@ export function useCanvas(
     canvasRef,
     surface,
     lifecycle,
-    getCanvasKitValue: () => ck,
     setCanvasKit: (value) => {
       ck = value
     },

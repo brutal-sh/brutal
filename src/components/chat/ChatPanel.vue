@@ -36,13 +36,14 @@ import {
 import { openAISetup } from '@/app/ai/models/settings/onboarding/dialog'
 import { didHitStepLimit } from '@/app/ai/tools'
 import { cloudBillingURL } from '@/app/cloud/integration'
-import { getActiveEditorStore } from '@/app/editor/active-store'
+import { getActiveEditorStore, useEditorStore } from '@/app/editor/active-store'
 import { homeCreation, takeHomeCreation } from '@/app/home/creation'
 import { useDateFormat } from '@/app/i18n/date'
 import { openSettingsDialog } from '@/app/settings/dialog'
 import { useMotionTransition } from '@/app/shell/motion/transitions'
 import { openExternalLink, toast } from '@/app/shell/ui'
 import { activeTab } from '@/app/tabs'
+import ChatDraftAttachments from '@/components/chat/attachment/ChatDraftAttachments.vue'
 import ChatFollowAgentsToggle from '@/components/chat/ChatFollowAgentsToggle.vue'
 import ChatHistory from '@/components/chat/ChatHistory.vue'
 import ChatHistoryList from '@/components/chat/ChatHistoryList.vue'
@@ -61,10 +62,12 @@ import { motionTransitions } from '@/theme/motion/transitions'
 
 const {
   docked = false,
+  inDrawer = false,
   activePanel = 'chat',
   composerTarget = null
 } = defineProps<{
   docked?: boolean
+  inDrawer?: boolean
   activePanel?: string
   composerTarget?: HTMLElement | null
 }>()
@@ -82,6 +85,13 @@ const emit = defineEmits<{ showChat: [] }>()
 const { ai, common, menu } = useI18n()
 const dates = useDateFormat()
 const runLocation = useChatRunLocation()
+const editor = useEditorStore()
+const {
+  images: draftImages,
+  textFiles: draftTextFiles,
+  removeImage,
+  removeTextFile
+} = editor.chatDraft
 
 const chat = shallowRef<Chat<UIMessage> | null>(null)
 const submission = useChatSubmission({
@@ -110,7 +120,6 @@ const submission = useChatSubmission({
 })
 
 const chatInput = useTemplateRef<{
-  restoreDraft: (submission: ChatSubmission) => void
   dropFiles: (files: File[]) => void
 }>('chatInput')
 const panel = useTemplateRef<HTMLElement>('panel')
@@ -153,13 +162,19 @@ watch(
 onScopeDispose(() => composerAnimation?.cancel())
 
 let viewGeneration = 0
+let viewClosed = false
+onScopeDispose(() => {
+  viewClosed = true
+  submission.cancel()
+})
 
 /** Puts an unsent message back only in the conversation it was written in. */
 async function submitMessage(message: ChatSubmission) {
   const generation = viewGeneration
   if (await submission.submit(message)) return
-  if (generation === viewGeneration) chatInput.value?.restoreDraft(message)
-  else for (const image of message.images) revokeImagePreviewURL(image.previewURL)
+  if (generation === viewGeneration || viewClosed || getActiveEditorStore() !== editor) {
+    editor.chatDraft.restoreUnsent(message)
+  } else for (const image of message.images) revokeImagePreviewURL(image.previewURL)
 }
 // Restoring local history must not open a provider connection or read credentials.
 void history.initialize().catch(() => {
@@ -167,6 +182,10 @@ void history.initialize().catch(() => {
 })
 
 const messages = computed(() => chat.value?.messages ?? history.messages.value)
+const transcript = computed(() => {
+  const pending = submission.preview.value
+  return pending ? [...messages.value, pending] : messages.value
+})
 const savedChats = computed(() => {
   const documentId = chatDocumentId(getActiveEditorStore())
   return history.conversations.value.map((conversation) => ({
@@ -372,7 +391,7 @@ function sendOrQueue(message: ChatSubmission, afterWork: boolean) {
     const unsupported = message.images.length || message.nodes.length || message.files?.length
     if (unsupported) {
       toast.error(ai.value.parallelDesignTextOnly)
-      chatInput.value?.restoreDraft(message)
+      editor.chatDraft.restoreUnsent(message)
       return
     }
     const started = startParallelDesign(
@@ -383,7 +402,7 @@ function sendOrQueue(message: ChatSubmission, afterWork: boolean) {
     )
     if (!started) {
       toast.error(ai.value.parallelDesignFailed)
-      chatInput.value?.restoreDraft(message)
+      editor.chatDraft.restoreUnsent(message)
       return
     }
     twoVersions.value = false
@@ -568,7 +587,19 @@ function handleStop() {
           <p v-if="history.storageError.value" role="alert" class="px-3 py-2 text-xs text-error">
             {{ ai.chatStorageFailed }}
           </p>
-          <ChatProviderSetup v-if="!docked && !isConfigured" />
+          <ChatProviderSetup
+            v-if="!docked && !isConfigured"
+            :size="inDrawer ? 'compact' : undefined"
+            :ui="
+              inDrawer
+                ? {
+                    root: 'items-start overflow-y-auto py-1',
+                    icon: 'hidden',
+                    action: 'mt-1'
+                  }
+                : undefined
+            "
+          />
 
           <template v-if="isConfigured || messages.length">
             <p
@@ -579,7 +610,7 @@ function handleStop() {
               {{ ai.chatInterrupted }}
             </p>
             <ChatTranscript
-              :messages="messages"
+              :messages="transcript"
               :status="status"
               :show-continue="showContinue"
               :queued="queuedMessages"
@@ -653,10 +684,11 @@ function handleStop() {
         v-show="!composerTarget || !parallel"
         ref="composer"
         data-test-id="chat-composer-dock"
+        :data-in-drawer="inDrawer || undefined"
         :data-docked="docked || undefined"
         :data-canvas-obstacle="composerTarget ? '' : undefined"
         :data-editor-input-surface="composerTarget ? '' : undefined"
-        class="group/agent flex min-w-0 shrink-0 flex-col select-text"
+        class="group/agent flex min-w-0 shrink-0 flex-col select-text data-[in-drawer]:max-h-full"
         :class="
           composerTarget
             ? '@container/composer pointer-events-auto w-full max-w-[624px] rounded-[24px] border border-island-border bg-panel-secondary p-[3px] shadow-[0_4px_16px_#0000000d] [[data-theme=light]_&]:bg-[#f6f6f6] [[data-theme=light]_&]:[--color-island-border:#e4e4e7] [[data-theme=light]_&]:[--color-muted:#71717a] [[data-theme=light]_&]:[--chat-placeholder:#808080]'
@@ -703,9 +735,23 @@ function handleStop() {
           @error="toast.error"
           @select-model="selectModel"
         />
-        <div v-else-if="!parallel && !history.readOnly.value" class="flex justify-end px-3 pb-2">
-          <ChatProfileSelect :disabled="modelSelectionDisabled" @select="selectModel" />
-        </div>
+        <template v-else-if="!parallel && !history.readOnly.value">
+          <ChatDraftAttachments
+            v-if="
+              !isConfigured &&
+              !agentHistoryReadOnly &&
+              (draftImages.length || draftTextFiles.length)
+            "
+            class="px-3"
+            :images="draftImages"
+            :text-files="draftTextFiles"
+            @remove-image="removeImage"
+            @remove-text-file="removeTextFile"
+          />
+          <div class="flex justify-end px-3 pb-2">
+            <ChatProfileSelect :disabled="modelSelectionDisabled" @select="selectModel" />
+          </div>
+        </template>
       </div>
     </Teleport>
 

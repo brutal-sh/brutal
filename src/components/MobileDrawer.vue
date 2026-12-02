@@ -63,14 +63,12 @@ const isOpen = computed(() => snap.value !== 'closed')
 function toggleTab(tab: DrawerTab) {
   if (getDrawerTab() === tab && isOpen.value) {
     snap.value = 'closed'
-    targetHeight.value = snapHeight('closed')
     return
   }
 
   setDrawerTab(tab)
   if (!isOpen.value) {
     snap.value = 'half'
-    targetHeight.value = snapHeight('half')
   }
 }
 
@@ -85,12 +83,13 @@ function snapHeight(s: Snap): number {
   }
 }
 
-const targetHeight = ref(snapHeight(snap.value))
+const dragHeight = ref<number | null>(null)
+const targetHeight = computed(() => dragHeight.value ?? snapHeight(snap.value))
 
 function onPan(_e: PointerEvent, info: PanInfo) {
   const maxHeight = snapHeight('full')
   const raw = snapHeight(snap.value) - info.offset.y
-  targetHeight.value = Math.max(headerH.value, Math.min(maxHeight, raw))
+  dragHeight.value = Math.max(headerH.value, Math.min(maxHeight, raw))
 }
 
 function onPanEnd(_e: PointerEvent, info: PanInfo) {
@@ -105,7 +104,7 @@ function onPanEnd(_e: PointerEvent, info: PanInfo) {
     else snap.value = 'closed'
   }
 
-  targetHeight.value = snapHeight(snap.value)
+  dragHeight.value = null
 }
 
 const drawerTransition = useMotionTransition({
@@ -177,7 +176,9 @@ const drawerTransition = useMotionTransition({
       <div data-test-id="mobile-drawer-content" class="min-h-0 flex-1 overflow-y-auto">
         <TabsContent value="layers" class="mt-0 h-full data-[state=inactive]:hidden">
           <div data-test-id="mobile-drawer-layers" class="flex h-full flex-col">
-            <PagesPanel />
+            <div class="flex min-h-16 flex-1 flex-col">
+              <PagesPanel />
+            </div>
             <div class="border-t border-border" />
             <header class="shrink-0 px-3 py-2 text-[11px] font-semibold text-muted">Layers</header>
             <LayerTree class="min-h-0 flex-1" />
@@ -200,7 +201,7 @@ const drawerTransition = useMotionTransition({
 
         <TabsContent value="ai" class="mt-0 h-full data-[state=inactive]:hidden">
           <div data-test-id="mobile-drawer-ai" class="flex h-full flex-col">
-            <ChatPanel />
+            <ChatPanel in-drawer />
           </div>
         </TabsContent>
       </div>

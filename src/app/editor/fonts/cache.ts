@@ -1,4 +1,4 @@
-import { sumBy } from 'es-toolkit'
+import { limitAsync, sumBy } from 'es-toolkit'
 import * as v from 'valibot'
 
 import type { DownloadedFontCache } from '@open-pencil/core/text'
@@ -46,10 +46,10 @@ export interface DownloadedFontCacheSummary {
   updatedAt: number | null
 }
 
-const CACHE_DIR = 'font-cache/v1'
-const MANIFEST_PATH = `${CACHE_DIR}/manifest`
-const FILE_DIR = `${CACHE_DIR}/files`
-const EMPTY_MANIFEST: FontCacheManifest = { version: 1, entries: {} }
+export const FONT_CACHE_DIR = 'font-cache/v1'
+const MANIFEST_PATH = `${FONT_CACHE_DIR}/manifest`
+const FILE_DIR = `${FONT_CACHE_DIR}/files`
+const updateCache = limitAsync((update: () => Promise<void>) => update(), 1)
 const textEncoder = new TextEncoder()
 
 async function cacheKey(family: string, style: string, characters = '') {
@@ -61,7 +61,7 @@ async function hashText(value: string) {
   return hexDigest(digest)
 }
 
-async function hashBytes(data: ArrayBuffer) {
+export async function hashFontBytes(data: ArrayBuffer) {
   const digest = await crypto.subtle.digest('SHA-256', data)
   return hexDigest(digest)
 }
@@ -71,7 +71,9 @@ function hexDigest(data: ArrayBuffer) {
 }
 
 async function readManifest(): Promise<FontCacheManifest> {
-  return (await readCacheJSON(MANIFEST_PATH, cachedFontManifestSchema)) ?? EMPTY_MANIFEST
+  return (
+    (await readCacheJSON(MANIFEST_PATH, cachedFontManifestSchema)) ?? { version: 1, entries: {} }
+  )
 }
 
 async function writeManifest(manifest: FontCacheManifest) {
@@ -91,7 +93,7 @@ export async function downloadedFontCacheSummary(): Promise<DownloadedFontCacheS
 }
 
 export async function clearDownloadedFontCache(): Promise<void> {
-  await removeCachePrefix(CACHE_DIR)
+  await updateCache(() => removeCachePrefix(FONT_CACHE_DIR))
 }
 
 export function createTauriDownloadedFontCache(): DownloadedFontCache {
@@ -104,26 +106,28 @@ export function createTauriDownloadedFontCache(): DownloadedFontCache {
       const buffer = await readCacheBytes(`${FILE_DIR}/${entry.file}`)
       if (!buffer) return null
       if (buffer.byteLength !== entry.byteLength) return null
-      if ((await hashBytes(buffer)) !== entry.sha256) return null
+      if ((await hashFontBytes(buffer)) !== entry.sha256) return null
       return buffer
     },
 
     async write(family, style, data, characters) {
-      const key = await cacheKey(family, style, characters)
-      const sha256 = await hashBytes(data)
-      const file = `${key}.ttf`
-      await writeCacheBytes(`${FILE_DIR}/${file}`, data)
+      await updateCache(async () => {
+        const key = await cacheKey(family, style, characters)
+        const sha256 = await hashFontBytes(data)
+        const file = `${key}.ttf`
+        await writeCacheBytes(`${FILE_DIR}/${file}`, data)
 
-      const manifest = await readManifest()
-      manifest.entries[key] = {
-        family,
-        style,
-        file,
-        byteLength: data.byteLength,
-        sha256,
-        updatedAt: Date.now()
-      }
-      await writeManifest(manifest)
+        const manifest = await readManifest()
+        manifest.entries[key] = {
+          family,
+          style,
+          file,
+          byteLength: data.byteLength,
+          sha256,
+          updatedAt: Date.now()
+        }
+        await writeManifest(manifest)
+      })
     }
   }
 }

@@ -173,6 +173,14 @@ export function linearGradientTransform(
   })
 }
 
+/** Whether an inverse gradient transform keeps perpendicular axes and a clockwise sweep. */
+export function hasUnskewedGradientAxes(toLayer: GradientTransform): boolean {
+  const { m00, m01, m10, m11 } = toLayer
+  const dot = m00 * m01 + m10 * m11
+  const determinant = m00 * m11 - m01 * m10
+  return determinant > 0 && Math.abs(dot) <= Math.hypot(m00, m10) * Math.hypot(m01, m11) * 1e-8
+}
+
 /**
  * The transform of a radial, angular, or diamond gradient from its centre and the ends of its two
  * radii, all in the layer's unit square.

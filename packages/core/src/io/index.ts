@@ -1,6 +1,12 @@
 export { IORegistry } from './registry'
+export { captureRecoveryGraph, restoreRecoveryGraph, type EditorRecoveryGraph } from './recovery'
 export { extractExportGraph, findPageId } from './subgraph'
-export { exportPenSnapshot, type PenSnapshotResult } from './formats/pen/snapshot'
+export {
+  exportPenSnapshot,
+  preparePenSnapshot,
+  type PenSnapshotDependency,
+  type PenSnapshotResult
+} from './formats/pen/snapshot'
 export {
   BUILTIN_IO_FORMATS,
   type BuiltinIOFormatId,
@@ -37,6 +43,7 @@ export type {
   HTMLExportOptions,
   IOContext,
   FigWriteOptions,
+  PenWriteOptions,
   RasterExportOptions,
   SVGExportOptions,
   IOFormatSupport,

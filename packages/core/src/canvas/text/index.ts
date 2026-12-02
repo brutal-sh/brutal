@@ -3,6 +3,7 @@ import { weightToStyle } from '@open-pencil/scene-graph/font-style'
 
 import { DEFAULT_FONT_FAMILY } from '#core/constants'
 import { shownCharacters, shownText } from '#core/text/case'
+import { resolveDocumentText } from '#core/text/font/document'
 import { fontManager } from '#core/text/fonts'
 import {
   fontCoverageDemand,
@@ -171,7 +172,8 @@ function canObserveGlyphCoverage(r: FontReadinessRenderer): r is TextRenderer {
   return r.ck !== undefined && r.fontProvider != null && r.fontsLoaded !== undefined
 }
 
-export function nodeFontReadiness(r: FontReadinessRenderer, node: SceneNode): NodeFontReadiness {
+export function nodeFontReadiness(r: FontReadinessRenderer, source: SceneNode): NodeFontReadiness {
+  const node = resolveDocumentText(r.fontGraph, source)
   if (node.type !== 'TEXT') return 'ready'
   const faces = requiredFacesReadiness(r, node)
   if (faces === 'pending' || faces === 'exhausted') return faces
@@ -188,13 +190,21 @@ export function isNodeFontLoaded(r: FontReadinessRenderer, node: SceneNode): boo
   return readiness === 'ready' || readiness === 'substituted'
 }
 
+function loadedTextNode(r: TextRenderer, source: SceneNode): SceneNode | null {
+  const node = resolveDocumentText(r.fontGraph, source)
+  if (!isNodeFontLoaded(r, node)) return null
+  return node.type === 'TEXT' && node.text ? node : null
+}
+
 export function measureTextNode(
   r: TextRenderer,
-  node: SceneNode,
+  source: SceneNode,
   maxWidth?: number
 ): { width: number; height: number } | null {
-  if (!r.fontsLoaded || !r.fontProvider || !isNodeFontLoaded(r, node)) return null
-  if (node.type !== 'TEXT' || !node.text) return null
+  const fontProvider = r.fontProvider
+  if (!r.fontsLoaded || !fontProvider) return null
+  const node = loadedTextNode(r, source)
+  if (!node) return null
 
   const layoutWidth = resolveParagraphLayoutWidth(node, maxWidth)
   const measure = () => {
@@ -211,15 +221,16 @@ export function measureTextNode(
         node,
         layoutWidth,
         fontManager.generation(),
-        r.fontProvider,
+        fontProvider,
         measure
       )
     : measure()
 }
 
-export function buildTextPicture(r: TextRenderer, node: SceneNode): Uint8Array | null {
-  if (!r.fontsLoaded || !r.fontProvider || !isNodeFontLoaded(r, node)) return null
-  if (node.type !== 'TEXT' || !node.text) return null
+export function buildTextPicture(r: TextRenderer, source: SceneNode): Uint8Array | null {
+  if (!r.fontsLoaded || !r.fontProvider) return null
+  const node = loadedTextNode(r, source)
+  if (!node) return null
 
   const ck = r.ck
   const recorder = new ck.PictureRecorder()

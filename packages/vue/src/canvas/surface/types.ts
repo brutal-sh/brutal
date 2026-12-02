@@ -11,6 +11,8 @@ export type CanvasRenderLayer = 'full' | 'scene' | 'overlays'
 
 export interface UseCanvasOptions {
   shouldSuspendRender?: () => boolean
+  /** Prepares the view using the surface's current CSS size. Return false to defer this frame. */
+  prepareFrame?: (width: number, height: number) => boolean
   onPresented?: (versions: { renderVersion: number; sceneVersion: number }) => void
   /**
    * Selects which render layer this canvas owns.

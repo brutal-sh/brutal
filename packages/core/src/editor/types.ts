@@ -194,6 +194,7 @@ export interface EditorViewState {
   textSelectionVersion: number
   enteredContainerId: string | null
   nodeEditState?: RenderOverlays['nodeEditState'] | null
+  nodeEditCutMode?: boolean
   cursorCanvasX?: number | null
   cursorCanvasY?: number | null
   /** This canvas's preview, or null while it edits. */
@@ -211,6 +212,7 @@ export interface NavigationState {
 export interface EditorState extends EditorSharedState, EditorViewState {}
 
 export interface ClipboardImageResolution {
+  source?: 'pen'
   total: number
   missing: number
   fetchAttempted: boolean
@@ -267,6 +269,8 @@ export interface EditorOptions {
   /** What draws shader frames, which needs a GPU; without one, saved frames stay. */
   shaderRasterizer?: ShaderRasterizer | null
   skipInitialGraphSetup?: boolean
+  /** Write a fixed theme background onto new editor pages. Defaults to true. */
+  storeDefaultPageBackground?: boolean
 }
 
 export interface EditorContext {

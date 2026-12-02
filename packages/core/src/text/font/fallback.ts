@@ -1,4 +1,6 @@
 import { fontFallbackEntry, type FontFallbackScript } from '#core/text/fallbacks'
+export type OfflineFallbackLoader = (family: string) => Promise<ArrayBuffer | null>
+
 type FallbackSources = {
   loadLocal: (family: string) => Promise<ArrayBuffer | null>
   loadRemote: (
@@ -6,16 +8,21 @@ type FallbackSources = {
     characters: string,
     signal?: AbortSignal
   ) => Promise<ArrayBuffer | null>
-  register: (family: string, data: ArrayBuffer) => ArrayBuffer | null
+  register: (family: string, data: ArrayBuffer, source?: 'fallback' | 'cache') => ArrayBuffer | null
 }
 export class FontFallbacks {
   constructor(private readonly sources: FallbackSources) {}
 
+  private offlineLoader: OfflineFallbackLoader | null = null
   private fallbackUserAgent: string | undefined
   private cjkFallbackFamilies: string[] = []
   private cjkFallbackPromise: Promise<string[]> | null = null
   private arabicFallbackFamilies: string[] = []
   private arabicFallbackPromise: Promise<string[]> | null = null
+
+  setOfflineLoader(loader: OfflineFallbackLoader | null): void {
+    this.offlineLoader = loader
+  }
 
   setFallbackUserAgent(userAgent: string | undefined): void {
     this.fallbackUserAgent = userAgent
@@ -25,7 +32,11 @@ export class FontFallbacks {
     if (this.cjkFallbackFamilies.length > 0) return this.cjkFallbackFamilies
     if (this.cjkFallbackPromise) return this.cjkFallbackPromise
 
-    this.cjkFallbackPromise = this.ensureFallbackFamilies('cjk', this.cjkFallbackFamilies)
+    this.cjkFallbackPromise = this.ensureFallbackFamilies('cjk', this.cjkFallbackFamilies).finally(
+      () => {
+        this.cjkFallbackPromise = null
+      }
+    )
     return this.cjkFallbackPromise
   }
 
@@ -43,7 +54,12 @@ export class FontFallbacks {
     if (this.arabicFallbackFamilies.length > 0) return this.arabicFallbackFamilies
     if (this.arabicFallbackPromise) return this.arabicFallbackPromise
 
-    this.arabicFallbackPromise = this.ensureFallbackFamilies('arabic', this.arabicFallbackFamilies)
+    this.arabicFallbackPromise = this.ensureFallbackFamilies(
+      'arabic',
+      this.arabicFallbackFamilies
+    ).finally(() => {
+      this.arabicFallbackPromise = null
+    })
     return this.arabicFallbackPromise
   }
 
@@ -101,14 +117,26 @@ export class FontFallbacks {
       }
     }
 
+    const offlineFamilies = await this.loadOfflineFamilies(
+      manifest.remoteFamilies,
+      targetFamilies,
+      script !== 'cjk',
+      signal
+    )
+    const primary = manifest.remoteFamilies[0]
+    if (primary && offlineFamilies.has(primary) && script !== 'cjk') return targetFamilies
+    if (script === 'arabic' && offlineFamilies.size > 0) return targetFamilies
+
     if (targetFamilies.length === 0 || characters) {
       const results = await Promise.allSettled(
-        manifest.remoteFamilies.map(async (family) => {
-          signal?.throwIfAborted()
-          const data = await this.sources.loadRemote(family, characters, signal)
-          signal?.throwIfAborted()
-          return data ? family : null
-        })
+        manifest.remoteFamilies
+          .filter((family) => !offlineFamilies.has(family))
+          .map(async (family) => {
+            signal?.throwIfAborted()
+            const data = await this.sources.loadRemote(family, characters, signal)
+            signal?.throwIfAborted()
+            return data ? family : null
+          })
       )
       for (const result of results) {
         if (
@@ -122,5 +150,27 @@ export class FontFallbacks {
     }
 
     return targetFamilies
+  }
+
+  private async loadOfflineFamilies(
+    families: string[],
+    targetFamilies: string[],
+    preferPrimary: boolean,
+    signal?: AbortSignal
+  ): Promise<Set<string>> {
+    const offline = new Set<string>()
+    const load = this.offlineLoader
+    if (!load) return offline
+    for (const [i, family] of families.entries()) {
+      signal?.throwIfAborted()
+      const data = await load(family)
+      signal?.throwIfAborted()
+      if (!data || load !== this.offlineLoader) continue
+      this.sources.register(family, data, 'cache')
+      offline.add(family)
+      if (!targetFamilies.includes(family)) targetFamilies.push(family)
+      if (i === 0 && preferPrimary) break
+    }
+    return offline
   }
 }

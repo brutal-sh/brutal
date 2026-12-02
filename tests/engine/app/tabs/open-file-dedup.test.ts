@@ -8,11 +8,13 @@ import { resolveBrowserFileURL } from '@/app/document/io/browser'
 import type { DocumentSourceIdentity } from '@/app/document/io/types'
 import { getRecoveryStore, resetRecoveryStoreForTests } from '@/app/document/recovery'
 import { createMemoryRecoveryStore } from '@/app/document/recovery/memory'
+import { openFileFromPath } from '@/app/shell/menu/files'
 import {
   closeTab,
   createHomeTab,
   createTab,
   getActiveStore,
+  getActiveTabId,
   getTabsSnapshot,
   moveActiveTab,
   openFileInNewTab,
@@ -29,6 +31,7 @@ import {
 import { fileIdentitiesMatch, findTabByFileIdentity } from '@/app/tabs/open/identity'
 
 import { expectDefined } from '#tests/helpers/assert'
+import { clearTauriMocks, mockTauriIPC } from '#tests/helpers/tauri/mocks'
 
 function setupGlobals() {
   Reflect.defineProperty(globalThis, 'window', {
@@ -352,6 +355,37 @@ describe('openFileInNewTab deduplication', () => {
     expect(figModule.readFigFile).toHaveBeenCalledTimes(1)
   })
 
+  test('opens native Pen bytes with the same source identity and no File readback', async () => {
+    const path = '/tmp/Native Bytes.pen'
+    const data = new TextEncoder().encode(
+      JSON.stringify({
+        version: '2.21',
+        children: [{ id: 'rectangle', type: 'rectangle', name: 'Native rectangle' }]
+      })
+    )
+    const previousWindow = window
+    const readFile = vi.spyOn(File.prototype, 'arrayBuffer')
+    await mockTauriIPC((command, args) => {
+      if (command !== 'plugin:fs|read_file') throw new Error('Native watcher unavailable')
+      expect(args).toMatchObject({ path })
+      return data.buffer
+    })
+
+    const anchor = getActiveTabId()
+    try {
+      await settleFileOpen(openFileFromPath(path))
+      const store = getActiveStore()
+      expect(store.state.documentName).toBe('Native Bytes')
+      expect(store.graph.getNode('rectangle')?.name).toBe('Native rectangle')
+      expect(store.getSourceIdentity()).toEqual({ handle: null, path })
+      expect(readFile).not.toHaveBeenCalled()
+    } finally {
+      if (getActiveTabId() !== anchor) await closeTab(getActiveTabId(), 'discard')
+      await clearTauriMocks()
+      globalThis.window = previousWindow
+    }
+  })
+
   test('shares one load between concurrent opens of the same path', async () => {
     const started = Promise.withResolvers<undefined>()
     const read = Promise.withResolvers<SceneGraph>()
@@ -361,9 +395,13 @@ describe('openFileInNewTab deduplication', () => {
     })
     const initialCount = tabCount()
     const file = new File([], 'concurrent.fig')
+    const original = getActiveStore()
+    const originalName = original.state.documentName
 
     const first = openFileInNewTab(file, undefined, '/tmp/concurrent.fig')
     await started.promise
+    expect(original.state.documentName).toBe(originalName)
+    expect(original.state.preparation?.subject).toBe(file.name)
     const second = openFileInNewTab(file, undefined, '/tmp/concurrent.fig')
     await Promise.resolve()
 
@@ -400,15 +438,26 @@ describe('openFileInNewTab deduplication', () => {
       .mockRejectedValueOnce(new Error('read failed'))
       .mockResolvedValueOnce(new SceneGraph())
 
+    const original = getActiveStore()
+    const originalName = original.state.documentName
+    const originalSource = original.getSourceIdentity()
+    const originalTabCount = tabCount()
     await expect(
       settleFileOpen(openFileInNewTab(new File([], 'retry.fig'), undefined, '/tmp/retry.fig'))
     ).rejects.toThrow('read failed')
+    expect(getActiveStore()).toBe(original)
+    expect(original.state.documentName).toBe(originalName)
+    expect(original.getSourceIdentity()).toEqual(originalSource)
+    expect(tabCount()).toBe(originalTabCount)
     await expect(
       settleFileOpen(openFileInNewTab(new File([], 'retry.fig'), undefined, '/tmp/retry.fig'))
     ).resolves.toBeUndefined()
 
     expect(figModule.readFigFile).toHaveBeenCalledTimes(2)
-    expect(getActiveStore().getSourceIdentity().path).toBe('/tmp/retry.fig')
+    expect(getActiveStore()).toBe(original)
+    expect(original.state.documentName).toBe('retry')
+    expect(original.getSourceIdentity().path).toBe('/tmp/retry.fig')
+    expect(tabCount()).toBe(originalTabCount)
   })
 
   test('keeps same-named files distinct without a path or handle', async () => {

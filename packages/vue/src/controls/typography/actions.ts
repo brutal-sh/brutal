@@ -10,7 +10,6 @@ import type {
   TextParagraphSpacingField
 } from '@open-pencil/scene-graph'
 import { FONT_WEIGHT_NAMES, weightToStyle } from '@open-pencil/scene-graph/font-style'
-import { shapeWithTextLabel } from '@open-pencil/scene-graph/generated'
 
 import {
   createTextListActions,
@@ -19,6 +18,7 @@ import {
   paragraphSpacingOf
 } from '#vue/canvas/text-edit/paragraphs'
 import { MIXED, type MixedValue } from '#vue/controls/node-props/use'
+import { setTextAlignment, typographyTargets } from '#vue/controls/typography/alignment'
 import { styleFontVariations } from '#vue/controls/typography/axes'
 import { useFamilyFaces } from '#vue/controls/typography/faces'
 import type { UseTypographyOptions } from '#vue/controls/typography/use'
@@ -51,23 +51,16 @@ function sharedFormatting(nodes: readonly SceneNode[]) {
   return result
 }
 
-/** The text a selected layer's typography edits: its own, or a shape with text's label. */
-function typographyTargets(editor: Editor): SceneNode[] {
-  return selectedNodesAsShown(editor).flatMap((n) => {
-    if (n.type === 'TEXT') return [n]
-    const label = shapeWithTextLabel(editor.graph, n)
-    return label ? [label] : []
-  })
-}
-
 /**
  * Typography of the selected text layers and shapes' labels. With other layers selected too,
  * Figma shows the text's typography and edits only the text, so `nodes` holds just the text.
  */
 export function createTypographyState(editor: Editor) {
-  const nodes = useSceneComputed<SceneNode[]>(() => typographyTargets(editor))
+  const nodes = useSceneComputed<SceneNode[]>(() =>
+    typographyTargets(editor, selectedNodesAsShown(editor))
+  )
   const node = computed<SceneNode | null>(() => nodes.value.at(0) ?? null)
-  const { missingFonts, hasMissingFonts } = useNodeFontStatus(() => node.value)
+  const { missingFonts, hasMissingFonts } = useNodeFontStatus(() => node.value, editor)
   const fontFamily = computed(() => node.value?.fontFamily ?? '')
   const fontWeight = computed(() => node.value?.fontWeight ?? 400)
   const fontSize = computed(() => node.value?.fontSize ?? 16)
@@ -236,7 +229,7 @@ export function createTypographyActions({
   }
 
   function setAlign(align: TextAlign) {
-    update('Change text alignment', { textAlignHorizontal: align })
+    setTextAlignment(editor, align, nodes.value)
   }
 
   function setDirection(direction: TextDirection) {

@@ -1,5 +1,5 @@
 /* eslint-disable max-lines -- retained backing allocation, coverage, and incremental construction share renderer state */
-import type { Canvas, Image as CKImage, Surface } from 'canvaskit-wasm'
+import type { Canvas, Image as CKImage, SkPicture, Surface } from 'canvaskit-wasm'
 
 import { type SceneGraph } from '@open-pencil/scene-graph'
 import {
@@ -9,13 +9,20 @@ import {
 } from '@open-pencil/scene-graph/geometry'
 
 import type { SkiaRenderer } from '#core/canvas/renderer'
+import { countDescendants } from '#core/canvas/renderer/chunks'
 import { recordWorldPicture } from '#core/canvas/renderer/picture'
 import { clearSubtreePictureCache } from '#core/canvas/renderer/state'
 import { worldNodeVisualBounds } from '#core/canvas/renderer/visual-bounds'
+import { canResumeRecording } from '#core/canvas/scene'
 import { emitNavigationTrace } from '#core/profiler'
 
+import {
+  cancelSceneBackingBuild,
+  continueBackingRecording,
+  startBackingRecording
+} from './retained-backing/recording'
 import { clamp, smoothAverage } from './retained-backing/timing'
-import type { SceneBackingGeometry } from './retained-backing/types'
+import type { SceneBackingBuild, SceneBackingGeometry } from './retained-backing/types'
 
 export { updateSceneBackingPreviewState } from './retained-backing/preview'
 
@@ -24,7 +31,7 @@ const SCENE_BACKING_SCALE = 3
 const MAX_SCENE_BACKING_DEVICE_PIXELS = 16_000_000
 const SCENE_BACKING_BUILD_BUDGET_MS = 6
 
-function backingMetadataMatches(
+function backingContentMatches(
   r: SkiaRenderer,
   sceneVersion: number,
   positionPreviewVersion: number
@@ -34,8 +41,18 @@ function backingMetadataMatches(
     backing &&
     backing.pageId === r.pageId &&
     backing.sceneVersion === sceneVersion &&
-    backing.positionPreviewVersion === positionPreviewVersion &&
-    backing.fontGeneration === r.fontGeneration
+    backing.positionPreviewVersion === positionPreviewVersion
+  )
+}
+
+function backingMetadataMatches(
+  r: SkiaRenderer,
+  sceneVersion: number,
+  positionPreviewVersion: number
+): boolean {
+  return (
+    r.sceneBacking?.fontGeneration === r.fontGeneration &&
+    backingContentMatches(r, sceneVersion, positionPreviewVersion)
   )
 }
 
@@ -50,6 +67,18 @@ function backingScreenCoverageContainsViewport(r: SkiaRenderer): boolean {
     y <= 0 &&
     x + backing.width * scale >= r.viewportWidth &&
     y + backing.height * scale >= r.viewportHeight
+  )
+}
+
+/** A font update can wait for settlement as long as the scene itself is still current. */
+function backingCanBePreviewed(
+  r: SkiaRenderer,
+  sceneVersion: number,
+  positionPreviewVersion: number
+): boolean {
+  return (
+    backingContentMatches(r, sceneVersion, positionPreviewVersion) &&
+    backingScreenCoverageContainsViewport(r)
   )
 }
 
@@ -86,9 +115,12 @@ function backingCoverageContainsLiveViewport(
   allowStaleZoom: boolean,
   positionPreviewVersion: number
 ): boolean {
-  if (!backingMetadataMatches(r, sceneVersion, positionPreviewVersion)) return false
-  if (allowStaleZoom && backingScreenCoverageContainsViewport(r)) return true
-  return backingPixelGridMatchesLiveViewport(r) && backingWorldCoverageContainsLiveViewport(r)
+  if (allowStaleZoom && backingCanBePreviewed(r, sceneVersion, positionPreviewVersion)) return true
+  return (
+    backingMetadataMatches(r, sceneVersion, positionPreviewVersion) &&
+    backingPixelGridMatchesLiveViewport(r) &&
+    backingWorldCoverageContainsLiveViewport(r)
+  )
 }
 
 function drawSceneBacking(
@@ -264,6 +296,18 @@ function cachedSubtreePicture(
   const picture = recordWorldPicture(r, bounds, (canvas) =>
     r.renderNode(canvas, graph, childId, {})
   )
+  rememberSubtreePicture(r, graph, childId, sceneVersion, picture)
+  return picture
+}
+
+function rememberSubtreePicture(
+  r: SkiaRenderer,
+  graph: SceneGraph,
+  childId: string,
+  sceneVersion: number,
+  picture: SkPicture
+): void {
+  r.subtreePictureCache.get(childId)?.picture.delete()
   r.subtreePictureCache.set(childId, {
     picture,
     pageId: r.pageId,
@@ -271,7 +315,6 @@ function cachedSubtreePicture(
     positionPreviewVersion: graph.positionPreviewVersion,
     fontGeneration: r.fontGeneration
   })
-  return picture
 }
 
 function drawRetainedChild(
@@ -403,11 +446,6 @@ function installSceneBackingImage(
   r.sceneBackingNeedsCrispRender = false
 }
 
-function cancelSceneBackingBuild(r: SkiaRenderer): void {
-  r.sceneBackingBuild?.surface.delete()
-  r.sceneBackingBuild = null
-}
-
 function sceneBackingBuildMatches(r: SkiaRenderer, sceneVersion: number): boolean {
   const build = r.sceneBackingBuild
   if (!build) return false
@@ -435,11 +473,14 @@ function startSceneBackingBuild(r: SkiaRenderer, graph: SceneGraph, sceneVersion
   const surface = createSceneBackingSurface(r, backing.width, backing.height)
   if (!surface) return
   surface.getCanvas().clear(r.ck.Color4f(r.pageColor.r, r.pageColor.g, r.pageColor.b, 1))
+  const childIds = pageNode?.childIds ? [...pageNode.childIds] : []
   r.sceneBackingBuild = {
     surface,
     graph,
-    childIds: pageNode?.childIds ? [...pageNode.childIds] : [],
+    childIds,
     index: 0,
+    counts: null,
+    recording: null,
     startedAt: now(),
     pageId: r.pageId,
     sceneVersion,
@@ -456,6 +497,32 @@ function startSceneBackingBuild(r: SkiaRenderer, graph: SceneGraph, sceneVersion
   })
 }
 
+function prepareBackingChild(
+  r: SkiaRenderer,
+  build: SceneBackingBuild,
+  childId: string,
+  deadline: number
+): boolean {
+  if (!build.recording) {
+    if (r.tiledSceneEnabled) return true
+    ensureSubtreePictureCacheScope(r, build.graph, build.sceneVersion)
+    if (r.subtreePictureCache.has(childId)) return true
+    const child = build.graph.getNode(childId)
+    if (!child) return true
+    const counts = (build.counts ??= countDescendants(build.graph, build.childIds).counts)
+    if (!canResumeRecording(build.graph, child, counts)) return true
+    const bounds = computeRetainedSubtreeBounds(build.graph, childId)
+    if (!bounds) return true
+    startBackingRecording(r, build, childId, bounds, counts)
+    // Bounds collection may already have consumed the current frame.
+    if (now() >= deadline) return false
+  }
+  const picture = continueBackingRecording(r, build, deadline)
+  if (!picture) return false
+  rememberSubtreePicture(r, build.graph, childId, build.sceneVersion, picture)
+  return true
+}
+
 function stepSceneBackingBuild(r: SkiaRenderer, sceneVersion: number): boolean {
   const build = r.sceneBackingBuild
   if (!build) return false
@@ -464,14 +531,16 @@ function stepSceneBackingBuild(r: SkiaRenderer, sceneVersion: number): boolean {
     return false
   }
 
-  const startedAt = now()
+  const deadline = now() + SCENE_BACKING_BUILD_BUDGET_MS
   const backing = sceneBackingMetrics(build)
-  do {
-    const childId = build.childIds[build.index]
-    if (!childId) break
-    renderBackingChild(r, build.graph, build.surface, childId, backing, build.sceneVersion)
-    build.index++
-  } while (build.index < build.childIds.length && now() - startedAt < SCENE_BACKING_BUILD_BUDGET_MS)
+  r.nodePaths.withPreservedVectorPaths(() => {
+    do {
+      const childId = build.childIds[build.index]
+      if (!childId || !prepareBackingChild(r, build, childId, deadline)) break
+      renderBackingChild(r, build.graph, build.surface, childId, backing, build.sceneVersion)
+      build.index++
+    } while (build.index < build.childIds.length && now() < deadline)
+  })
 
   if (build.index < build.childIds.length) return true
 
@@ -480,8 +549,7 @@ function stepSceneBackingBuild(r: SkiaRenderer, sceneVersion: number): boolean {
     build.surface.flush()
     image = build.surface.makeImageSnapshot()
   } finally {
-    build.surface.delete()
-    r.sceneBackingBuild = null
+    cancelSceneBackingBuild(r)
   }
   installSceneBackingImage(r, image, build.sceneVersion, build.positionPreviewVersion, backing)
   emitNavigationTrace('backing:crisp', {
@@ -506,9 +574,13 @@ function recordSceneBacking(r: SkiaRenderer, graph: SceneGraph, sceneVersion: nu
     canvas.clear(r.ck.Color4f(r.pageColor.r, r.pageColor.g, r.pageColor.b, 1))
     const pageNode = graph.getNode(r.pageId ?? graph.rootId)
     if (pageNode) {
-      for (const childId of pageNode.childIds) {
-        renderBackingChild(r, graph, surface, childId, backing, sceneVersion)
+      const drawPage = () => {
+        for (const childId of pageNode.childIds) {
+          renderBackingChild(r, graph, surface, childId, backing, sceneVersion)
+        }
       }
+      if (r.sceneBacking?.pageId === r.pageId) r.nodePaths.withPreservedVectorPaths(drawPage)
+      else drawPage()
     }
     surface.flush()
     const image = surface.makeImageSnapshot()
@@ -528,6 +600,25 @@ function recordSceneBacking(r: SkiaRenderer, graph: SceneGraph, sceneVersion: nu
   }
 }
 
+/** Continue an already visible preview without scaling the same backing on every batch. */
+export function continueVisibleSceneBacking(
+  r: SkiaRenderer,
+  graph: SceneGraph,
+  sceneVersion: number
+): boolean {
+  const build = r.sceneBackingBuild
+  if (
+    !build?.recording ||
+    build.graph !== graph ||
+    r.navigationPhase !== 'idle' ||
+    !sceneBackingBuildMatches(r, sceneVersion)
+  ) {
+    return false
+  }
+  stepSceneBackingBuild(r, sceneVersion)
+  return r.sceneBackingBuild !== null
+}
+
 export function renderSceneBacking(
   r: SkiaRenderer,
   canvas: Canvas,
@@ -537,8 +628,7 @@ export function renderSceneBacking(
   if (r.sceneBackingAllocationFailed) return false
   const navigationActive = r.navigationPhase !== 'idle'
   if (navigationActive && r.sceneBacking) {
-    r.sceneBackingBuild?.surface.delete()
-    r.sceneBackingBuild = null
+    cancelSceneBackingBuild(r)
     r.sceneBackingNeedsCrispRender = true
     return drawSceneBacking(r, canvas, sceneVersion, true, graph.positionPreviewVersion)
       ? 'backing'
@@ -553,11 +643,7 @@ export function renderSceneBacking(
     positionPreviewVersion
   )
   if (!hasCoverage) {
-    if (
-      !r.sceneBacking ||
-      !backingMetadataMatches(r, sceneVersion, positionPreviewVersion) ||
-      !backingScreenCoverageContainsViewport(r)
-    ) {
+    if (!backingCanBePreviewed(r, sceneVersion, positionPreviewVersion)) {
       cancelSceneBackingBuild(r)
       recordSceneBacking(r, graph, sceneVersion)
     } else {

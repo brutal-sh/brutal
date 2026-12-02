@@ -46,6 +46,7 @@ const contrast: IssueGroupView = {
   help: 'Text needs a contrast ratio of at least 4.5:1 with its background to meet WCAG AA.',
   fixes: [],
   bindsOnly: true,
+  batchFindings: [],
   count: 1,
   rows: [
     row({
@@ -77,6 +78,7 @@ const colors: IssueGroupView = {
   help: 'This color matches a color variable. Bind it so theme and palette changes reach this layer.',
   fixes: [bindAction('card').request, bindAction('dot').request],
   bindsOnly: true,
+  batchFindings: [],
   count: 3,
   rows: [
     row({
@@ -113,6 +115,7 @@ const radius: IssueGroupView = {
   help: 'Corner radius should come from the radius scale or a variable.',
   fixes: [],
   bindsOnly: true,
+  batchFindings: [],
   count: 1,
   rows: [
     row({

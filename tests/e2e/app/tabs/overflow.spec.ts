@@ -58,6 +58,12 @@ test('overflowing tabs keep the new-tab button and active tab in view', async ({
   const scrolled = await tabRowState(page)
   expect(scrolled.maxScrollLeft).toBeGreaterThan(0)
 
+  await page.setViewportSize({ width: 850, height: 800 })
+  await expect
+    .poll(() => tabRowState(page))
+    .toMatchObject({ activeVisible: true, newTabVisible: true })
+  expect((await tabRowState(page)).maxScrollLeft).toBeGreaterThan(scrolled.maxScrollLeft)
+
   // Reaching the first tab must not pull the row back to the active tab.
   expect(await scrollTabsToStart(page)).toBe(0)
 

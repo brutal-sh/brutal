@@ -38,6 +38,7 @@ export const NATIVE_MENU_SCHEMA: AppMenuGroupSchema[] = [
       command('save'),
       command('save-as'),
       command('close'),
+      command('reopen-closed-tab'),
       // macOS keeps Settings in its application menu; other platforms need this entry.
       command('settings')
     ]

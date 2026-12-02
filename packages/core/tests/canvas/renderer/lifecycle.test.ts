@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test'
 
 import { expectDefined } from '#core-tests/helpers/assert'
 
+import { createEditor } from '@open-pencil/core'
+
 import { SkiaRenderer } from '#core/canvas'
 import { initCanvasKit } from '#core/io/formats/raster/headless'
 import { fontManager } from '#core/text/fonts'
@@ -21,4 +23,21 @@ test('destroying a renderer that never loaded fonts leaves the others their font
     drawing.destroy()
   }
   expect(fontManager.provider()).not.toBe(provider)
+})
+
+test('destroying a used renderer releases its graph and profiler typeface', async () => {
+  const drawing = renderer()
+  const editor = createEditor({ loadFont: () => Promise.resolve(null) })
+  await drawing.loadFonts()
+  const face = expectDefined(drawing.canvasTypeface, 'canvas typeface')
+  try {
+    drawing.renderFromEditorState(editor.state, editor.graph, null, 1, 1, false)
+    expect(drawing.imageMemoryGraph).toBe(editor.graph)
+    expect(face.isDeleted()).toBe(false)
+  } finally {
+    drawing.destroy()
+    editor.dispose()
+  }
+  expect(drawing.imageMemoryGraph).toBeNull()
+  expect(face.isDeleted()).toBe(true)
 })

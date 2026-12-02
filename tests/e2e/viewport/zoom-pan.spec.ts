@@ -90,6 +90,68 @@ test.describe('Zoom and pan', () => {
     helper.assertNoErrors()
   })
 
+  test('keeps wheel pan and pinch zoom ordered within one frame', async () => {
+    const surface = helper.canvas.getByTestId('canvas-element')
+    const comparisons = await surface.evaluate(async (canvas) => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('OpenPencil store not initialized')
+
+      const readViewport = () => ({
+        panX: store.state.panX,
+        panY: store.state.panY,
+        zoom: store.state.zoom
+      })
+      const before = readViewport()
+      const bounds = canvas.getBoundingClientRect()
+      const nextFrame = () =>
+        new Promise<number>((resolve) => {
+          requestAnimationFrame(resolve)
+        })
+      const pan = { deltaX: 20, deltaY: 10 }
+      const pinch = { deltaY: -30, ctrlKey: true }
+
+      async function replay(events: WheelEventInit[], sameFrame: boolean) {
+        store.setZoomAroundPoint(1, 0, 0)
+        store.pan(-store.state.panX, -store.state.panY)
+        for (const event of events) {
+          canvas.dispatchEvent(
+            new WheelEvent('wheel', {
+              bubbles: true,
+              cancelable: true,
+              clientX: bounds.left + 400,
+              clientY: bounds.top + 300,
+              ...event
+            })
+          )
+          if (!sameFrame) await nextFrame()
+        }
+        if (sameFrame) await nextFrame()
+        return readViewport()
+      }
+
+      try {
+        const results = []
+        for (const events of [
+          [pan, pinch],
+          [pinch, pan]
+        ]) {
+          const separate = await replay(events, false)
+          const together = await replay(events, true)
+          results.push({ separate, together })
+        }
+        return results
+      } finally {
+        store.setZoomAroundPoint(before.zoom, 0, 0)
+        store.pan(before.panX - store.state.panX, before.panY - store.state.panY)
+      }
+    })
+
+    const [panFirst, pinchFirst] = comparisons
+    expect(panFirst?.separate.panX).not.toBe(pinchFirst?.separate.panX)
+    for (const { together, separate } of comparisons) expect(together).toEqual(separate)
+    helper.assertNoErrors()
+  })
+
   test('rapid wheel events are coalesced without errors', async () => {
     const box = expectDefined(await helper.canvas.boundingBox(), 'canvas bounds')
     await helper.page.mouse.move(box.x + 400, box.y + 300)

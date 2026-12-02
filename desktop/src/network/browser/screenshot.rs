@@ -1,15 +1,22 @@
-use super::{capture, extract, page_url, picker, policy::MAX_CAPTURE_BYTES};
+use super::{capture, extract, page_url, picker, policy::MAX_CAPTURE_BYTES, preview_scope::PreviewGeneration};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 const SCRIPT: &str = include_str!("screenshot.js");
 const MAX_PIXELS: u64 = 64_000_000;
 static CAPTURING: AtomicBool = AtomicBool::new(false);
-struct Lease;
+pub(super) struct Lease;
 impl Drop for Lease {
     fn drop(&mut self) {
         CAPTURING.store(false, Ordering::SeqCst);
     }
+}
+
+pub(super) fn acquire() -> Result<Lease, String> {
+    CAPTURING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .map_err(|_| "A browser screenshot is already in progress.")?;
+    Ok(Lease)
 }
 
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
@@ -111,15 +118,10 @@ async fn evaluate(
 async fn unchanged(
     view: &tauri::Webview,
     url: &url::Url,
-    navigation: u64,
-    cancellation: u64,
+    generation: &PreviewGeneration,
 ) -> Result<(), String> {
     let location = page_url::read(view).await?;
-    if super::NAVIGATION_GENERATION.load(Ordering::SeqCst) != navigation
-        || super::CAPTURE_GENERATION.load(Ordering::SeqCst) != cancellation
-        || location.loading
-        || location.url.as_ref() != Some(url)
-    {
+    if !generation.is_current() || location.loading || location.url.as_ref() != Some(url) {
         Err("The browser capture was cancelled or the page changed. Try again.".into())
     } else {
         Ok(())
@@ -215,8 +217,7 @@ async fn collect(
     url: &url::Url,
     id: &str,
     scope: Scope,
-    navigation: u64,
-    cancellation: u64,
+    generation: &PreviewGeneration,
 ) -> Result<Vec<u8>, String> {
     let mut page = command(view, id, "prepare", serde_json::json!({"scope": scope})).await?;
     let scale = capture::pixel_ratio(view).await?;
@@ -228,7 +229,7 @@ async fn collect(
             .max(page.r#box.height / 32.0);
         let mut y = 0.0;
         while y < page.r#box.height {
-            unchanged(view, url, navigation, cancellation).await?;
+            unchanged(view, url, generation).await?;
             command(
                 view,
                 id,
@@ -260,7 +261,7 @@ async fn collect(
         let mut row = image::RgbaImage::new(physical_width, (height * scale).round() as u32);
         let mut left = 0.0;
         while left < rect.width {
-            unchanged(view, url, navigation, cancellation).await?;
+            unchanged(view, url, generation).await?;
             let width = (rect.width - left).min(page.viewport_width);
             let position = if matches!(scope, Scope::Selected | Scope::Visible) {
                 (
@@ -305,7 +306,7 @@ async fn collect(
             } else {
                 capture::snapshot(view).await?
             };
-            unchanged(view, url, navigation, cancellation).await?;
+            unchanged(view, url, generation).await?;
             let after = command(view, id, "read", serde_json::json!({})).await?;
             if after.x != current.x || after.y != current.y {
                 return Err("The page scrolled during capture. Try again.".into());
@@ -361,23 +362,23 @@ pub(super) async fn run(
     url: &url::Url,
     id: &str,
     scope: Scope,
-    navigation: u64,
-    cancellation: u64,
+    generation: &PreviewGeneration,
 ) -> Result<Vec<u8>, String> {
-    CAPTURING
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .map_err(|_| "A browser screenshot is already in progress.")?;
-    let _lease = Lease;
-    unchanged(view, url, navigation, cancellation).await?;
+    let _lease = acquire()?;
+    unchanged(view, url, generation).await?;
     picker::stage(view, true).await?;
-    let result = collect(view, url, id, scope, navigation, cancellation).await;
+    let result = collect(view, url, id, scope, generation).await;
     // Cleanup runs even after prepare, scrolling, decoding, cancellation or payload failure.
     let restored = evaluate(view, id, "restore", serde_json::json!({})).await;
-    let picker_restored = picker::stage(view, false).await;
+    let picker_restored = if generation.picker_is_current() {
+        picker::stage(view, false).await.map(|_| ())
+    } else {
+        Ok(())
+    };
     let bytes = result?;
     restored?;
     picker_restored?;
-    unchanged(view, url, navigation, cancellation).await?;
+    unchanged(view, url, generation).await?;
     Ok(bytes)
 }
 
@@ -424,20 +425,22 @@ mod tests {
         assert_eq!(row.get_pixel(7, 1).0, [7, 3, 55, 255]);
         assert_eq!(row.get_pixel(8, 0).0, [6, 4, 55, 255]);
         assert_eq!(row.get_pixel(9, 1).0, [7, 5, 55, 255]);
-        assert!(append_tile(
-            &mut row,
-            &pixels,
-            (4.0, 3.0),
-            2.0,
-            Rect {
-                x: 3.0,
-                y: 2.0,
-                width: 2.0,
-                height: 1.0
-            },
-            0.0
-        )
-        .is_err());
+        assert!(
+            append_tile(
+                &mut row,
+                &pixels,
+                (4.0, 3.0),
+                2.0,
+                Rect {
+                    x: 3.0,
+                    y: 2.0,
+                    width: 2.0,
+                    height: 1.0
+                },
+                0.0
+            )
+            .is_err()
+        );
     }
 
     #[test]

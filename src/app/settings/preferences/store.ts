@@ -6,6 +6,7 @@ import { DEFAULT_SNAPPING_PREFERENCES, type SnappingPreferences } from '@open-pe
 import { COMMENT_SORTS, type CommentSort } from '@open-pencil/scene-graph/comments'
 
 import { DEFAULT_AGENT_STEPS, resolveAgentStepLimit } from '@/app/ai/reply/step-limit'
+import { PREVIEW_SEARCH_ENGINES, type PreviewSearchEngine } from '@/app/browser-preview/schema'
 import {
   DEFAULT_TOOLBAR_LAYOUT,
   normalizeToolbarLayout,
@@ -82,6 +83,7 @@ export type AISetupState = (typeof AI_SETUP_STATES)[number]
 
 export interface AppPreferences {
   appearance: { animations: AnimationPreference; accent: AccentPreference; pointer: PointerStyle }
+  browser: { searchEngine: PreviewSearchEngine; autoFrameOnOpen: boolean }
   chat: {
     textSize: ChatTextSize
     reasoningDisplay: ReasoningDisplay
@@ -101,6 +103,7 @@ export interface AppPreferences {
   }
   navigation: {
     zoomSpeed: ZoomSpeed
+    panMomentum: boolean
   }
   rendering: {
     canvasMode: CanvasRenderingMode
@@ -116,6 +119,7 @@ export interface AppPreferences {
 
 export const DEFAULT_APP_PREFERENCES: Readonly<AppPreferences> = {
   appearance: { animations: 'system', accent: { ...DEFAULT_ACCENT }, pointer: 'system' },
+  browser: { searchEngine: 'google', autoFrameOnOpen: true },
   chat: {
     textSize: 'small',
     reasoningDisplay: 'collapsed',
@@ -130,7 +134,7 @@ export const DEFAULT_APP_PREFERENCES: Readonly<AppPreferences> = {
   editing: {
     snapping: { ...DEFAULT_SNAPPING_PREFERENCES }
   },
-  navigation: { zoomSpeed: 1 },
+  navigation: { zoomSpeed: 1, panMomentum: true },
   rendering: { canvasMode: 'retained' },
   designCheck: { showOnCanvas: true, preset: 'recommended', disabledRules: [] },
   comments: {
@@ -163,6 +167,10 @@ const appPreferencesSchema = section({
     accent: v.fallback(accentPreferenceSchema, () => ({ ...DEFAULT_ACCENT })),
     pointer: v.fallback(v.picklist(POINTER_STYLES), defaults.appearance.pointer)
   }),
+  browser: section({
+    searchEngine: v.fallback(v.picklist(PREVIEW_SEARCH_ENGINES), defaults.browser.searchEngine),
+    autoFrameOnOpen: v.fallback(v.boolean(), defaults.browser.autoFrameOnOpen)
+  }),
   chat: section({
     textSize: v.fallback(v.picklist(CHAT_TEXT_SIZES), defaults.chat.textSize),
     reasoningDisplay: v.fallback(v.picklist(REASONING_DISPLAYS), defaults.chat.reasoningDisplay),
@@ -192,7 +200,8 @@ const appPreferencesSchema = section({
     })
   }),
   navigation: section({
-    zoomSpeed: v.fallback(v.picklist(ZOOM_SPEEDS), defaults.navigation.zoomSpeed)
+    zoomSpeed: v.fallback(v.picklist(ZOOM_SPEEDS), defaults.navigation.zoomSpeed),
+    panMomentum: v.fallback(v.boolean(), defaults.navigation.panMomentum)
   }),
   rendering: section({
     canvasMode: v.fallback(v.picklist(CANVAS_RENDERING_MODES), defaults.rendering.canvasMode)
@@ -263,6 +272,13 @@ export function updatePointerStyle(pointer: PointerStyle): void {
   }
 }
 
+export function updateBrowserPreferences(changes: Partial<AppPreferences['browser']>): void {
+  appPreferences.value = {
+    ...appPreferences.value,
+    browser: { ...appPreferences.value.browser, ...changes }
+  }
+}
+
 export function setShowUpdateWindow(showWindow: boolean): void {
   appPreferences.value = { ...appPreferences.value, updates: { showWindow } }
 }
@@ -298,8 +314,11 @@ export function updateCanvasRenderingMode(canvasMode: CanvasRenderingMode): void
   }
 }
 
-export function updateZoomSpeed(zoomSpeed: ZoomSpeed): void {
-  appPreferences.value = { ...appPreferences.value, navigation: { zoomSpeed } }
+export function updateNavigationPreferences(changes: Partial<AppPreferences['navigation']>): void {
+  appPreferences.value = {
+    ...appPreferences.value,
+    navigation: { ...appPreferences.value.navigation, ...changes }
+  }
 }
 
 export function updateSnappingPreferences(changes: Partial<SnappingPreferences>): void {

@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test'
 
 import { getNodeOrThrow } from '#core-tests/helpers/assert'
+import { toUint8Array } from 'js-base64'
 
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
-import { PenExportError } from '@open-pencil/pen'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { fragmentShaderOf, readShaderPaints } from '@open-pencil/scene-graph/shaders'
 
-import { exportPenSnapshot } from '#core/io/formats/pen/snapshot'
+import { exportPenSnapshot, preparePenSnapshot } from '#core/io/formats/pen/snapshot'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 const encode = (data: string | Uint8Array) =>
@@ -186,10 +186,14 @@ test('snapshot preserves independent source identity on reusable Scripts and lin
   expect((await io.writeDocument('pen', graph)).data).toBe(before)
 })
 
-test('snapshot preserves writer refusal for unsupported multi-page content', async () => {
+test('snapshot saves empty pages when upgrading an older Pen document', async () => {
   const { graph } = await io.readDocument({ name: 'empty.pen', data: encode('{"children":[]}') })
   graph.addPage('Second')
-  expect(() => exportPenSnapshot(graph)).toThrow(PenExportError)
+  const { graph: reopened } = await io.readDocument({
+    name: 'reopened.pen',
+    data: encode(exportPenSnapshot(graph).data)
+  })
+  expect(reopened.getPages().map((page) => page.name)).toEqual(['Page 1', 'Second'])
 })
 
 test('snapshot retains the intentionally empty shader without turning it into a missing file', async () => {
@@ -251,4 +255,82 @@ test('snapshot keeps distinct source references with colliding basenames separat
   const snapshot = exportPenSnapshot(graph)
   expect(snapshot.assets?.map((asset) => asset.path)).toEqual(['shaders/1.glsl', 'shaders/2.glsl'])
   expect([...snapshot.sources.values()]).toEqual(['/one/checks.glsl', '/two/checks.glsl'])
+})
+
+test('snapshot warns about missing assets and bundles them after restoring the original files', async () => {
+  const dependency = new Map<string, Uint8Array>()
+  const readAsset = async (path: string) => dependency.get(path) ?? null
+  const image = '/** missing until fixture restores it **/'
+  const source = {
+    version: '2.22',
+    children: [
+      {
+        id: 'image',
+        type: 'rectangle',
+        width: 32,
+        height: 20,
+        fill: { type: 'image', url: './blue%20tiles.png', mode: 'contain', opacity: 0.6 }
+      },
+      {
+        id: 'shader',
+        type: 'rectangle',
+        width: 32,
+        height: 20,
+        fill: { type: 'shader', url: './tile.glsl', uniforms: { size: 0.6 } }
+      },
+      { id: 'script', type: 'script', width: 32, height: 20, scriptUri: './tile.js' }
+    ]
+  }
+  const { graph } = await io.readDocument({
+    name: 'original.pen',
+    data: encode(JSON.stringify(source)),
+    readAsset
+  })
+  const before = (await io.writeDocument('pen', graph)).data
+  expect(before).toContain('./blue%20tiles.png')
+  const first = await preparePenSnapshot(graph, new Map(), readAsset)
+  expect(first.missingDependencies).toEqual(
+    expect.arrayContaining([
+      { kind: 'image', source: './blue%20tiles.png' },
+      { kind: 'shader', source: './tile.glsl' },
+      { kind: 'script', source: './tile.js' }
+    ])
+  )
+  expect(first.assets).toEqual([])
+  expect(first.data).not.toContain('./blue%20tiles.png')
+  expect(first.data).not.toContain('./tile.glsl')
+  expect(first.data).not.toContain('./tile.js')
+
+  dependency.set('./blue tiles.png', encode(image))
+  dependency.set('./tile.glsl', encode('  '))
+  const invalid = await preparePenSnapshot(graph, new Map(), readAsset)
+  expect(invalid.missingDependencies).toEqual(first.missingDependencies)
+  expect(invalid.assets).toEqual([])
+
+  const png = toUint8Array(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADElEQVR4nGP8zwACAAYIAQFazwZIAAAAAElFTkSuQmCC'
+  )
+  const glsl = 'void main(){gl_FragColor=vec4(1.0);}'
+  const script = 'return [];'
+  dependency.set('./blue tiles.png', png)
+  dependency.set('./tile.glsl', encode(glsl))
+  const retry = await preparePenSnapshot(graph, new Map([['script', script]]), readAsset)
+  expect(retry.missingDependencies).toEqual([])
+  const archive = new Map(retry.assets?.map((asset) => [asset.path, encode(asset.content)]))
+  expect([...archive.keys()].sort()).toEqual(['images/2.png', 'scripts/1.js', 'shaders/3.glsl'])
+  const { graph: reopened } = await io.readDocument({
+    name: 'relocated/design.pen',
+    data: encode(retry.data),
+    readAsset: async (path) => archive.get(path) ?? null
+  })
+  const fill = getNodeOrThrow(reopened, 'image').fills[0]
+  expect(fill).toMatchObject({ imageScaleMode: 'FIT', opacity: 0.6 })
+  expect(reopened.images.get(fill.imageHash ?? '')).toEqual(png)
+  expect(
+    fragmentShaderOf(readShaderPaints(getNodeOrThrow(reopened, 'shader'))[0].preset)
+  ).toMatchObject({ source: glsl, uniforms: { size: 0.6 } })
+  expect(archive.get(scriptOfNode(getNodeOrThrow(reopened, 'script'))?.uri ?? '')).toEqual(
+    encode(script)
+  )
+  expect((await io.writeDocument('pen', graph)).data).toBe(before)
 })

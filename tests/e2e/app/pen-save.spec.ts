@@ -48,7 +48,7 @@ test('a fresh drawing saves as .brut by default and reopens with editable layers
     name: saved.suggestedFilename(),
     data: bytes
   })
-  expect(imported.sourceFormat).toBe('pen')
+  expect(imported.sourceFormat).toBe('brut')
   expect(imported.graph.getChildren(imported.graph.getPages()[0].id)[0]).toMatchObject({
     type: 'RECTANGLE',
     width: 160,

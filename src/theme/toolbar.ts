@@ -1,7 +1,11 @@
 const toolbarTheme = {
   slots: {
-    desktopRoot:
-      'absolute top-1/2 left-2 z-10 flex max-h-[calc(100%-12rem)] -translate-y-1/2 flex-col items-center gap-2',
+    // Center in the space between the sidebar toggle and the existing bottom clearance.
+    desktopRoot: [
+      'absolute left-2 z-10 flex -translate-y-1/2 flex-col items-center gap-2',
+      '[--toolbar-bottom-inset:6rem] [--toolbar-top-inset:max(var(--toolbar-bottom-inset),calc(var(--workspace-sidebar-toggle-top,0px)+var(--workspace-sidebar-toggle-size,0px)+0.25rem))]',
+      'top-[calc(50%+(var(--toolbar-top-inset)-var(--toolbar-bottom-inset))/2)] max-h-[calc(100%-var(--toolbar-top-inset)-var(--toolbar-bottom-inset))]'
+    ],
     desktopRail:
       'scrollbar-none flex w-9 flex-col items-center gap-1 overflow-y-auto rounded-[20px] border border-island-border bg-panel p-[3px]',
     button:

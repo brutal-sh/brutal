@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import type { PenNode } from '@open-pencil/pen'
+import { parsePenFile, writePenDocument, writePenFile, type PenNode } from '@open-pencil/pen'
 
 import { getNodeOrThrow } from './helpers/assert'
 import { parseDocument } from './helpers/document'
@@ -171,5 +171,70 @@ describe('parsePenFile — strokes (#1324)', () => {
       weight: 2,
       align: 'INSIDE'
     })
+  })
+})
+
+describe('.pen stroke dash round trips', () => {
+  test.each([
+    { source: 'signed Pen', pattern: [9, 3, 2, 5] },
+    { source: 'odd with zero and fractions', pattern: [9.5, 0, 0.25, 2, 1] }
+  ])('keeps the strokeDash on every paint %j', ({ pattern }) => {
+    const graph = parseDocument(
+      [
+        {
+          id: 'page',
+          type: 'page',
+          children: [rectangle({ stroke: ['#F00', '#000'], strokeWidth: 3, strokeDash: pattern })]
+        }
+      ],
+      { version: '2.26' }
+    )
+    const shape = getNodeOrThrow(graph, 'shape')
+    expect(shape.strokes.map((stroke) => stroke.dashPattern)).toEqual([pattern, pattern])
+    expect(shape.strokes[0]?.dashPattern).not.toBe(shape.strokes[1]?.dashPattern)
+    const document = writePenDocument(graph)
+    expect(document.version).toBe('2.26')
+    expect(document.children[0]?.children?.[0]?.strokeDash).toEqual(pattern)
+    const reopened = getNodeOrThrow(parsePenFile(writePenFile(graph)), 'shape')
+    expect(reopened.strokes.map((stroke) => stroke.dashPattern)).toEqual([pattern, pattern])
+  })
+
+  test.each([[[8, 2]], [[]]])(
+    'keeps an explicit solid override of a component with strokeDash %j',
+    (pattern) => {
+      const graph = parseDocument([
+        {
+          id: 'component',
+          type: 'frame',
+          reusable: true,
+          width: 100,
+          height: 80,
+          stroke: '#F00',
+          strokeWidth: 3,
+          strokeDash: pattern
+        },
+        { id: 'solid', type: 'ref', ref: 'component', strokeDash: [] },
+        rectangle({ stroke: '#000', strokeWidth: 4 })
+      ])
+      const document = writePenDocument(graph)
+      expect(document.children[1]?.strokeDash).toEqual([])
+      expect(document.children[2]?.strokeDash).toBeUndefined()
+      const reopened = parsePenFile(writePenFile(graph))
+      expect(getNodeOrThrow(reopened, 'component').strokes[0]?.dashPattern).toEqual(pattern)
+      expect(getNodeOrThrow(reopened, 'solid').strokes[0]?.dashPattern).toEqual([])
+    }
+  )
+
+  test('reports differing paint patterns that a single strokeDash array cannot represent', () => {
+    const graph = parseDocument([
+      rectangle({ stroke: ['#F00', '#000'], strokeWidth: 3, strokeDash: [8, 2] })
+    ])
+    const shape = getNodeOrThrow(graph, 'shape')
+    graph.updateNode(shape.id, {
+      strokes: shape.strokes.map((stroke, index) =>
+        index === 0 ? stroke : { ...stroke, dashPattern: [3, 4] }
+      )
+    })
+    expect(() => writePenDocument(graph)).toThrow('All stroke paints must share the same geometry.')
   })
 })

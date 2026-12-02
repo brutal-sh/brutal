@@ -85,12 +85,9 @@ describe('image attachment analysis', () => {
       }
     }
 
-    const findings = await analyzeAttachedImages(
-      store,
-      'Match this layout',
-      [image, secondImage],
+    const findings = await analyzeAttachedImages(store, 'Match this layout', [image, secondImage], {
       dependencies
-    )
+    })
 
     expect(findings).toBe('Use a tighter grid and stronger heading contrast.')
     const request = requests[0] as {

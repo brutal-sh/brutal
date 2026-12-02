@@ -126,6 +126,39 @@ describe('editor preparation controller', () => {
     }
   })
 
+  test('preserves a pending scene while its mounted canvas is in a hidden window', async () => {
+    jest.useFakeTimers()
+    try {
+      const state = createInitialAppEditorState('page')
+      const controller = createEditorPreparationController(state, undefined, {
+        presentationTimeoutMs: 100
+      })
+      const handle = controller.begin({ kind: 'document-open' })
+      const detach = controller.attachCanvas()
+      const results: unknown[] = []
+      const waiting = controller.waitForPresentation(handle.id, 7).then(
+        () => results.push('presented'),
+        (error: unknown) => results.push(error)
+      )
+      jest.advanceTimersByTime(40)
+      controller.setPresentationVisible(false)
+
+      jest.advanceTimersByTime(1_000)
+      await Promise.resolve()
+      expect(results).toEqual([])
+
+      controller.setPresentationVisible(true)
+      jest.advanceTimersByTime(59)
+      controller.acknowledgePresentation(7)
+      await waiting
+      expect(results).toEqual(['presented'])
+      handle.complete()
+      detach()
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
   test('fails the wait when the canvas cannot start, before or after it begins', async () => {
     const state = createInitialAppEditorState('page')
     const controller = createEditorPreparationController(state)

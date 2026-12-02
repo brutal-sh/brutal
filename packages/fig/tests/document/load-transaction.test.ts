@@ -16,6 +16,7 @@ test('failed page mutation restores changed existing instance indexes and object
     graph,
     nextImportedId: 10,
     recordIds: new Set(),
+    recoveryLayerIds: new Map(),
     sources: new Map([['instance', instance.id]]),
     components: new Map(),
     componentIds: new Map(),

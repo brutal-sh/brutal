@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useHead } from '@unhead/vue'
-import { useEventListener, whenever } from '@vueuse/core'
-import { computed, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { useElementSize, useEventListener, whenever } from '@vueuse/core'
+import { computed, onMounted, onUnmounted, provide, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
@@ -49,6 +49,7 @@ import { offerUsageStatsPrompt, startSharing } from '@/app/telemetry'
 import ColorSpaceBanner from '@/components/canvas/ColorSpaceBanner.vue'
 import { CloudVersionDialog } from '@/components/cloud/integration'
 import CommandPalette from '@/components/commands/CommandPalette.vue'
+import PenLibraryRecoveryBanner from '@/components/document/PenLibraryRecoveryBanner.vue'
 import SnapshotExportDialog from '@/components/document/SnapshotExportDialog.vue'
 import EditorWorkspace from '@/components/editor/EditorWorkspace.vue'
 import FileApiBanner from '@/components/FileApiBanner.vue'
@@ -61,6 +62,9 @@ import { IS_BROWSER, IS_ROOM_BROWSER, IS_CLOUD_SITE } from '@/constants'
 
 const commandPaletteOpen = ref(false)
 const headerWidth = ref(100)
+const header = useTemplateRef<HTMLElement>('header')
+const { height: renderedHeaderHeight } = useElementSize(header, undefined, { box: 'border-box' })
+const headerActions = useTemplateRef<HTMLElement>('headerActions')
 const { isMobile } = useViewportKind()
 const route = useRoute()
 /**
@@ -86,6 +90,7 @@ const floatingHeader = computed(() => {
     !(tab.store.state.play !== null && tab.store.visiblePaneCount.value <= 1)
   )
 })
+const dockedHeader = computed(() => floatingHeader.value && headerWidth.value < 100)
 // Shortcuts, menus, and the clipboard act on what the tab shows.
 watch(
   () => shown.value?.tab.store,
@@ -242,32 +247,63 @@ async function selectNodeByName(name: string): Promise<boolean> {
   return (await focusNodesByName(getActiveStore(), name)) !== 'missing'
 }
 
-async function openPendingAssociatedFiles(): Promise<void> {
-  const { invoke } = await import('@tauri-apps/api/core')
-  const files = await invoke<PendingOpenFile[]>('take_pending_open')
-  await openPendingFiles(files, {
-    openPaths: openDocumentPaths,
-    selectByName: selectNodeByName,
-    notify: toast.info
-  })
+interface PendingOpenRequest extends PendingOpenFile {
+  id: number
+}
+
+interface PendingOpenBatch {
+  queued: PendingOpenRequest[]
+  interrupted: PendingOpenRequest[]
 }
 
 // A deep link can block this drain on a modal file picker, so a second event must
 // queue behind the first: overlapping drains would prompt twice for the same file.
 let pendingOpenDrain: Promise<void> = Promise.resolve()
 
-function drainPendingOpens(): Promise<void> {
-  pendingOpenDrain = pendingOpenDrain.then(openPendingAssociatedFiles).catch(reportOpenFailure)
+function enqueueAssociatedOpen(open: () => Promise<void>): Promise<void> {
+  pendingOpenDrain = pendingOpenDrain.then(open).catch(reportOpenFailure)
   return pendingOpenDrain
+}
+
+async function openPendingAssociatedFiles(includeInterrupted: boolean): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  const { queued, interrupted } = await invoke<PendingOpenBatch>('take_pending_open', {
+    includeInterrupted
+  })
+  const open = (files: PendingOpenRequest[]) =>
+    openPendingFiles(
+      files,
+      {
+        openPaths: openDocumentPaths,
+        selectByName: selectNodeByName,
+        notify: toast.info
+      },
+      undefined,
+      async ({ id }) => {
+        await invoke('finish_pending_open', { id })
+      }
+    )
+  if (interrupted.length) {
+    const { openInterrupted, retryInterruptedOpen } = notificationMessages.get()
+    const notice = toast.error(openInterrupted, {
+      label: retryInterruptedOpen,
+      persistent: true,
+      run: () => {
+        toast.remove(notice)
+        void enqueueAssociatedOpen(() => open(interrupted))
+      }
+    })
+  }
+  await open(queued)
 }
 
 async function bindAssociatedFileOpen(): Promise<void> {
   if (!isTauri()) return
   const { listen } = await import('@tauri-apps/api/event')
   fileAssociationCleanup.value = await listen('open-associated-files', () => {
-    void drainPendingOpens()
+    void enqueueAssociatedOpen(() => openPendingAssociatedFiles(false))
   })
-  await drainPendingOpens()
+  await enqueueAssociatedOpen(() => openPendingAssociatedFiles(true))
 }
 
 let stopWebMCP: (() => void) | undefined
@@ -314,19 +350,42 @@ onUnmounted(() => {
 
 <template>
   <div data-test-id="editor-root" class="flex h-screen w-screen flex-col">
-    <FileApiBanner />
-    <ColorSpaceBanner />
-    <FontStatusBanner />
     <RenameSelectionDialog />
     <SnapshotExportDialog />
     <CommandPalette v-model:open="commandPaletteOpen" />
-    <div class="relative flex min-h-0 flex-1 flex-col">
+    <div
+      :data-floating-header="floatingHeader || undefined"
+      :style="{
+        '--workspace-rendered-header-height':
+          dockedHeader && renderedHeaderHeight
+            ? `${renderedHeaderHeight}px`
+            : 'var(--workspace-header-height)'
+      }"
+      class="relative flex min-h-0 flex-1 flex-col [--workspace-header-inset:calc(var(--workspace-rendered-header-height)-0.5rem)] data-[floating-header=true]:has-[>[data-workspace-notices]>*]:[--workspace-header-inset:0px]"
+    >
       <div
+        ref="header"
         :data-floating="floatingHeader || undefined"
-        class="z-20 flex h-14 shrink-0 items-center px-2 data-[floating=true]:pointer-events-none data-[floating=true]:absolute data-[floating=true]:top-0 data-[floating=true]:left-0"
+        :data-docked="dockedHeader || undefined"
+        class="group/header z-20 flex h-(--workspace-header-height) shrink-0 items-center px-2 data-docked:h-auto data-docked:min-h-(--workspace-header-height) data-docked:flex-wrap data-docked:gap-1 data-docked:py-1.75 data-[floating=true]:pointer-events-none data-[floating=true]:absolute data-[floating=true]:top-0 data-[floating=true]:left-0"
         :style="{ width: `${floatingHeader ? headerWidth : 100}%` }"
       >
-        <TabBar class="pointer-events-auto max-w-[55%]" />
+        <TabBar
+          class="pointer-events-auto shrink"
+          :class="isMobile ? 'max-w-full' : 'max-w-[55%] group-data-docked/header:max-w-full'"
+        />
+        <div ref="headerActions" class="pointer-events-auto ml-auto shrink-0" />
+      </div>
+      <!-- Notices get their own space below the header, which aligns with native window controls. -->
+      <div
+        data-workspace-notices
+        class="shrink-0 empty:hidden"
+        :class="{ 'pt-(--workspace-rendered-header-height)': floatingHeader }"
+      >
+        <FileApiBanner />
+        <ColorSpaceBanner />
+        <FontStatusBanner />
+        <PenLibraryRecoveryBanner />
       </div>
       <HomeWorkspace v-show="activeTab?.kind === 'home'" @new-document="createTab()" />
       <CloudVersionDialog />
@@ -334,6 +393,7 @@ onUnmounted(() => {
         v-if="shown && shown.tab.kind !== 'home'"
         :key="shown.key"
         :tab="shown.tab"
+        :header-actions="headerActions"
         @open-command-palette="commandPaletteOpen = true"
         @header-width="headerWidth = $event"
       />

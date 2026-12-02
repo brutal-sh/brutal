@@ -5,11 +5,13 @@ import { fontManager } from '#core/text/fonts'
 /** What sized a page's text when it was laid out. */
 interface TextBasis {
   fontGeneration: number
-  measurer: TextMeasurer | null
+  measurer: WeakRef<TextMeasurer> | null
 }
 
 function currentTextBasis(): TextBasis {
-  return { fontGeneration: fontManager.generation(), measurer: getTextMeasurer() }
+  const measurer = getTextMeasurer()
+  // A measurement callback can own the renderer of a tab that has since closed.
+  return { fontGeneration: fontManager.generation(), measurer: measurer && new WeakRef(measurer) }
 }
 
 /**
@@ -43,8 +45,9 @@ export function createPageLayouts(ctx: Pick<EditorContext, 'graph' | 'onEditorEv
   /** Whether `pageId` is laid out as its layers, fonts and text measurer are now. */
   function isCurrent(pageId: string): boolean {
     const last = laidOut.get(pageId)
-    const now = currentTextBasis()
-    return last?.fontGeneration === now.fontGeneration && last.measurer === now.measurer
+    if (last?.fontGeneration !== fontManager.generation()) return false
+    const previousMeasurer = last.measurer === null ? null : last.measurer.deref()
+    return previousMeasurer === getTextMeasurer()
   }
 
   /** Call once `pageId` has been laid out. */

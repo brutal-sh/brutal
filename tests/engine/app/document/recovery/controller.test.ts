@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, jest, test } from 'bun:test'
 
-import { reactive, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 
 import { createEditor } from '@open-pencil/core'
 
@@ -41,7 +41,7 @@ function deferredRemoveStore() {
 
 /** Snapshots built by default hold the version they were built at, to show which one was kept. */
 function setup(
-  buildFigFile?: () => Promise<Uint8Array>,
+  buildSnapshot?: () => Promise<Uint8Array>,
   initialEnabled = true,
   injectedStore?: RecoveryStore
 ) {
@@ -57,7 +57,7 @@ function setup(
     recoveryId: 'recovery-1',
     hasWritableSource: () => writable,
     isEnabled: () => enabled.value,
-    buildFigFile: buildFigFile ?? (async () => new Uint8Array([version.value]))
+    buildSnapshot: buildSnapshot ?? (async () => new Uint8Array([version.value]))
   })
   return {
     version,
@@ -69,6 +69,21 @@ function setup(
 }
 
 describe('document recovery controller', () => {
+  test('closing a recovery controller releases its pending snapshot timers', async () => {
+    jest.useFakeTimers()
+    const { version, recovery } = setup()
+    try {
+      version.value++
+      await nextTick()
+      expect(jest.getTimerCount()).toBe(2)
+      recovery.disposeRecovery()
+      expect(jest.getTimerCount()).toBe(0)
+    } finally {
+      recovery.disposeRecovery()
+      jest.useRealTimers()
+    }
+  })
+
   test('undo to the saved state removes only this document snapshot before clean close', async () => {
     const editor = createEditor()
     const changes = createDocumentChanges(editor)
@@ -80,7 +95,7 @@ describe('document recovery controller', () => {
       store,
       recoveryId: 'owned',
       hasWritableSource: () => false,
-      buildFigFile: () => new Uint8Array([changes.capture()])
+      buildSnapshot: () => new Uint8Array([changes.capture()])
     })
     try {
       await store.write({ id: 'unrelated', documentName: 'Keep me', figBytes: new Uint8Array([7]) })
@@ -91,7 +106,7 @@ describe('document recovery controller', () => {
       expect(changes.hasUnsavedChanges()).toBe(false)
       await recovery.persistNow()
       expect(await store.read('owned')).toBeNull()
-      expect((await store.read('unrelated'))?.figBytes[0]).toBe(7)
+      expect((await store.read('unrelated'))?.figBytes?.[0]).toBe(7)
     } finally {
       recovery.disposeRecovery()
       changes.dispose()
@@ -125,7 +140,7 @@ describe('document recovery controller', () => {
           await memory.remove(id)
         }
       },
-      buildFigFile: () => new Uint8Array([version.value])
+      buildSnapshot: () => new Uint8Array([version.value])
     })
     try {
       version.value = 2
@@ -138,7 +153,7 @@ describe('document recovery controller', () => {
       version.value = 4
       release()
       await closing
-      expect((await memory.read('owned'))?.figBytes[0]).toBe(4)
+      expect((await memory.read('owned'))?.figBytes?.[0]).toBe(4)
     } finally {
       release()
       recovery.disposeRecovery()
@@ -152,7 +167,7 @@ describe('document recovery controller', () => {
 
     version.value = 1
     await recovery.persistNow()
-    expect((await store.read('recovery-1'))?.figBytes[0]).toBe(1)
+    expect((await store.read('recovery-1'))?.figBytes?.[0]).toBe(1)
     recovery.disposeRecovery()
   })
 
@@ -187,7 +202,7 @@ describe('document recovery controller', () => {
 
     version.value = 3
     await recovery.persistNow()
-    expect((await store.read('recovery-1'))?.figBytes[0]).toBe(3)
+    expect((await store.read('recovery-1'))?.figBytes?.[0]).toBe(3)
     recovery.disposeRecovery()
   })
 
@@ -202,11 +217,11 @@ describe('document recovery controller', () => {
     version.value = 2
     const nextWrite = recovery.persistNow()
     await Promise.resolve()
-    expect((await store.read('recovery-1'))?.figBytes[0]).toBe(1)
+    expect((await store.read('recovery-1'))?.figBytes?.[0]).toBe(1)
 
     deferred.release()
     await nextWrite
-    expect((await store.read('recovery-1'))?.figBytes[0]).toBe(2)
+    expect((await store.read('recovery-1'))?.figBytes?.[0]).toBe(2)
     recovery.disposeRecovery()
   })
 
@@ -245,7 +260,7 @@ describe('document recovery controller', () => {
     await pending
 
     expect(calls).toBe(2)
-    expect((await store.read('recovery-1'))?.figBytes[0]).toBe(101)
+    expect((await store.read('recovery-1'))?.figBytes?.[0]).toBe(101)
     recovery.disposeRecovery()
   })
 
@@ -266,14 +281,14 @@ describe('document recovery controller', () => {
       store,
       recoveryId: 'recovery-1',
       hasWritableSource: () => false,
-      buildFigFile: () => new Uint8Array([version.value])
+      buildSnapshot: () => new Uint8Array([version.value])
     })
     version.value = 1
 
     await expect(recovery.persistNow()).rejects.toThrow('recovery storage unavailable')
     await recovery.persistNow()
     expect(writeAttempts).toBe(2)
-    expect((await store.read('recovery-1'))?.figBytes[0]).toBe(1)
+    expect((await store.read('recovery-1'))?.figBytes?.[0]).toBe(1)
     recovery.disposeRecovery()
   })
 
@@ -298,7 +313,7 @@ describe('document recovery controller', () => {
       store: deferred.store,
       recoveryId: 'recovery-1',
       hasWritableSource: () => false,
-      buildFigFile: () => new Uint8Array([1])
+      buildSnapshot: () => new Uint8Array([1])
     })
     version.value = 1
     const write = recovery.persistNow()
@@ -321,7 +336,7 @@ describe('document recovery controller', () => {
       store: deferred.store,
       recoveryId: 'recovery-1',
       hasWritableSource: () => false,
-      buildFigFile: () => new Uint8Array([1])
+      buildSnapshot: () => new Uint8Array([1])
     })
     version.value = 1
     const write = recovery.persistNow()
@@ -344,7 +359,7 @@ describe('document recovery controller', () => {
       store: deferred.store,
       recoveryId: 'previous',
       hasWritableSource: () => false,
-      buildFigFile: () => new Uint8Array([1])
+      buildSnapshot: () => new Uint8Array([1])
     })
     version.value = 1
     const write = recovery.persistNow()
@@ -365,7 +380,7 @@ describe('document recovery controller', () => {
 
     await recovery.markProtectedVersion(1)
 
-    expect((await store.read('recovery-1'))?.figBytes[0]).toBe(2)
+    expect((await store.read('recovery-1'))?.figBytes?.[0]).toBe(2)
     recovery.disposeRecovery()
   })
 
@@ -379,7 +394,7 @@ describe('document recovery controller', () => {
       store,
       recoveryId: 'recovery-1',
       hasWritableSource: () => false,
-      buildFigFile: () => new Uint8Array([changes.capture()])
+      buildSnapshot: () => new Uint8Array([changes.capture()])
     })
     try {
       for (let i = 0; i < 5; i++) editor.requestRender()
@@ -388,7 +403,7 @@ describe('document recovery controller', () => {
 
       editor.createShape('RECTANGLE', 0, 0, 100, 100)
       await recovery.persistNow()
-      expect((await store.read('recovery-1'))?.figBytes[0]).toBe(changes.capture())
+      expect((await store.read('recovery-1'))?.figBytes?.[0]).toBe(changes.capture())
     } finally {
       recovery.disposeRecovery()
       changes.dispose()

@@ -42,7 +42,7 @@ export const rendererResourcesMethods = {
     this.tiledScene.destroy()
     // Live textures belong to the old surface's context, so they go before it does.
     releaseLiveImages(this)
-    this.surface.delete()
+    this.surface.dispose()
     this.surface = surface
     this.sceneBackingAllocationFailed = false
     this.invalidateScenePicture()

@@ -32,6 +32,7 @@ export function createDefaultEditorViewState(pageId: string): EditorViewState {
     textSelectionVersion: 0,
     enteredContainerId: null,
     nodeEditState: null,
+    nodeEditCutMode: false,
     cursorCanvasX: null,
     cursorCanvasY: null,
     play: null

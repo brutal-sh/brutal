@@ -8,6 +8,11 @@ test('the font settings gear opens Settings › Fonts without desktop-only cache
   await page.goto('/')
   const canvas = new CanvasHelper(page)
   await canvas.waitForInit()
+  const tabBar = page.locator('[data-slot="tab-bar"]')
+  const tabBarTop = await tabBar.evaluate((element) => element.getBoundingClientRect().top)
+  const tabBarBottom = await tabBar.evaluate((element) => element.getBoundingClientRect().bottom)
+  const preview = page.getByTestId('editor-start-preview')
+  const previewTop = await preview.evaluate((element) => element.getBoundingClientRect().top)
 
   await page.evaluate(() => {
     const store = window.openPencil?.getStore?.()
@@ -27,10 +32,25 @@ test('the font settings gear opens Settings › Fonts without desktop-only cache
   ).toBeVisible()
   const fontBanner = page.getByTestId('font-status-banner')
   await expect(fontBanner).toContainText('1 font face is unavailable or substituted')
+  expect(await tabBar.evaluate((element) => element.getBoundingClientRect().top)).toBe(tabBarTop)
+  expect(
+    await fontBanner.evaluate((element) => element.getBoundingClientRect().top)
+  ).toBeGreaterThanOrEqual(tabBarBottom)
+  expect(await preview.evaluate((element) => element.getBoundingClientRect().top)).toBe(previewTop)
   await page.getByTestId('font-status-toggle').click()
   await expect(page.getByTestId('font-status-issue')).toContainText(
     'Missing Test Sans Regular → Inter'
   )
+  expect(await tabBar.evaluate((element) => element.getBoundingClientRect().top)).toBe(tabBarTop)
+  expect(await preview.evaluate((element) => element.getBoundingClientRect().top)).toBe(previewTop)
+  const bannerBottom = await fontBanner.evaluate(
+    (element) => element.getBoundingClientRect().bottom
+  )
+  const sidebarToggleTop = await page
+    .getByRole('button', { name: 'Toggle sidebar' })
+    .evaluate((element) => element.getBoundingClientRect().top)
+  expect(sidebarToggleTop - bannerBottom).toBeGreaterThanOrEqual(0)
+  expect(sidebarToggleTop - bannerBottom).toBeLessThan(24)
   await page.getByTestId('font-status-select').click()
   await expect(page.getByTestId('font-status-banner')).toBeVisible()
   const selected = await page.evaluate(() => {

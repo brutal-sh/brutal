@@ -1,7 +1,7 @@
 import * as v from 'valibot'
 
 import { isLegacyStroke, mapBlendMode } from '../paints'
-import { penMeshPaintSchema, penShaderPaintSchema } from '../schema'
+import { penMeshPaintSchema, penShaderEffectSchema, penShaderPaintSchema } from '../schema'
 import type { PenOverride, PenPaint, PenPaints } from '../schema'
 import type { DiagnosticReporter, NodeLocation } from './diagnostics'
 
@@ -73,6 +73,23 @@ export function inspectGraphics(
     : [node.effect].filter((effect) => effect !== undefined)
   effects.forEach((effect, index) => {
     const at = Array.isArray(node.effect) ? `${path}/effect/${index}` : `${path}/effect`
+    if (v.is(penShaderEffectSchema, effect)) {
+      if (typeof effect.enabled === 'string')
+        add(
+          'unsupported-effect',
+          at,
+          'Variable-controlled shader visibility is unsupported.',
+          nodeId
+        )
+      if (effect.blendMode !== undefined && mapBlendMode(effect.blendMode) !== 'NORMAL')
+        add(
+          'unsupported-effect',
+          at,
+          'Shader effect blend modes other than normal are unsupported.',
+          nodeId
+        )
+      return
+    }
     if (!EFFECT_TYPES.has(effect.type))
       add('unsupported-effect', at, `Effect ${effect.type} would be omitted.`, nodeId)
     inspectBlend(effect.blendMode, `${at}/blendMode`, nodeId, add)

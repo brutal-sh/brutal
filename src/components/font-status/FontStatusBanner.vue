@@ -59,7 +59,7 @@ const issues = computed(() => status.value.issues)
     <div v-if="expanded" class="grid gap-1 border-t border-warning-border px-3 py-2">
       <div
         v-for="issue in issues"
-        :key="`${issue.family}:${issue.style}`"
+        :key="JSON.stringify([issue.library, issue.family, issue.style])"
         data-test-id="font-status-issue"
         class="flex min-w-0 items-center gap-2"
       >

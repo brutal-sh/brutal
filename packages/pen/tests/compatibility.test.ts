@@ -27,7 +27,7 @@ describe('.pen import compatibility', () => {
                 { type: 'mesh_gradient', columns: 7 },
                 { type: 'color', color: '#FFFFFF', blendMode: 'futureBurn' }
               ],
-              effect: { type: 'shader', url: './effect.glsl' }
+              effect: { type: 'shader' }
             }
           }
         }
@@ -78,13 +78,40 @@ describe('.pen import compatibility', () => {
     expect(parsePenDocument(JSON.stringify(doc))).toEqual(doc)
   })
 
-  test.each(['3.0', '2.23', 'future'])('rejects unrecognized schema %s', (version) => {
+  test.each(['3.0', '2.27', 'future'])('rejects unrecognized schema %s', (version) => {
     expect(inspectPenCompatibility({ version, children: [frame] })[0]?.code).toBe(
       'unsupported-version'
     )
   })
 
-  test.each([undefined, '1', '2.8', '2.14', '2.17', '2.21', '2.22'])(
+  test.each<{ children: PenDocument['children']; path: string }>([
+    { children: [], path: '/children' },
+    { children: [frame], path: '/children/0/type' },
+    {
+      children: [{ id: 'page', type: 'page', width: 100 }],
+      path: '/children/0/width'
+    },
+    {
+      children: [{ id: 'page', type: 'page', children: [{ ...frame, id: 'page' }] }],
+      path: '/children/0/children/0/id'
+    },
+    {
+      children: [
+        {
+          id: 'page',
+          type: 'page',
+          children: [{ id: 'browser', type: 'browser', url: 'http://127.0.0.1:8123/' }]
+        }
+      ],
+      path: '/children/0/children/0/width'
+    }
+  ])('refuses lossy or ambiguous Pen 2.26 input at $path', ({ children, path }) => {
+    const doc = { version: '2.26', children }
+    expect(inspectPenCompatibility(doc).some((issue) => issue.path === path)).toBe(true)
+    expect(() => buildPenGraph(doc)).toThrow(PenImportError)
+  })
+
+  test.each([undefined, '1', '2.8', '2.14', '2.17', '2.21', '2.22', '2.23', '2.24', '2.25'])(
     'keeps existing supported content readable for version %s',
     (version) => {
       const doc: PenDocument = {

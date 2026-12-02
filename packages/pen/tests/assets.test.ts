@@ -5,8 +5,10 @@ import { toUint8Array } from 'js-base64'
 import {
   iconName,
   iconOptions,
+  inspectPenCompatibility,
   penAssets,
   parsePenDocument,
+  writePenDocument,
   type PenDocument,
   type PenNode
 } from '@open-pencil/pen'
@@ -50,6 +52,48 @@ describe('penAssets', () => {
       shaders: ['./stroke.glsl']
     })
   })
+  test('discovers linked shader effects and retains their order and uniforms before rendering', () => {
+    const shader = {
+      type: 'shader',
+      url: 'split.glsl',
+      uniforms: { split: 0.65, input: 'pencil:object' }
+    }
+    const blur = { type: 'blur', radius: 8 }
+    const doc = parsePenDocument(
+      JSON.stringify({
+        version: '2.25',
+        children: [
+          { id: 'stack', type: 'rectangle', effect: [shader, blur] },
+          { id: 'reverse', type: 'rectangle', effect: [blur, shader] },
+          {
+            id: 'nested',
+            type: 'frame',
+            children: [
+              { id: 'child', type: 'rectangle', effect: { ...shader, url: './child.glsl' } }
+            ]
+          },
+          {
+            id: 'external',
+            type: 'rectangle',
+            effect: [
+              { ...shader, url: 'https://example.com/remote.glsl' },
+              { ...shader, url: '../private.glsl' },
+              { ...shader, url: '/private.glsl' }
+            ]
+          },
+          { id: 'invalid', type: 'rectangle', effect: { ...shader, uniforms: { split: null } } }
+        ]
+      })
+    )
+    expect(doc.children.slice(0, 2).map((node) => node.effect)).toEqual([
+      [shader, blur],
+      [blur, shader]
+    ])
+    expect(penAssets(doc).shaders).toEqual(['split.glsl', './child.glsl'])
+    const validStacks = { ...doc, children: doc.children.slice(0, 2) }
+    expect(inspectPenCompatibility(validStacks)).toEqual([])
+  })
+
   test('lists icons with how they are drawn, images in the document folder, and data URLs', () => {
     const doc = parsePenDocument(
       JSON.stringify({
@@ -89,6 +133,7 @@ describe('penAssets', () => {
         { name: 'ph:star' }
       ],
       images: ['./photo.png', `data:image/png;base64,${PNG}`],
+      unavailableImages: 3,
       shaders: []
     })
   })
@@ -223,7 +268,7 @@ describe('parsePenFile — images', () => {
     expect(Object.values(window).every(Number.isFinite)).toBe(true)
   })
 
-  test('reads image files the host loaded, and skips the ones it did not', () => {
+  test('keeps unloaded local image links on their original paint', () => {
     const graph = parseDocument(
       [
         {
@@ -236,8 +281,29 @@ describe('parsePenFile — images', () => {
       {},
       { images: new Map([['./a.png', toUint8Array(PNG)]]) }
     )
-    expect(getNodeOrThrow(graph, 'missing').fills.map((fill) => fill.type)).toEqual(['SOLID'])
+    const missing = getNodeOrThrow(graph, 'missing').fills
+    expect(missing.map((fill) => fill.type)).toEqual(['IMAGE', 'SOLID'])
+    expect(missing[0]).toMatchObject({ imageSource: { hash: '', url: './b.png' } })
+    expect(missing[0]?.imageHash).toBeUndefined()
     expect(getNodeOrThrow(graph, 'loaded').fills[0]).toMatchObject({ type: 'IMAGE', opacity: 0.5 })
+  })
+
+  test.each([33, 48, -1])('saving keeps the link when a PNG is truncated at %i bytes', (end) => {
+    const url = './image.png'
+    const bytes = toUint8Array(PNG)
+    const original = { type: 'image' as const, url, mode: 'contain' as const }
+    const { graph, fill } = fillWith(original, bytes.subarray(0, end))
+    expect(fill).toMatchObject({
+      type: 'IMAGE',
+      imageSource: { url, unavailable: 'invalid' }
+    })
+    expect(fill.imageHash).toBeUndefined()
+    graph.updateNode('shape', { name: 'Kept edit' })
+
+    const saved = writePenDocument(graph)
+    expect(saved.children[0]).toMatchObject({ name: 'Kept edit', fill: [original] })
+    const reopened = parseDocument(saved.children, {}, { images: new Map([[url, bytes]]) })
+    expect(getNodeOrThrow(reopened, 'shape').fills[0]?.imageHash).toBeDefined()
   })
 })
 

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 
-import type { Effect, Fill } from '@open-pencil/scene-graph'
-import { useEffectsControls } from '@open-pencil/vue/controls/effects'
+import type { Effect, Fill, SceneNode } from '@open-pencil/scene-graph'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import ColorInput from '@/components/ColorPicker/ColorInput.vue'
@@ -12,6 +11,10 @@ import {
 } from '@/components/inputs/blend-mode'
 import NumberField from '@/components/inputs/NumberField.vue'
 import CompactEffectRow from '@/components/properties/effects/CompactEffectRow.vue'
+import EffectOrderList from '@/components/properties/effects/EffectOrderList.vue'
+import EffectShaderControls from '@/components/properties/effects/EffectShaderControls.vue'
+import { availableEffectOptions } from '@/components/properties/effects/options'
+import { useDocumentEffectsControls } from '@/components/properties/effects/useDocumentEffectsControls'
 import PropertyItemRow from '@/components/properties/item-list/PropertyItemRow.vue'
 import PropertyListRoot from '@/components/properties/PropertyListRoot.vue'
 import { useSharedStylePicker } from '@/components/properties/shared-style/useSharedStylePicker'
@@ -22,39 +25,34 @@ import PanelFieldGroup from '@/components/ui/panel/PanelFieldGroup.vue'
 import PanelSection from '@/components/ui/panel/PanelSection.vue'
 import AppSelect from '@/components/ui/select/AppSelect.vue'
 
-const effectsCtx = useEffectsControls()
+const effectsCtx = useDocumentEffectsControls()
 const { compact = false } = defineProps<{ compact?: boolean }>()
 const { panels } = useI18n()
 const compactOptions = computed(() =>
   effectsCtx.effectOptions.filter((option) => option.value !== 'FOREGROUND_BLUR')
 )
-function optionsFor(effects: Effect[]) {
-  return compactOptions.value.map((option) => ({
-    ...option,
-    disabled:
-      (option.value === 'LAYER_BLUR' || option.value === 'BACKGROUND_BLUR') &&
-      effects.some((effect) => effect.type === option.value)
-  }))
+function optionsFor(nodes: SceneNode[]) {
+  return availableEffectOptions(compactOptions.value, nodes)
 }
 
-function compactItems(effects: Effect[]) {
-  return effects.map((effect, index) => ({ effect, index })).reverse()
-}
 const addedEffect = ref<number | null>(null)
-function addCompactEffect(type: string, effects: Effect[], add: (effect: Effect) => void) {
-  const option = optionsFor(effects).find((option) => option.value === type && !option.disabled)
+function addCompactEffect(
+  type: string,
+  nodes: SceneNode[],
+  sharedCount: number,
+  add: (effect: Effect) => void
+) {
+  const option = optionsFor(nodes).find((option) => option.value === type && !option.disabled)
   if (!option) return
-  const effect = effectsCtx.createDefaultEffect()
-  effect.type = option.value
-  if (!effectsCtx.isShadow(effect.type)) effect.offset = { x: 0, y: 0 }
-  add(effect)
-  addedEffect.value = effects.length
+  add(effectsCtx.createDefaultEffect(option.value))
+  addedEffect.value = sharedCount
 }
-function openAddedEffect(event: Event) {
-  if (addedEffect.value === null) return
-  event.preventDefault()
-  effectsCtx.expandedIndex.value = addedEffect.value
+function openAddedEffect(event: Event, disabled: boolean) {
+  const index = addedEffect.value
   addedEffect.value = null
+  if (disabled || index === null) return
+  event.preventDefault()
+  effectsCtx.expandedIndex.value = index
 }
 const blendModeGroups = useBlendModeGroups()
 const {
@@ -77,14 +75,25 @@ function effectPreview(effect: Effect): Fill {
 
 <template>
   <PropertyListRoot
-    v-slot="{ items, isMixed, activeNode, flush, actions }"
+    v-slot="{
+      items,
+      isMixed,
+      disabled,
+      activeNode,
+      selectedNodes,
+      selectedNodeIds,
+      effectPositions,
+      flush,
+      actions
+    }"
     prop-key="effects"
     :label="panels.effects"
+    shared-effects
   >
     <PanelSection :label="panels.effects" :empty="!isMixed && items.length === 0">
       <template #actions>
         <AppSelect
-          v-if="stylesVisible && !hasStyle"
+          v-if="stylesVisible && !hasStyle && !disabled"
           :model-value="styleValue"
           :options="styleOptions"
           @update:model-value="updateStyle"
@@ -98,10 +107,13 @@ function effectPreview(effect: Effect): Fill {
           v-if="compact"
           :model-value="''"
           :label="panels.addEffect"
+          :disabled="disabled"
           data-property="effect-add"
-          :options="optionsFor(items)"
-          @update:model-value="addCompactEffect($event, items, actions.add)"
-          @close-auto-focus="openAddedEffect"
+          :options="optionsFor(selectedNodes)"
+          @update:model-value="
+            !disabled && addCompactEffect($event, selectedNodes, items.length, actions.add)
+          "
+          @close-auto-focus="openAddedEffect($event, disabled)"
         >
           <template #trigger
             ><IconButton :label="panels.addEffect"><icon-lucide-plus class="size-3.5" /></IconButton
@@ -110,6 +122,7 @@ function effectPreview(effect: Effect): Fill {
         <IconButton
           v-else
           :label="panels.addEffect"
+          :disabled="disabled"
           @click="actions.add(effectsCtx.createDefaultEffect())"
         >
           <icon-lucide-plus class="size-3.5" />
@@ -121,30 +134,44 @@ function effectPreview(effect: Effect): Fill {
         :model-value="styleValue"
         :options="styleOptions"
         :label="panels.effectStyle"
+        :disabled="disabled"
         data-property="effect-style"
         class="mb-1.5"
-        @update:model-value="updateStyle"
+        @update:model-value="!disabled && updateStyle($event)"
       />
 
       <p v-if="isMixed" class="text-[11px] text-muted">{{ panels.mixedEffectsHelp }}</p>
 
-      <template v-if="compact">
+      <EffectOrderList
+        :key="JSON.stringify(selectedNodeIds)"
+        v-slot="{ effect, index }"
+        :effects="items"
+        :options="effectsCtx.effectOptions"
+        :reverse="compact"
+        :disabled="disabled"
+        @reorder="
+          (from, to) => {
+            effectsCtx.expandedIndex.value = null
+            actions.reorder(from, to)
+          }
+        "
+      >
         <CompactEffectRow
-          v-for="{ effect, index } in compactItems(items)"
-          :key="index"
+          v-if="compact"
           :effect="effect"
           :index="index"
           :active-node="activeNode"
-          :open="effectsCtx.expandedIndex.value === index"
+          :selected-nodes="selectedNodes"
+          :positions="effectPositions(index)"
+          :disabled="disabled"
+          :open="!disabled && effectsCtx.expandedIndex.value === index"
           :patch="actions.patch"
           :flush="flush"
           @update:open="effectsCtx.expandedIndex.value = $event ? index : null"
           @remove="effectsCtx.adjustExpandedAfterRemove(index)"
         />
-      </template>
-      <template v-else>
         <div
-          v-for="(effect, index) in items"
+          v-else
           :key="`${index}:${effect.visible ? 'visible' : 'hidden'}`"
           :data-effect-index="index"
           data-effect-group
@@ -168,6 +195,7 @@ function effectPreview(effect: Effect): Fill {
                 >
                   <button
                     type="button"
+                    :disabled="disabled"
                     :aria-expanded="effectsCtx.expandedIndex.value === index"
                     :aria-label="
                       effectsCtx.expandedIndex.value === index
@@ -190,15 +218,24 @@ function effectPreview(effect: Effect): Fill {
                 <AppSelect
                   class="min-w-0 flex-1"
                   :model-value="effect.type"
-                  :options="effectsCtx.effectOptions"
+                  :options="
+                    availableEffectOptions(
+                      effectsCtx.effectOptions,
+                      selectedNodes,
+                      index,
+                      effectPositions(index)
+                    )
+                  "
                   :label="panels.effects"
+                  :disabled="disabled"
                   data-property="effect-type"
                   @update:model-value="
                     effectsCtx.updateType(
                       actions.patch,
                       activeNode,
                       index,
-                      $event as Effect['type']
+                      $event as Effect['type'],
+                      effect
                     )
                   "
                 />
@@ -207,11 +244,19 @@ function effectPreview(effect: Effect): Fill {
           </PropertyItemRow>
 
           <div
-            v-if="effectsCtx.expandedIndex.value === index"
+            v-if="!disabled && effectsCtx.expandedIndex.value === index"
             class="flex flex-col gap-1.5 py-2"
             data-slot="effect-settings"
           >
-            <PanelFieldGroup :label="panels.blendMode">
+            <EffectShaderControls
+              v-if="effect.type === 'SHADER' && effect.shader"
+              :shader="effect.shader"
+              :index="index"
+              :positions="effectPositions(index)"
+              :patch="actions.patch"
+              :flush="flush"
+            />
+            <PanelFieldGroup v-if="effect.type !== 'SHADER'" :label="panels.blendMode">
               <AppSelect
                 :model-value="effect.blendMode ?? 'NORMAL'"
                 :groups="blendModeGroups"
@@ -232,15 +277,16 @@ function effectPreview(effect: Effect): Fill {
                     :model-value="effect.offset.x"
                     data-property="effect-offset-x"
                     @update:model-value="
-                      effectsCtx.scrubEffect(index, {
+                      effectsCtx.scrubEffect(effectPositions(index) ?? index, {
                         offset: { ...effect.offset, x: $event }
                       })
                     "
                     @commit="
-                      effectsCtx.commitEffect(index, {
+                      effectsCtx.commitEffect(effectPositions(index) ?? index, {
                         offset: { ...effect.offset, x: $event }
                       })
                     "
+                    @cancel="effectsCtx.cancelEffect()"
                   />
                 </Tip>
                 <Tip :label="panels.yAxis">
@@ -249,15 +295,16 @@ function effectPreview(effect: Effect): Fill {
                     :model-value="effect.offset.y"
                     data-property="effect-offset-y"
                     @update:model-value="
-                      effectsCtx.scrubEffect(index, {
+                      effectsCtx.scrubEffect(effectPositions(index) ?? index, {
                         offset: { ...effect.offset, y: $event }
                       })
                     "
                     @commit="
-                      effectsCtx.commitEffect(index, {
+                      effectsCtx.commitEffect(effectPositions(index) ?? index, {
                         offset: { ...effect.offset, y: $event }
                       })
                     "
+                    @cancel="effectsCtx.cancelEffect()"
                   />
                 </Tip>
               </div>
@@ -269,8 +316,13 @@ function effectPreview(effect: Effect): Fill {
                     :model-value="effect.radius"
                     :min="0"
                     data-property="effect-radius"
-                    @update:model-value="effectsCtx.scrubEffect(index, { radius: $event })"
-                    @commit="effectsCtx.commitEffect(index, { radius: $event })"
+                    @update:model-value="
+                      effectsCtx.scrubEffect(effectPositions(index) ?? index, { radius: $event })
+                    "
+                    @commit="
+                      effectsCtx.commitEffect(effectPositions(index) ?? index, { radius: $event })
+                    "
+                    @cancel="effectsCtx.cancelEffect()"
                   />
                 </Tip>
                 <Tip :label="panels.spread">
@@ -278,8 +330,13 @@ function effectPreview(effect: Effect): Fill {
                     icon="S"
                     :model-value="effect.spread"
                     data-property="effect-spread"
-                    @update:model-value="effectsCtx.scrubEffect(index, { spread: $event })"
-                    @commit="effectsCtx.commitEffect(index, { spread: $event })"
+                    @update:model-value="
+                      effectsCtx.scrubEffect(effectPositions(index) ?? index, { spread: $event })
+                    "
+                    @commit="
+                      effectsCtx.commitEffect(effectPositions(index) ?? index, { spread: $event })
+                    "
+                    @cancel="effectsCtx.cancelEffect()"
                   />
                 </Tip>
               </div>
@@ -300,33 +357,37 @@ function effectPreview(effect: Effect): Fill {
                     :max="100"
                     data-property="effect-opacity"
                     @update:model-value="
-                      effectsCtx.scrubEffect(index, {
+                      effectsCtx.scrubEffect(effectPositions(index) ?? index, {
                         color: { ...effect.color, a: Math.max(0, Math.min(1, $event / 100)) }
                       })
                     "
                     @commit="
-                      effectsCtx.commitEffect(index, {
+                      effectsCtx.commitEffect(effectPositions(index) ?? index, {
                         color: { ...effect.color, a: Math.max(0, Math.min(1, $event / 100)) }
                       })
                     "
+                    @cancel="effectsCtx.cancelEffect()"
                   />
                 </Tip>
               </div>
             </template>
 
             <NumberField
-              v-else
+              v-else-if="effect.type !== 'SHADER'"
               class="w-24 flex-none"
               icon="B"
               :model-value="effect.radius"
               :min="0"
               data-property="effect-radius"
-              @update:model-value="effectsCtx.scrubEffect(index, { radius: $event })"
-              @commit="effectsCtx.commitEffect(index, { radius: $event })"
+              @update:model-value="
+                effectsCtx.scrubEffect(effectPositions(index) ?? index, { radius: $event })
+              "
+              @commit="effectsCtx.commitEffect(effectPositions(index) ?? index, { radius: $event })"
+              @cancel="effectsCtx.cancelEffect()"
             />
           </div>
         </div>
-      </template>
+      </EffectOrderList>
     </PanelSection>
   </PropertyListRoot>
 </template>

@@ -37,6 +37,9 @@
   "settingsBrowserDescription": "Consenti al browser di accedere ai font locali e gestisci i provider di font online.",
   "providerEnabled": "{provider} abilitato.",
   "providerDisabled": "{provider} disabilitato.",
+  "fallbackPackInstalled": "Scaricati",
+  "fallbackPackArabic": "Arabo",
+  "fallbackPacksMissing": "Ancora mancanti: {packs}",
   "fallbackDownloaded": "Font di fallback scaricati.",
   "fallbackDownloadFailed": "Impossibile scaricare i font di fallback.",
   "clearCache": "Svuota cache"

@@ -17,14 +17,77 @@ pub(super) async fn update(
     action: PickerAction,
     index: Option<usize>,
 ) -> Result<serde_json::Value, String> {
+    update_scoped(view, request_id, action, index, None).await
+}
+
+pub(super) async fn update_scoped(
+    view: &tauri::Webview,
+    request_id: &str,
+    action: PickerAction,
+    index: Option<usize>,
+    drag_token: Option<&str>,
+) -> Result<serde_json::Value, String> {
     if matches!(action, PickerAction::Select) && !index.is_some_and(|value| value < 64) {
         return Err("Choose an available element breadcrumb.".into());
     }
     let argument = serde_json::to_string(&serde_json::json!({
-        "requestId": request_id, "action": action, "index": index
+        "requestId": request_id, "action": action, "index": index, "dragToken": drag_token
     }))
     .map_err(|e| e.to_string())?;
-    extract::evaluate(view, format!("({SCRIPT})({argument})"), request_id).await
+    let script = format!("({SCRIPT})({argument})");
+    if drag_token.is_some() {
+        extract::evaluate_drag(view, script, request_id).await
+    } else {
+        extract::evaluate(view, script, request_id).await
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn stop_sidebar(view: &tauri::Webview) -> Result<(), String> {
+    // The canvas drag picker lives in the isolated client world.
+    view.eval("window.__openPenElementPicker?.stop?.()")
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn cancel_canvas_drag(
+    view: &objc2_web_kit::WKWebView,
+    mtm: objc2::MainThreadMarker,
+    token: &str,
+    picked_only: Option<impl Fn() + 'static>,
+) {
+    use block2::RcBlock;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSError, NSNumber, NSString};
+    use objc2_web_kit::WKContentWorld;
+
+    let token = serde_json::Value::String(token.to_owned());
+    let method = if picked_only.is_some() {
+        "cancelPickedDrag"
+    } else {
+        "cancelDrag"
+    };
+    let script = format!("window.__openPenElementPicker?.{method}({token})");
+    let completion = picked_only.map(|on_cancel| {
+        RcBlock::new(move |value: *mut AnyObject, error: *mut NSError| {
+            if error.is_null()
+                && unsafe { value.as_ref() }
+                    .and_then(AnyObject::downcast_ref::<NSNumber>)
+                    .is_some_and(NSNumber::boolValue)
+            {
+                on_cancel();
+            }
+        })
+    });
+    // The guest cannot change the picker in WebKit's isolated world.
+    unsafe {
+        view.evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+            &NSString::from_str(&script),
+            None,
+            &WKContentWorld::defaultClientWorld(mtm),
+            completion.as_deref(),
+        );
+    }
 }
 
 pub(super) async fn stage(

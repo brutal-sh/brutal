@@ -4,3 +4,9 @@
 - Check for updates in the Software Update window and open the installed version’s GitHub release notes when Brutal is up to date. Turn off Show update window in Settings to see a compact notification.
 - Choose Later to tuck an available update into a notification that reopens the same update without checking again.
 - Keep the chat composer at the bottom of the canvas when the workspace sidebar is collapsed, with shortcuts to recent conversations and a new chat.
+- Reorder slides independently of the canvas layers and save the order in .brut and .pen documents for presentations and PDF export.
+- Enter custom sequences of dash and gap lengths in Stroke settings and save them in .pen documents.
+- Search from the Browser dock and live canvas browser address fields using Google or Baidu.
+- Select multiple pages to duplicate or delete them together, with one Undo step per action.
+- Choose whether opening a live canvas browser automatically pans or zooms the canvas.
+- Set a live canvas browser’s start URL in the inspector and keep it when saving and reopening the document.

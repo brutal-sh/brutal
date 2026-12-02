@@ -4,11 +4,13 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 
+import type { InterfaceTheme } from '#core/constants'
 import {
   getPageColor,
   setDefaultPageBackground,
   setPageBackgrounds
 } from '#core/figma-api/page-backgrounds'
+import type { ViewportTransform } from '#core/geometry/types'
 import {
   canUseFigPopulationWorker,
   createFigPopulationWorker
@@ -19,6 +21,7 @@ import { fontManager } from '#core/text/fonts'
 import { collectGraphFontRequirements } from '#core/text/requirements'
 import { missingGraphFontScripts } from '#core/text/resolved-requirements'
 
+import { recordEdit } from './history/edit'
 import { createPageViewportStore } from './page-viewports'
 import { createPageLayouts } from './pages/layouts'
 import type { EditorContext } from './types'
@@ -83,11 +86,26 @@ export function componentSetPages(graph: SceneGraph, pageId: string): string[] {
   return [...pages]
 }
 
-export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
+export function createPageActions(
+  ctx: EditorContext,
+  drawing: PageDrawing | undefined,
+  storeDefaultPageBackground: boolean
+) {
   const pageViewportStore = createPageViewportStore(ctx)
   const pageLayouts = createPageLayouts(ctx)
+  function getPageCanvasColor(pageId: string) {
+    return getPageColor(ctx.graph.getNode(pageId), ctx.state.theme)
+  }
+
   function syncPageColor() {
-    ctx.state.pageColor = getPageColor(ctx.graph.getNode(ctx.state.currentPageId))
+    ctx.state.pageColor = getPageCanvasColor(ctx.state.currentPageId)
+  }
+
+  function setInterfaceTheme(theme: InterfaceTheme) {
+    if (ctx.state.theme === theme) return
+    ctx.state.theme = theme
+    syncPageColor()
+    ctx.requestRender()
   }
   syncPageColor()
   ctx.onEditorEvent('graph:replaced', syncPageColor)
@@ -334,22 +352,189 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     const pages = ctx.graph.getPages()
     const pageName = name ?? `Page ${pages.length + 1}`
     const page = ctx.graph.addPage(pageName)
-    setDefaultPageBackground(ctx.graph, page, ctx.state.theme)
+    if (storeDefaultPageBackground) setDefaultPageBackground(ctx.graph, page, ctx.state.theme)
     void switchPage(page.id)
     return page.id
   }
 
-  function deletePage(pageId: string) {
-    const pages = ctx.graph.getPages()
-    if (pages.length <= 1) return
-    const idx = pages.findIndex((p) => p.id === pageId)
-    ctx.graph.deleteNode(pageId)
-    pageViewportStore.deletePageViewport(pageId)
-    if (ctx.state.currentPageId === pageId) {
-      const newIdx = Math.min(idx, pages.length - 2)
-      const remaining = ctx.graph.getPages()
-      void switchPage(remaining[newIdx].id)
+  function selectedPages(graph: SceneGraph, pageIds: readonly string[]): SceneNode[] {
+    const ids = new Set(pageIds)
+    const pages = graph.getPages().filter((page) => ids.has(page.id))
+    return pages.length === ids.size ? pages : []
+  }
+
+  function pagesStillEditable(graph: SceneGraph, pages: readonly SceneNode[]): boolean {
+    return (
+      ctx.graph === graph &&
+      !ctx.state.readOnly &&
+      pages.every(
+        (page) =>
+          graph.getNode(page.id) === page && page.parentId === graph.rootId && !page.internalOnly
+      )
+    )
+  }
+
+  async function loadDeferredPages(
+    graph: SceneGraph,
+    pages: readonly SceneNode[]
+  ): Promise<boolean> {
+    for (const page of pages) {
+      if (!isReaderPagePending(graph, page.id)) continue
+      await loadPageNodes(page.id)
+      if (!pagesStillEditable(graph, pages)) return false
+      if (isReaderPagePending(graph, page.id)) throw new Error('The page could not be loaded.')
     }
+    return pagesStillEditable(graph, pages)
+  }
+
+  async function duplicatePages(pageIds: readonly string[], openCopy = false): Promise<string[]> {
+    const graph = ctx.graph
+    const sources = selectedPages(graph, pageIds)
+    if (!sources.length || !pagesStillEditable(graph, sources)) return []
+    if (sources.some((page) => isReaderPagePending(graph, page.id))) {
+      if (!(await loadDeferredPages(graph, sources))) return []
+    }
+
+    const copies = new Map<string, string>()
+    recordEdit(
+      ctx,
+      {
+        label: openCopy ? 'Duplicate page' : 'Duplicate pages',
+        ownStep: !openCopy,
+        afterRestore: () => {
+          if (graph.getNode(ctx.state.currentPageId)) return
+          const sourceId = copies.get(ctx.state.currentPageId)
+          if (sourceId) void switchPage(sourceId)
+        }
+      },
+      () =>
+        graph.withBufferedEvents(() => {
+          try {
+            for (const source of sources) {
+              const copy = graph.cloneTree(source.id, graph.rootId, { name: `${source.name} copy` })
+              if (!copy) throw new Error('The page could not be duplicated.')
+              copies.set(copy.id, source.id)
+              const index = graph.getNode(graph.rootId)?.childIds.indexOf(source.id) ?? -1
+              graph.insertChildAt(copy.id, graph.rootId, index + 1)
+            }
+          } catch (error) {
+            for (const id of copies.keys()) graph.deleteNode(id)
+            throw error
+          }
+        })
+    )
+    const ids = [...copies.keys()]
+    if (openCopy && ids[0]) {
+      try {
+        await switchPage(ids[0])
+      } catch (error) {
+        // The copy is already recorded and remains available in Pages.
+        console.warn('Could not open duplicated page', error)
+      }
+    }
+    return ctx.graph === graph ? ids.filter((id) => graph.getNode(id)) : []
+  }
+
+  async function duplicatePage(pageId: string): Promise<string | undefined> {
+    const [copyId] = await duplicatePages([pageId], true)
+    return copyId
+  }
+
+  async function deletePages(pageIds: readonly string[]): Promise<boolean> {
+    const graph = ctx.graph
+    const pages = selectedPages(graph, pageIds)
+    if (
+      !pages.length ||
+      pages.length >= graph.getPages().length ||
+      !pagesStillEditable(graph, pages)
+    )
+      return false
+
+    // Load real layers before taking an undo snapshot of deferred .fig pages.
+    if (pages.some((page) => isReaderPagePending(graph, page.id))) {
+      if (!(await loadDeferredPages(graph, pages))) return false
+    }
+
+    const ids = new Set(pages.map((page) => page.id))
+    const allPages = graph.getPages()
+    const activeId = ctx.state.currentPageId
+    let fallbackId: string | undefined
+    if (ids.has(activeId)) {
+      const index = allPages.findIndex((page) => page.id === activeId)
+      const fallback =
+        allPages.find((page, position) => position > index && !ids.has(page.id)) ??
+        allPages.findLast((page, position) => position < index && !ids.has(page.id))
+      if (!fallback || !(await preparePage(fallback.id))) return false
+      if (!pagesStillEditable(graph, pages) || graph.getNode(fallback.id) !== fallback) return false
+      fallbackId = fallback.id
+    }
+
+    if (ids.size >= graph.getPages().length) return false
+    const siblings = [...(graph.getNode(graph.rootId)?.childIds ?? [])]
+    const positions = siblings.flatMap((id, index) => (ids.has(id) ? [{ id, index }] : []))
+    const viewports = new Map<string, ViewportTransform>()
+    let displaced: { from: string; to: string } | undefined
+    const switchNow = (id: string) =>
+      commitPageSwitch({ pageId: id, generation: ++pageSwitchGeneration })
+
+    const finishDeletion = () => {
+      displaced = undefined
+      if (ids.has(ctx.state.currentPageId)) {
+        const previous = ctx.state.currentPageId
+        const remaining = graph.getPages()
+        const next = remaining.find((page) => page.id === fallbackId) ?? remaining.at(0)
+        if (next && switchNow(next.id)) displaced = { from: previous, to: next.id }
+      }
+      viewports.clear()
+      for (const id of ids) {
+        const viewport = pageViewportStore.deletePageViewport(id)
+        if (viewport) viewports.set(id, viewport)
+      }
+    }
+
+    const restoreDeletedPages = () => {
+      if (pages.some((page) => !graph.getNode(page.id))) {
+        finishDeletion()
+        return
+      }
+      for (const { id, index } of positions) {
+        const live = graph.getNode(graph.rootId)?.childIds ?? []
+        const next = siblings
+          .slice(index + 1)
+          .find((sibling) => !ids.has(sibling) && live.includes(sibling))
+        const beforeNext = next ? live.indexOf(next) : -1
+        const previous = siblings.slice(0, index).findLast((sibling) => live.includes(sibling))
+        const afterPrevious = previous ? live.indexOf(previous) + 1 : index
+        const position = beforeNext === -1 ? afterPrevious : beforeNext
+        const currentIndex = live.indexOf(id)
+        const target = currentIndex < position ? position - 1 : position
+        if (currentIndex !== target) graph.insertChildAt(id, graph.rootId, target)
+        const viewport = viewports.get(id)
+        if (viewport) pageViewportStore.setPageViewport(id, viewport)
+      }
+      if (displaced && ctx.state.currentPageId === displaced.to) switchNow(displaced.from)
+    }
+
+    recordEdit(
+      ctx,
+      {
+        label: ids.size === 1 ? 'Delete page' : 'Delete pages',
+        pageId: pages[0].id,
+        ownStep: ids.size > 1,
+        preserveRootOrder: true,
+        afterRestore: restoreDeletedPages
+      },
+      () =>
+        graph.withBufferedEvents(() => {
+          for (const id of ids) graph.deleteNode(id)
+        })
+    )
+    finishDeletion()
+    return true
+  }
+
+  function deletePage(pageId: string): Promise<boolean> {
+    return deletePages([pageId])
   }
 
   function movePage(pageId: string, index: number) {
@@ -360,7 +545,13 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     const nextIndex = Math.max(0, Math.min(index, pages.length - 1))
     if (nextIndex === currentIndex) return
 
-    ctx.graph.insertChildAt(pageId, ctx.graph.rootId, nextIndex)
+    const root = ctx.graph.getNode(ctx.graph.rootId)
+    const siblingIndex = root?.childIds.indexOf(pages[nextIndex].id) ?? -1
+    if (siblingIndex >= 0) {
+      recordEdit(ctx, { label: 'Reorder pages', preserveSelection: true }, () =>
+        ctx.graph.insertChildAt(pageId, ctx.graph.rootId, siblingIndex)
+      )
+    }
   }
 
   function renamePage(pageId: string, name: string) {
@@ -392,9 +583,14 @@ export function createPageActions(ctx: EditorContext, drawing?: PageDrawing) {
     switchToNextPage: () => switchToAdjacentPage(1),
     switchToPreviousPage: () => switchToAdjacentPage(-1),
     addPage,
+    duplicatePage,
+    duplicatePages: (pageIds: readonly string[]) => duplicatePages(pageIds),
     deletePage,
+    deletePages,
     movePage,
     renamePage,
+    getPageCanvasColor,
+    setInterfaceTheme,
     setPageColor,
     clearPageViewports
   }

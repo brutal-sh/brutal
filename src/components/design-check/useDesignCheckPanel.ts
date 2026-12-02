@@ -210,6 +210,7 @@ export function useDesignCheckPanel(options: {
   return {
     check,
     scope,
+    scopeKey: computed(() => `${scope.value}:${store.state.currentPageId}`),
     visibleSeverities,
     counts,
     groups,

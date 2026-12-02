@@ -1,5 +1,6 @@
 import type { NodeCloneMode } from '../copy'
 import { syncNoteFields } from '../generated/notes/instances'
+import { noteOfNode } from '../generated/notes/model'
 import type { SceneGraph } from '../graph'
 import {
   SCRIPT_OVERRIDE_FIELDS,
@@ -8,15 +9,15 @@ import {
   withSyncedScript
 } from '../scripts/model'
 import { hasShaderPaint, withSyncedShaderPaints } from '../shaders/model'
-import { detachOwnedSlotContent, restoreOwnedSlotContent } from '../slots/frames'
+import { detachOwnedSlotContent, restoreOwnedSlotContent, slotPropertyId } from '../slots/frames'
 import type { SceneNode } from '../types'
 import { cloneChildrenWithMapping } from './clone'
 import { keepOwnContentSize } from './content-size'
 import { createInstanceSyncContext, groupCopyRemovals, removeLeftoverCopies } from './copies'
 import { canCreateInstance } from './cycles'
 import { INSTANCE_OVERRIDE_FIELDS, INSTANCE_SYNC_PROPS } from './fields'
+import { ownsInstanceChildren } from './main-component'
 import {
-  clearInstanceOverrides,
   cloneInstanceOverrideState,
   getInstanceOverride,
   hasInstanceOverride as hasNodeInstanceOverride,
@@ -33,7 +34,8 @@ import {
 import { enclosingInstanceOverrideFields, syncChildren } from './sync'
 
 export { canCreateInstance, createsComponentCycle, cycleSafeParent } from './cycles'
-export { instanceMainComponent } from './main-component'
+export { detachInstance } from './detach'
+export { instanceMainComponent, ownsInstanceChildren } from './main-component'
 export {
   INSTANCE_FOLLOWED_FIELDS,
   INSTANCE_OVERRIDE_FIELDS,
@@ -137,6 +139,21 @@ export interface SwapInstanceOptions {
   keepName?: boolean
 }
 
+function supportsOwnedChildSwap(component: SceneNode): boolean {
+  return !scriptOfNode(component) && !noteOfNode(component)
+}
+
+/** An owned root slot transfers by its position, regardless of the component's name. */
+function swappedRootSlotAssignments(graph: SceneGraph, instance: SceneNode, target: SceneNode) {
+  const current = slotPropertyId(instance, graph)
+  if (!current || !Object.hasOwn(instance.componentPropertyAssignments, current)) return undefined
+  const replacement = slotPropertyId(target)
+  if (!replacement) return null
+  const assignments = { ...instance.componentPropertyAssignments }
+  Reflect.deleteProperty(assignments, current)
+  return { ...assignments, [replacement]: '' }
+}
+
 export function swapInstanceComponent(
   graph: SceneGraph,
   instanceId: string,
@@ -147,10 +164,29 @@ export function swapInstanceComponent(
   const component = graph.nodes.get(componentId)
   if (!instance || component?.type !== 'COMPONENT' || instance.type !== 'INSTANCE') return
   if (instance.parentId && !canCreateInstance(graph, componentId, instance.parentId)) return
+  const rootAssignments = swappedRootSlotAssignments(graph, instance, component)
+  const ownsChildren = ownsInstanceChildren(instance)
+  if (rootAssignments === null || (ownsChildren && !supportsOwnedChildSwap(component))) return
 
-  const previousComponent = instance.componentId ? graph.nodes.get(instance.componentId) : undefined
   recordNestedSwap(graph, instance, componentId)
-  const updates: Partial<SceneNode> = { componentId }
+  const updates = swappedInstanceFields(graph, instance, component, keepName)
+  if (rootAssignments) {
+    graph.updateNode(instanceId, {
+      ...updates,
+      componentPropertyAssignments: rootAssignments
+    })
+  } else if (ownsChildren) graph.updateNode(instanceId, updates)
+  else replaceInstanceChildren(graph, instance, componentId, updates)
+}
+
+function swappedInstanceFields(
+  graph: SceneGraph,
+  instance: SceneNode,
+  component: SceneNode,
+  keepName: boolean
+): Partial<SceneNode> {
+  const previousComponent = instance.componentId ? graph.nodes.get(instance.componentId) : undefined
+  const updates: Partial<SceneNode> = { componentId: component.id }
   const source = sourceInTargetCoordinates(component, instance.componentScale)
   for (const key of INSTANCE_SYNC_PROPS) {
     if (hasNodeInstanceOverride(instance.instanceOverrides, instance.id, instance.id, key)) continue
@@ -166,11 +202,23 @@ export function swapInstanceComponent(
     hasNodeInstanceOverride(instance.instanceOverrides, instance.id, instance.id, field)
   )
 
+  return updates
+}
+
+function replaceInstanceChildren(
+  graph: SceneGraph,
+  instance: SceneNode,
+  componentId: string,
+  updates: Partial<SceneNode>
+): void {
   const childIds = Array.from(instance.childIds)
   const slotContent = detachOwnedSlotContent(graph, instance)
-  for (const childId of childIds) graph.deleteNode(childId)
-  graph.updateNode(instanceId, updates)
-  cloneChildrenWithMapping(graph, componentId, instanceId)
+  const parkedChildren = new Set(slotContent.slots.flatMap((slot) => slot.content))
+  for (const childId of childIds) {
+    if (!parkedChildren.has(childId)) graph.deleteNode(childId)
+  }
+  graph.updateNode(instance.id, updates)
+  cloneChildrenWithMapping(graph, componentId, instance.id)
   restoreOwnedSlotContent(graph, instance, slotContent)
 }
 
@@ -243,17 +291,6 @@ function syncInstancesOf(
   } finally {
     syncing.delete(componentId)
   }
-}
-
-export function detachInstance(graph: SceneGraph, instanceId: string): void {
-  const node = graph.nodes.get(instanceId)
-  if (node?.type !== 'INSTANCE') return
-  if (node.componentId) {
-    graph.instanceIndex.get(node.componentId)?.delete(instanceId)
-  }
-  node.type = 'FRAME'
-  node.componentId = null
-  clearInstanceOverrides(node.instanceOverrides)
 }
 
 export function getMainComponent(graph: SceneGraph, instanceId: string): SceneNode | undefined {

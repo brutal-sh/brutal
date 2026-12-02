@@ -1,20 +1,54 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import { useDesignCheckMessages } from '@open-pencil/vue/i18n'
 
-import Tip from '@/components/ui/overlay/Tip.vue'
+import { contrastReviewMessage, ruleHelp } from '@/app/editor/design-check/format'
+import { formatNumber } from '@/app/i18n/number'
+import AppButton from '@/components/ui/button/AppButton.vue'
+import AppCheckbox from '@/components/ui/toggle/AppCheckbox.vue'
 
 import type { IssueRowView } from './types'
 import { designCheck } from './ui'
 
-const { row } = defineProps<{ row: IssueRowView }>()
+const {
+  row,
+  selecting = false,
+  checked = false
+} = defineProps<{
+  row: IssueRowView
+  selecting?: boolean
+  checked?: boolean
+}>()
 const emit = defineEmits<{
   open: []
   hover: [hovered: boolean]
   fix: []
+  check: [checked: boolean]
 }>()
 
 const messages = useDesignCheckMessages()
 const styles = designCheck()
+const contrast = computed(() => {
+  const action = row.action
+  const fix = action?.request.fix
+  if (fix?.kind !== 'adjust-text-contrast') return null
+  return {
+    color: fix.color,
+    background: fix.background,
+    ratio: formatNumber(Math.floor(fix.ratio * 100) / 100),
+    label: messages.value.contrastApplyColor({ color: fix.color })
+  }
+})
+const review = computed(() => {
+  if (row.action || row.missing) return null
+  return (
+    contrastReviewMessage(row.issue, messages.value) ??
+    ruleHelp(row.issue.ruleId, messages.value) ??
+    row.issue.suggest ??
+    messages.value.reviewIssueManually
+  )
+})
 </script>
 
 <template>
@@ -26,6 +60,14 @@ const styles = designCheck()
     @focusin="emit('hover', true)"
     @focusout="emit('hover', false)"
   >
+    <AppCheckbox
+      v-if="selecting"
+      tabindex="0"
+      :class="styles.rowCheckbox()"
+      :ariaLabel="messages.selectFinding({ layer: row.layerName })"
+      :model-value="checked"
+      @update:model-value="emit('check', $event)"
+    />
     <button
       type="button"
       :data-issue-id="row.issue.id"
@@ -33,6 +75,7 @@ const styles = designCheck()
       :data-selected="row.selected ? '' : undefined"
       :data-missing="row.missing ? '' : undefined"
       :aria-current="row.selected ? 'true' : undefined"
+      tabindex="0"
       :class="styles.row()"
       @click="emit('open')"
     >
@@ -63,30 +106,36 @@ const styles = designCheck()
         <span :class="styles.rowDetailText()">{{ row.detail }}</span>
       </span>
     </button>
-    <Tip v-if="row.action" as-child :label="row.action.label">
-      <button
-        type="button"
-        :aria-label="row.action.label"
-        :class="styles.rowAction()"
+    <div v-if="contrast" :class="styles.contrastReview()" data-contrast-preview>
+      <span
+        :class="styles.contrastSwatch()"
+        :style="{ backgroundColor: contrast.background, color: contrast.color }"
+        aria-hidden="true"
+      >
+        Aa
+      </span>
+      <span>{{ messages.contrastPreviewRatio({ ratio: contrast.ratio }) }}</span>
+      <button type="button" tabindex="0" :class="styles.contrastApply()" @click="emit('fix')">
+        {{ contrast.label }}
+      </button>
+    </div>
+    <div v-else-if="row.action" :class="styles.rowReview()">
+      <AppButton
+        variant="outline"
+        color="primary"
+        size="xs"
+        tabindex="0"
+        :class="styles.rowActionLabel()"
         @click="emit('fix')"
       >
-        <icon-lucide-link
-          v-if="row.action.kind === 'bind-variable'"
-          class="size-3"
-          aria-hidden="true"
-        />
-        <icon-lucide-frame
-          v-else-if="row.action.kind === 'convert-to-frame'"
-          class="size-3"
-          aria-hidden="true"
-        />
-        <icon-lucide-trash-2
-          v-else-if="row.action.kind === 'delete'"
-          class="size-3"
-          aria-hidden="true"
-        />
-        <icon-lucide-wand-sparkles v-else class="size-3" aria-hidden="true" />
-      </button>
-    </Tip>
+        {{ row.action.label }}
+      </AppButton>
+    </div>
+    <div v-else-if="review" :class="styles.rowReview()">
+      <span>{{ review }}</span>
+      <AppButton variant="outline" size="xs" tabindex="0" @click="emit('open')">
+        {{ messages.reviewSelectLayer }}
+      </AppButton>
+    </div>
   </li>
 </template>

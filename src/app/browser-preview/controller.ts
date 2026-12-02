@@ -4,8 +4,8 @@ import type { BrowserCapture, BrowserCaptureScope } from './capture'
 import { clipBrowserPage } from './clip'
 import type { BrowserImportTarget } from './dom/placement'
 import type { BrowserPreviewNative } from './native'
-import { PREVIEW_PRESETS, previewURL } from './schema'
-import type { PreviewAction, PreviewStatus } from './schema'
+import { PREVIEW_PRESETS, previewInputURL, previewURL } from './schema'
+import type { PreviewAction, PreviewSearchEngine, PreviewStatus } from './schema'
 
 export interface CaptureTarget {
   /** Bound to the selected document and page; false after switching, replacing or closing it. */
@@ -48,7 +48,7 @@ export function createBrowserPreviewController(
         await native.clearSiteData(url)
         if (isActive(state)) state.status.value = await native.status()
       }),
-    navigate: () => run(state, () => navigate(state)),
+    navigate: (engine?: PreviewSearchEngine) => run(state, () => navigate(state, engine)),
     clearPage: () => run(state, () => clearPage(state)),
     action: (action: PreviewAction) =>
       run(state, async () => {
@@ -60,6 +60,13 @@ export function createBrowserPreviewController(
       run(state, () => capturePage(state, scope)),
     importPage: (selected = false, clipHeight?: number) =>
       run(state, () => importPage(state, selected, clipHeight)),
+    invalidateDocumentHTML: () => {
+      if (!state.status.value?.documentRelative) return false
+      state.revision++
+      state.status.value = null
+      state.address.value = ''
+      return true
+    },
     dispose: () => {
       state.disposed = true
     }
@@ -124,10 +131,21 @@ async function refresh(state: ControllerState) {
   }
 }
 
-async function navigate(state: ControllerState) {
-  const url = previewURL(state.address.value, state.exportURL?.(state.address.value))
-  const result = await state.native.open(url, selectedPreset(state))
-  if (isActive(state)) state.status.value = result
+async function navigate(state: ControllerState, engine?: PreviewSearchEngine) {
+  const address = state.address.value.trim()
+  if (!address) return
+  const authorizedExport = state.exportURL?.(state.address.value)
+  const result =
+    address.startsWith('./') || address.startsWith('../')
+      ? await state.native.openDocumentHTML?.(address)
+      : await state.native.open(
+          engine
+            ? previewInputURL(state.address.value, engine, authorizedExport)
+            : previewURL(state.address.value, authorizedExport),
+          selectedPreset(state)
+        )
+  if (result === undefined) throw new Error('Local HTML preview is unavailable.')
+  if (isActive(state) && result) state.status.value = result
 }
 
 async function clearPage(state: ControllerState) {
@@ -172,6 +190,10 @@ async function importPage(state: ControllerState, selected: boolean, clipHeight?
     selected ? page : clipBrowserPage(page, clipHeight),
     () => isActive(state) && target.isCurrent()
   )
-  if (isActive(state))
-    state.notice.value = 'Editable page added at its captured width. You can undo it in the editor.'
+  if (isActive(state)) {
+    const images = page.nodes.filter((node) => node.rasterized !== undefined).length
+    state.notice.value = images
+      ? `Page added with ${images} captured image ${images === 1 ? 'layer' : 'layers'} alongside editable layers. You can undo it in the editor.`
+      : 'Editable page added at its captured width. You can undo it in the editor.'
+  }
 }

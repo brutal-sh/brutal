@@ -1,5 +1,6 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { colorToHex8 } from '@open-pencil/scene-graph/color'
+import { blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 
 import { penBlendMode } from '../paints'
 import type { PenEffect } from '../schema'
@@ -11,6 +12,23 @@ export function writeEffects(
 ): PenEffect[] {
   return node.effects.flatMap<PenEffect>((effect, index) => {
     const at = `${path}/${index}`
+    if (effect.type === 'SHADER') {
+      if (!effect.shader || (effect.blendMode && effect.blendMode !== 'NORMAL')) {
+        add(node, at, 'This shader effect cannot be represented in .pen.')
+        return []
+      }
+      const { url, source, uniforms, error } = effect.shader
+      return [
+        {
+          type: 'shader',
+          url,
+          uniforms,
+          enabled: effect.visible,
+          openPenSource: source,
+          openPenShaderError: error
+        }
+      ]
+    }
     if (effect.spread !== 0)
       add(node, `${at}/spread`, 'Shadow spread is not supported by .pen 2.21.')
     const blendMode = effect.blendMode ? penBlendMode(effect.blendMode) : undefined
@@ -25,21 +43,18 @@ export function writeEffects(
           shadowType: effect.type === 'INNER_SHADOW' ? 'inner' : 'outer',
           color: colorToHex8(effect.color),
           offset: { ...effect.offset },
-          blur: effect.radius,
+          blur: 2 * blurEffectSigma(effect),
           blendMode,
           enabled: effect.visible
         }
       ]
-    if (effect.type === 'LAYER_BLUR' || effect.type === 'BACKGROUND_BLUR')
-      return [
-        {
-          type: effect.type === 'LAYER_BLUR' ? 'blur' : 'background_blur',
-          radius: effect.radius,
-          blendMode,
-          enabled: effect.visible
-        }
-      ]
-    add(node, at, `${effect.type} effects are not supported.`)
-    return []
+    return [
+      {
+        type: effect.type === 'BACKGROUND_BLUR' ? 'background_blur' : 'blur',
+        radius: 2 * blurEffectSigma(effect),
+        blendMode,
+        enabled: effect.visible
+      }
+    ]
   })
 }

@@ -49,7 +49,8 @@ export function nodeRequiresAtomicChunk(graph: SceneGraph, node: SceneNode): boo
         effect.visible &&
         (effect.type === 'LAYER_BLUR' ||
           effect.type === 'FOREGROUND_BLUR' ||
-          effect.type === 'BACKGROUND_BLUR')
+          effect.type === 'BACKGROUND_BLUR' ||
+          effect.type === 'SHADER')
     )
   const hasMasks = node.childIds.some((childId) => graph.getNode(childId)?.isMask === true)
   return isolated || hasMasks
@@ -94,7 +95,7 @@ function chunkContext(graph: SceneGraph, node: SceneNode): RenderChunkContext {
   }
 }
 
-function countDescendants(graph: SceneGraph, nodeIds: string[]) {
+export function countDescendants(graph: SceneGraph, nodeIds: readonly string[]) {
   const counts = new Map<string, number>()
   let visited = 0
   const stack: Array<{ nodeId: string; expanded: boolean }> = nodeIds.map((nodeId) => ({

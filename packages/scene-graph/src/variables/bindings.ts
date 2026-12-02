@@ -159,28 +159,40 @@ function applyBoundColor(paint: Fill | Stroke, color: Color, colorIndex?: number
   paint.opacity = color.a
 }
 
-/** The fills and strokes a node's color bindings resolve to in its mode, when it has any. */
+function resolvedIconPathPaints(
+  graph: SceneGraph,
+  node: SceneNode,
+  fallback: VariableModeFallback
+) {
+  const parent = node.type === 'VECTOR' && node.parentId ? graph.getNode(node.parentId) : undefined
+  if (!parent || !hasIconFills(parent)) return null
+  const inherited = resolvedPaintBindings(graph, parent, fallback).fills
+  return inherited ? iconPathPaints(parent, node, inherited) : null
+}
+
+/**
+ * The fills and strokes a node's color bindings resolve to in its mode. Restrict to variables
+ * being detached when writing those paints back to the layer, without projecting icon fills.
+ */
 export function resolvedPaintBindings(
   graph: SceneGraph,
   node: SceneNode,
-  fallback: VariableModeFallback = 'active'
+  fallback: VariableModeFallback = 'active',
+  onlyVariables?: ReadonlySet<string>
 ): Pick<Partial<SceneNode>, 'fills' | 'strokes'> {
   // Most nodes bind nothing, so no copy is made until a paint binding is actually found.
-  const parent = node.type === 'VECTOR' && node.parentId ? graph.getNode(node.parentId) : undefined
-  const inherited =
-    parent && hasIconFills(parent)
-      ? resolvedPaintBindings(graph, parent, fallback).fills
-      : undefined
-  const projected = parent && inherited ? iconPathPaints(parent, node, inherited) : null
+  const projected = onlyVariables ? null : resolvedIconPathPaints(graph, node, fallback)
   const changes: Pick<Partial<SceneNode>, 'fills' | 'strokes'> = projected ?? {}
   let fills = changes.fills ?? node.fills
   let strokes = changes.strokes ?? node.strokes
   let copiedFills = false
   let copiedStrokes = false
   for (const field of Object.keys(node.boundVariables)) {
+    const variableId = node.boundVariables[field]
+    if (onlyVariables && !onlyVariables.has(variableId)) continue
     const paint = paintBindingTarget(field)
     if (!paint) continue
-    const color = graph.resolveColorVariableForNode(node.id, node.boundVariables[field], fallback)
+    const color = graph.resolveColorVariableForNode(node.id, variableId, fallback)
     const { index } = paint
     if (!color) continue
     if (paint.list === 'fills') {

@@ -1,16 +1,22 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 
-import { computed, effectScope, nextTick, shallowRef } from 'vue'
+import { computed, effectScope, nextTick, reactive, shallowRef } from 'vue'
 
-import { createEditor } from '@open-pencil/core'
+import { createDefaultEditorState, createEditor } from '@open-pencil/core'
 import { SkiaRenderer } from '@open-pencil/core/canvas'
+import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { initCanvasKit } from '@open-pencil/core/io/formats/raster'
-import { DEFAULT_WEB_FONT_PROVIDER_SETTINGS, fontManager } from '@open-pencil/core/text'
+import {
+  DEFAULT_WEB_FONT_PROVIDER_SETTINGS,
+  fontManager,
+  loadDocumentFonts
+} from '@open-pencil/core/text'
 import type { SceneNode } from '@open-pencil/scene-graph'
 
 import { createTypographyActions } from '#vue/controls/typography/actions'
 import { createTypographyAxes } from '#vue/controls/typography/axes'
 import { useFamilyFaces } from '#vue/controls/typography/faces'
+import { useNodeFontStatus } from '#vue/shared/font-status/use'
 
 // The faces Figma lists for these families (desktop 126), given as installed fonts so no test
 // asks a web provider.
@@ -195,7 +201,12 @@ async function variableText(fontSize = 24) {
     fontSize
   })
   const scope = effectScope()
-  const axes = scope.run(() => createTypographyAxes(editor, computed(() => [text])))
+  const axes = scope.run(() =>
+    createTypographyAxes(
+      editor,
+      computed(() => [text])
+    )
+  )
   if (!axes) throw new Error('Expected the axes')
   return { editor, text, axes, stop: () => scope.stop() }
 }
@@ -289,7 +300,12 @@ test('an axis set while text is edited styles the selected characters, and undoe
   state.selectionAnchor = 6
   state.cursor = 11
   const scope = effectScope()
-  const axes = scope.run(() => createTypographyAxes(editor, computed(() => [text])))
+  const axes = scope.run(() =>
+    createTypographyAxes(
+      editor,
+      computed(() => [text])
+    )
+  )
   if (!axes) throw new Error('Expected the axes')
   const node = () => editor.graph.getNode(text.id)
   try {
@@ -331,5 +347,39 @@ test('an axis set while text is edited styles the selected characters, and undoe
     scope.stop()
     editor.dispose()
     renderer.destroy()
+  }
+})
+
+test('the selected text warning clears when its document font is restored', async () => {
+  const family = 'Typography scoped fixture'
+  const file = './font.ttf'
+  const font = await fontManager.fetchBundledFont('/Anton-Regular.ttf')
+  if (!font) throw new Error('Fixture font missing')
+  const io = new IORegistry(BUILTIN_IO_FORMATS)
+  const data = new TextEncoder().encode(
+    JSON.stringify({
+      version: '2.22',
+      fonts: [{ name: family, url: file }],
+      children: [{ id: 'label', type: 'text', fontFamily: family, content: 'Text' }]
+    })
+  )
+  const { graph } = await io.readDocument({
+    name: 'typography-font.pen',
+    data,
+    readAsset: async () => null
+  })
+  const [page] = graph.getPages()
+  const editor = createEditor({ graph, state: reactive(createDefaultEditorState(page.id)) })
+  try {
+    const { missingFonts } = useNodeFontStatus(() => graph.getNode('label'), editor)
+    expect(missingFonts.value).toEqual([family])
+    await loadDocumentFonts(graph, {
+      readAsset: async (path) => (path === file ? new Uint8Array(font) : null)
+    })
+    editor.requestRender()
+    expect(missingFonts.value).toEqual([])
+    expect(graph.getNode('label')?.fontFamily).toBe(family)
+  } finally {
+    editor.dispose()
   }
 })

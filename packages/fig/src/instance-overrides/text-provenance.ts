@@ -1,6 +1,9 @@
 import { isEqual } from 'es-toolkit/predicate'
 
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
+import { OPEN_PENCIL_PLUGIN_DATA } from '@open-pencil/scene-graph/plugin-data'
+
+import { readNodeChangePluginData } from '../node-change/plugin-data'
 
 const SHAPING_FIELDS = [
   'fontSize',
@@ -31,8 +34,18 @@ export function invalidateInheritedTextData(
       ([field, value]) =>
         !isEqual(value, source.textData?.[field as keyof NonNullable<NodeChange['textData']>])
     )
+  // Identical family names can refer to different files in the library and its consumer.
+  const fontScope = OPEN_PENCIL_PLUGIN_DATA.penLibraryFontScope
+  const patchedScope = readNodeChangePluginData(
+    { pluginData: patch.pluginData as NodeChange['pluginData'] },
+    fontScope
+  )
+  const scopeChanged =
+    patchedScope !== undefined &&
+    (patchedScope || undefined) !== (readNodeChangePluginData(source, fontScope) || undefined)
   if (
     changedText ||
+    scopeChanged ||
     SHAPING_FIELDS.some((field) => field in patch && !isEqual(source[field], patch[field]))
   ) {
     source.derivedTextData = undefined

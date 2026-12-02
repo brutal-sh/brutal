@@ -25,23 +25,20 @@ const tabBarStyles = tv(tabBarTheme)
 const baseStyles = computed(() => tabBarStyles({ mobile: isMobile.value }))
 
 const scroller = useTemplateRef<HTMLElement>('scroller')
-const { overflowing, overflowStart, overflowEnd, scrollTowardHidden } = useScrollOverflow(
-  scroller,
-  {
+const { overflowing, viewportWidth, overflowStart, overflowEnd, scrollTowardHidden } =
+  useScrollOverflow(scroller, {
     smooth: animationsEnabled
-  }
-)
+  })
 
-// Keep the active tab in view when it opens, when another one is chosen, and when the row starts
-// or stops overflowing, since the chevron that appears then narrows the visible row. Scrolling
-// alone never triggers it.
+// The active tab follows changes to the row width, even if the row was already overflowing.
+// Browsing the hidden tabs by scrolling alone keeps the user's scroll position.
 watch(
-  [activeTabId, () => tabs.value.findIndex((tab) => tab.isActive), overflowing],
-  () => {
+  [viewportWidth, activeTabId, () => tabs.value.findIndex((tab) => tab.isActive), overflowing],
+  ([width], [previousWidth]) => {
     scroller.value?.querySelector('[data-slot="tab-item"][data-active]')?.scrollIntoView({
       block: 'nearest',
       inline: 'nearest',
-      behavior: animationsEnabled.value ? 'smooth' : 'auto'
+      behavior: width === previousWidth && animationsEnabled.value ? 'smooth' : 'instant'
     })
   },
   { flush: 'post' }

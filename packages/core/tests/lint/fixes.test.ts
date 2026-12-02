@@ -192,6 +192,63 @@ function suggestionRequests(messages: readonly LintMessage[]) {
   return messages.flatMap((m) => (m.suggestions ?? []).map((fix) => ({ nodeId: m.nodeId, fix })))
 }
 
+describe('text contrast suggestions', () => {
+  const pale = { r: 0.52, g: 0.52, b: 0.52, a: 1 }
+  const white = { r: 1, g: 1, b: 1, a: 1 }
+  function createLabel() {
+    const editor = createEditor()
+    const { graph } = editor
+    const card = graph.createNode('FRAME', graph.getPages()[0].id, {
+      width: 250,
+      height: 100,
+      fills: solid(white)
+    })
+    const text = graph.createNode('TEXT', card.id, {
+      x: 10,
+      y: 10,
+      width: 130,
+      height: 25,
+      text: 'Caption',
+      fontSize: 16,
+      fills: solid(pale)
+    })
+    return { editor, graph, card, text }
+  }
+
+  test('previews a reviewed color and applies it in one undoable edit', () => {
+    const { editor, graph, text } = createLabel()
+    const messages = lint(graph, 'color-contrast')
+    expect(safeFixes(messages)).toEqual([])
+    const suggestions = suggestionRequests(messages)
+    const fix = suggestions[0]?.fix
+    if (fix?.kind !== 'adjust-text-contrast') throw new Error('Expected a contrast suggestion')
+    expect(fix.color).toBe('#767676')
+    expect(fix.ratio).toBeGreaterThanOrEqual(4.5)
+    expect(editor.applyLintFixes(suggestions)).toBe(1)
+    expect(lint(graph, 'color-contrast')).toEqual([])
+    editor.undoAction()
+    expect(graph.getNode(text.id)?.fills).toEqual(solid(pale))
+    expect(lint(graph, 'color-contrast')).toHaveLength(1)
+  })
+
+  test('leaves stale previews, linked styles and mixed paints available for review', () => {
+    const { graph, card, text } = createLabel()
+    const first = suggestionRequests(lint(graph, 'color-contrast'))
+    expect(first).toHaveLength(1)
+    graph.updateNode(card.id, { fills: solid({ r: 0.92, g: 0.92, b: 0.92, a: 1 }) })
+    expect(applyLintFixes(graphFixTarget(graph), first)).toBe(0)
+    expect(graph.getNode(text.id)?.fills).toEqual(solid(pale))
+
+    graph.updateNode(text.id, { textStyleId: 'linked-check-font' })
+    expect(lint(graph, 'color-contrast')).toHaveLength(1)
+    expect(suggestionRequests(lint(graph, 'color-contrast'))).toEqual([])
+
+    graph.updateNode(text.id, { textStyleId: null, fills: [...solid(white), ...solid(pale)] })
+    expect(lint(graph, 'color-contrast')).toHaveLength(1)
+    expect(suggestionRequests(lint(graph, 'color-contrast'))).toEqual([])
+  })
+})
+
 describe('structure suggestions', () => {
   test('convert a group to a frame in place, keeping its layers and look', () => {
     const graph = new SceneGraph()

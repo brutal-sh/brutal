@@ -23,6 +23,14 @@ export const notificationMessageDefaults = {
   xPaths: 'XPaths',
   pngClipboardUnavailable: 'PNG clipboard export is not available in this browser.',
   openFileFailed: params('Could not open “{name}”: {error}'),
+  reselectRecentFile: params('Select “{name}” again to reopen it from Recents.'),
+  locatePenLibrary: params('Locate linked library “{name}”'),
+  locatePenLibraryAction: 'Locate…',
+  choosePenClipboardSource: 'Choose the original Pen document for linked images',
+  penLibraryStillMissing: params('Linked library “{name}” is unavailable.'),
+  penImagesInvalid: params('Unreadable image files: {paths}. Replace them and reopen the design.'),
+  penImagesMissing: params('Unavailable image files: {paths}. Restore them and reopen the design.'),
+  reconnectPenLibrary: 'Reconnect library',
   viewDiagnostics: 'View diagnostics',
   pdfArtworkImported:
     'Opened each PDF page as an image. Save a separate .fig copy to keep your changes.',
@@ -57,6 +65,8 @@ export const notificationMessageDefaults = {
   deepLinkPickerDismissed: 'Link cancelled: no file was chosen.',
   deepLinkCancelled: params('Link cancelled: expected a file ending in “{file}”.'),
   deepLinkNodeNotFound: params('Node “{node}” was not found in “{file}”.'),
+  openInterrupted: 'Brutal was interrupted while opening files.',
+  retryInterruptedOpen: 'Retry opening',
   openQueuedFilesFailed: params('Could not open the files handed to Brutal: {error}')
 } as const
 

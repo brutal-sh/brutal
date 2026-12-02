@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useDocumentVisibility, useTimeoutFn } from '@vueuse/core'
 import {
   ContextMenuPortal,
   ContextMenuRoot,
@@ -44,6 +45,7 @@ import { releaseEditorCanvas } from '@/app/editor/canvas/surfaces'
 import { useFollowView } from '@/app/presence/follow-view'
 import { appRuntimeConfig } from '@/app/runtime/config'
 import { appPreferences } from '@/app/settings/preferences/store'
+import { animationsEnabled } from '@/app/shell/motion'
 import CommentsLayer from '@/components/comments/CommentsLayer.vue'
 import IssueMarkerTooltip from '@/components/design-check/IssueMarkerTooltip.vue'
 import PreparationOverlay from '@/components/preparation/canvas/PreparationOverlay.vue'
@@ -53,8 +55,10 @@ import AppDropOverlay from '@/components/ui/feedback/AppDropOverlay.vue'
 import { motionStyles } from '@/theme/motion/styles'
 import { floatingSurface } from '@/theme/overlay'
 
+import CanvasBrowserLayers from './canvas/CanvasBrowserLayers.vue'
 import CanvasMenu from './canvas/CanvasMenu.vue'
 import EditorCanvasSurface from './canvas/EditorCanvasSurface.vue'
+import ImageCropOverlay from './canvas/image-crop/ImageCropOverlay.vue'
 import CanvasLabelEditor from './canvas/labels/CanvasLabelEditor.vue'
 import { canvasLabelPresentation } from './canvas/labels/presentation'
 import NumberField from './inputs/NumberField.vue'
@@ -94,19 +98,22 @@ const shouldSuspendRender = () =>
   store.state.preparation.kind !== 'font-retry' &&
   store.state.preparation.phase !== 'preparing-render'
 
+const prepareFrame = (width: number, height: number) =>
+  !isActivePane.value || store.prepareCanvasFrame(width, height)
+
 /** The pan and zoom of the scene's last drawn frame, which preview islands follow. */
 const drawnView = shallowRef<ViewportTransform | null>(null)
 
 // The tab's scene is presented only here once the canvas can draw, so waiting for it times out
 // only while it is shown and drawing, not while the renderer and its fonts download.
-let detachCanvas: (() => void) | null = null
-onUnmounted(() => detachCanvas?.())
+const detachCanvas = shallowRef<(() => void) | null>(null)
+onUnmounted(() => detachCanvas.value?.())
 function canvasReady() {
   store.markCanvasReady()
-  detachCanvas ??= store.preparationController.attachCanvas()
+  detachCanvas.value ??= store.preparationController.attachCanvas()
 }
 
-useCanvas(sceneCanvasRef, store, {
+const { renderNow: presentScene } = useCanvas(sceneCanvasRef, store, {
   layer: 'scene',
   onCanvasRelease: releaseEditorCanvas,
   onFrame: (view) => {
@@ -119,6 +126,7 @@ useCanvas(sceneCanvasRef, store, {
       new Error('The canvas could not start', { cause: error })
     ),
   shouldSuspendRender,
+  prepareFrame,
   showRulers: false,
   getRenderState,
   onViewportResize,
@@ -128,6 +136,36 @@ useCanvas(sceneCanvasRef, store, {
     store.state.canvasPresentation = colorSpace
   }
 })
+
+// A visible WebView can miss an animation callback while presenting a prepared document.
+// Let an attached scene draw once if its normal frame has not acknowledged the scene yet.
+const FIRST_PRESENTATION_FALLBACK_MS = 150
+const visibility = useDocumentVisibility()
+const pendingPresentation = computed(() => {
+  const preparation = store.state.preparation
+  return detachCanvas.value &&
+    isActivePane.value &&
+    visibility.value === 'visible' &&
+    preparation?.phase === 'preparing-render'
+    ? preparation.id
+    : null
+})
+const { start: schedulePresentation, stop: cancelPresentation } = useTimeoutFn(
+  () => {
+    if (pendingPresentation.value !== null) presentScene()
+  },
+  FIRST_PRESENTATION_FALLBACK_MS,
+  { immediate: false }
+)
+watch(
+  pendingPresentation,
+  (id) => {
+    cancelPresentation()
+    if (id !== null) schedulePresentation()
+  },
+  { immediate: true, flush: 'post' }
+)
+
 const {
   hitTestSectionTitle,
   hitTestComponentLabel,
@@ -144,10 +182,12 @@ const {
   },
   getOverlayObstacles: () => canvasOverlayObstacles(canvasRef.value),
   shouldSuspendRender,
+  prepareFrame,
   getRenderState,
   onViewportResize
 })
 const {
+  drag,
   cursorOverride,
   canvasLabelEdit,
   updateCanvasLabelEdit,
@@ -167,7 +207,8 @@ const {
   updatePaneCursor,
   activatePane,
   () => isActivePane.value,
-  () => appPreferences.value.navigation.zoomSpeed
+  () => appPreferences.value.navigation.zoomSpeed,
+  () => animationsEnabled.value && appPreferences.value.navigation.panMomentum
 )
 
 watch(isActivePane, (active) => {
@@ -269,6 +310,12 @@ watch(
 )
 
 const cursor = computed(() => {
+  if (
+    store.state.nodeEditCutMode &&
+    store.state.activeTool === 'SELECT' &&
+    drag.value?.type !== 'pan'
+  )
+    return 'crosshair'
   const cursor = toolCursor(
     store.state.activeTool,
     issueMarkerCursor.value ?? statusLabelCursor.value ?? cursorOverride.value
@@ -300,7 +347,16 @@ const cursor = computed(() => {
           :pane-id="paneId"
           :cursor="cursor"
         />
+        <ImageCropOverlay
+          v-if="isActivePane && store.imageCrop.target.value"
+          :viewport="paneView"
+        />
         <PlayIslands :view="paneView" :drawn="drawnView" :canvas="canvasRef" />
+        <CanvasBrowserLayers
+          v-if="isActivePane && paneView.play === null && canvasRef"
+          :canvas="canvasRef"
+          :view="paneView"
+        />
         <AppDropOverlay :visible="isDraggingOver" />
         <IssueMarkerTooltip :marker="hoveredIssueMarker" :canvas="canvasRef" />
         <StatusLabelMenu

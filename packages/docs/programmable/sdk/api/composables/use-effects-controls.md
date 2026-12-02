@@ -14,6 +14,7 @@ It provides helpers for:
 - expanded item state
 - scrub-preview editing
 - commit-on-finish updates
+- cancellation of uncommitted edits
 - effect type and color changes
 
 ## Usage
@@ -41,9 +42,12 @@ const effect = effects.createDefaultEffect()
 ### Preview scrub changes, then commit
 
 ```ts
-effects.scrubEffect(node, index, { radius: 12 })
-effects.commitEffect(node, index, { radius: 12 })
+effects.scrubEffect(index, { radius: 12 })
+effects.commitEffect(index, { radius: 12 })
 ```
+
+Call `effects.cancelEffect()` when the field cancels the edit. An editor-backed
+preview restores the original effect on each layer and leaves its Undo history intact.
 
 ## Related APIs
 

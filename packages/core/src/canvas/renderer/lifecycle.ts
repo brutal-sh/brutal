@@ -1,4 +1,6 @@
 import type { SkiaRenderer } from '#core/canvas/renderer'
+import { releaseRendererFontState } from '#core/canvas/renderer/fonts'
+import { cancelSceneBackingBuild } from '#core/canvas/renderer/retained-backing/recording'
 import { clearSubtreePictureCache } from '#core/canvas/renderer/state'
 import { fontManager } from '#core/text/fonts'
 
@@ -6,8 +8,7 @@ function clearRetainedSceneState(r: SkiaRenderer): void {
   r.scenePicture?.delete()
   r.sceneBacking?.image.delete()
   r.sceneBacking = null
-  r.sceneBackingBuild?.surface.delete()
-  r.sceneBackingBuild = null
+  cancelSceneBackingBuild(r)
 }
 
 function disposePathCaches(r: SkiaRenderer): void {
@@ -30,6 +31,8 @@ export function destroyRenderer(r: SkiaRenderer): void {
   // CanvasKit deletion uses the current GL context; flush selects this surface's owner.
   r.surface.flush()
   r.destroyed = true
+  r.fontGraph = null
+  r.imageMemoryGraph = null
   r.transientPreviews.clear()
 
   r.onImagePreviewReady = null
@@ -40,6 +43,8 @@ export function destroyRenderer(r: SkiaRenderer): void {
   r.fillPaint.delete()
   r.diamondGradientEffect?.delete()
   r.diamondGradientEffect = null
+  r.invalidImageEffect?.delete()
+  r.invalidImageEffect = null
   r.pixelGridEffect?.delete()
   r.pixelGridEffect = null
   r.strokePaint.delete()
@@ -91,5 +96,6 @@ export function destroyRenderer(r: SkiaRenderer): void {
   clearRetainedSceneState(r)
   r._flashPaint?.delete()
   r.profiler.destroy()
-  r.surface.delete()
+  releaseRendererFontState(r)
+  r.surface.dispose()
 }

@@ -6,10 +6,12 @@ import { captureGraphCheckpoint } from '@open-pencil/scene-graph/checkpoint'
 import { attachedConnectors } from '@open-pencil/scene-graph/connectors'
 import { getAxisAlignedBoundsInParent } from '@open-pencil/scene-graph/coordinate'
 import { cycleSafeParent } from '@open-pencil/scene-graph/instances'
+import { CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 
 import { parseOpenPencilClipboard } from '#core/clipboard'
 import { prepareClipboardImport } from '#core/clipboard/fig-import'
+import { hasPenClipboardHTML, readPenClipboard } from '#core/clipboard/pen'
 import { computeAllLayouts } from '#core/layout'
 
 import { createClipboardAssetActions } from './clipboard/assets'
@@ -31,6 +33,7 @@ import {
   createClipboardPlacementActions,
   type ClipboardPlacement
 } from './clipboard/placement'
+import { captureClipboardSnapshot } from './clipboard/snapshot'
 import { acceptsChildren, prepareSlotEdits } from './components/slots'
 import { collectSubtrees, restoreSubtree, snapshotSubtree } from './history/subtree'
 import type { EditorContext } from './types'
@@ -38,6 +41,11 @@ import type { EditorContext } from './types'
 type PasteOptions = {
   replaceSelection?: boolean
   atPageRoot?: boolean
+  parentId?: string
+  penClipboard?: {
+    resolveImages: NonNullable<Parameters<typeof readPenClipboard>[2]>
+    isCurrent: () => boolean
+  }
 }
 
 /**
@@ -161,11 +169,12 @@ export function createClipboardActions(ctx: EditorContext) {
     cursorPos?: Vector,
     options: PasteOptions = {}
   ) {
-    if (snapshot.properties) return
+    if (snapshot.properties) return []
     const created = ctx.undo.runBatch('Paste', () =>
       pasteSnapshotNodes(snapshot, cursorPos, options)
     )
     await fontActions.loadFontsForNodes(created)
+    return created
   }
 
   function pasteSnapshotNodes(
@@ -189,9 +198,19 @@ export function createClipboardActions(ctx: EditorContext) {
     snapshot: ClipboardSnapshot,
     cursorPos?: Vector,
     label = 'Paste',
-    options: Pick<PasteOptions, 'atPageRoot'> = {}
+    options: Pick<PasteOptions, 'atPageRoot' | 'parentId'> = {}
   ) {
     if (snapshot.properties) throw new Error('Property snapshots cannot be inserted as layers')
+    if (options.parentId) {
+      const target = ctx.graph.getNode(options.parentId)
+      if (
+        !target ||
+        ctx.graph.pageOf(target.id) !== ctx.state.currentPageId ||
+        !CONTAINER_TYPES.has(target.type) ||
+        !acceptsChildren(ctx, target.id)
+      )
+        throw new Error('The selected destination cannot accept these layers')
+    }
     const checkpoint = captureGraphCheckpoint(ctx.graph)
     const selection = new Set(ctx.state.selectedIds)
     try {
@@ -223,6 +242,35 @@ export function createClipboardActions(ctx: EditorContext) {
         )
       )
       await fontActions.loadFontsForNodes(created)
+      return
+    }
+
+    if (hasPenClipboardHTML(html)) {
+      const destination = ctx.graph
+      const destinationPage = ctx.state.currentPageId
+      const { graph: imported, unavailableImages } = await readPenClipboard(
+        html,
+        { icons: ctx.icons },
+        options.penClipboard?.resolveImages
+      )
+      if (
+        ctx.graph !== destination ||
+        ctx.state.currentPageId !== destinationPage ||
+        ctx.state.readOnly ||
+        options.penClipboard?.isCurrent() === false
+      )
+        return
+      const [page] = imported.getPages()
+      const snapshot = captureClipboardSnapshot(imported, imported.getChildren(page.id))
+      const created = await pasteSnapshot(snapshot, cursorPos, options)
+      if (created.length && unavailableImages) {
+        ctx.emitEditorEvent('clipboard:images-missing', {
+          source: 'pen',
+          total: unavailableImages,
+          missing: unavailableImages,
+          fetchAttempted: false
+        })
+      }
       return
     }
 
@@ -268,6 +316,24 @@ export function createClipboardActions(ctx: EditorContext) {
     }
   }
 
+  function remapPastedInstanceReferences(copiedIds: ReadonlyMap<string, string>) {
+    for (const id of copiedIds.values()) {
+      const node = ctx.graph.getNode(id)
+      if (!node) continue
+      const componentId = node.componentId ? copiedIds.get(node.componentId) : undefined
+      const instanceOverrides = {
+        self: node.instanceOverrides.self,
+        descendants: new Map(
+          [...node.instanceOverrides.descendants].map(([target, fields]) => [
+            copiedIds.get(target) ?? target,
+            fields
+          ])
+        )
+      }
+      ctx.graph.updateNode(id, { componentId: componentId ?? node.componentId, instanceOverrides })
+    }
+  }
+
   function pasteOpenPencilNodes(
     nodes: Array<SceneNode & { children?: SceneNode[] }>,
     placement: ClipboardPlacement,
@@ -301,7 +367,7 @@ export function createClipboardActions(ctx: EditorContext) {
     )
     const pasteTarget = cycleSafeParent(
       ctx.graph,
-      options.atPageRoot ? ctx.state.currentPageId : requestedTarget,
+      options.atPageRoot ? ctx.state.currentPageId : (options.parentId ?? requestedTarget),
       pastedComponentIds(ctx.graph, [...nodes, ...dependencies])
     )
     if (!prepareSlotEdits(ctx, [pasteTarget])) return created
@@ -309,21 +375,7 @@ export function createClipboardActions(ctx: EditorContext) {
     for (const dependency of dependencies)
       dependencyRootIds.push(createNodeTree(dependency, ctx.state.currentPageId))
     for (const node of nodes) created.push(createNodeTree(node, pasteTarget))
-    for (const id of copiedIds.values()) {
-      const node = ctx.graph.getNode(id)
-      if (!node) continue
-      const componentId = node.componentId ? copiedIds.get(node.componentId) : undefined
-      const instanceOverrides = {
-        self: node.instanceOverrides.self,
-        descendants: new Map(
-          [...node.instanceOverrides.descendants].map(([target, fields]) => [
-            copiedIds.get(target) ?? target,
-            fields
-          ])
-        )
-      }
-      ctx.graph.updateNode(id, { componentId: componentId ?? node.componentId, instanceOverrides })
-    }
+    remapPastedInstanceReferences(copiedIds)
     if (dependencyRootIds.length > 0) {
       const snapshots = collectSubtrees(ctx.graph, dependencyRootIds)
       ctx.undo.push({

@@ -1,6 +1,9 @@
 import type { InjectionKey } from 'vue'
 
 export const toggleBrowserPreviewKey: InjectionKey<() => void> = Symbol('toggle-browser-preview')
+export const openCanvasBrowserSidebarKey: InjectionKey<(id: string) => void> = Symbol(
+  'open-canvas-browser-sidebar'
+)
 export const openBrowserExportKey: InjectionKey<(path: string) => Promise<void>> =
   Symbol('open-browser-export')
 

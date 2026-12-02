@@ -18,9 +18,10 @@ export function createDocumentSourceConnection(options: DocumentSourceConnection
     getFilePath: sourceState.getFilePath,
     getFileHandle: sourceState.getFileHandle,
     hasUnsavedChanges: () => sourceActions.hasUnsavedChanges(),
-    captureVersion: () => captureVersion(),
+    captureVersion: () => sourceActions.captureVersion(),
     markDocumentSaved: () => sourceActions.markDocumentSaved(),
-    setNativeSourceVersion: (path, hash) => sourceActions.setNativeSourceVersion(path, hash)
+    setNativeSourceVersion: (path, hash) => sourceActions.setNativeSourceVersion(path, hash),
+    isNativeSourceUnchanged: (path) => isNativeSourceUnchanged(path)
   })
   const watching = createFileWatcher({
     getFilePath: sourceState.getFilePath,
@@ -30,7 +31,7 @@ export function createDocumentSourceConnection(options: DocumentSourceConnection
       void reload.reloadFromDisk()
     }
   })
-  const { captureVersion, ...sourceActions } = createDocumentSourceActions({
+  const { isNativeSourceUnchanged, ...sourceActions } = createDocumentSourceActions({
     ...options,
     ...watching,
     ...sourceState,

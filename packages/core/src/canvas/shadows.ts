@@ -1,13 +1,14 @@
 import type { BlendMode, Canvas, ImageFilter } from 'canvaskit-wasm'
 
 import type { Effect, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 import Matrix from '@open-pencil/scene-graph/matrix'
 
 import { nodeOrientationMatrix } from '#core/geometry'
 
 import { figmaBlendModeToSkia, needsIsolatedBlendLayer } from './blend'
 import { makeBooleanOperationPath } from './boolean'
-import { blurSigma, renderNoiseEffects } from './effects'
+import { renderNoiseEffects } from './effects'
 import type { SkiaRenderer } from './renderer'
 import {
   castsFromOwnShape,
@@ -106,7 +107,7 @@ function drawSilhouetteDropShadow(
 ): void {
   const ck = r.ck
   const color = ck.Color4f(effect.color.r, effect.color.g, effect.color.b, effect.color.a)
-  const sigma = blurSigma(effect.radius)
+  const sigma = blurEffectSigma(effect)
   const morphology = spreadFilter(r, spread)
   const filter = morphology
     ? ck.ImageFilter.MakeDropShadowOnly(
@@ -183,7 +184,7 @@ function drawOwnShapeDropShadow(
  * another child: the blur's reach from both, any spread, and the offset.
  */
 function shadowGap(effect: Effect, spread: number): number {
-  const reach = 3 * blurSigma(effect.radius) + Math.abs(spread) + 1
+  const reach = 3 * blurEffectSigma(effect) + Math.abs(spread) + 1
   return 2 * reach + Math.hypot(effect.offset.x, effect.offset.y)
 }
 
@@ -313,7 +314,7 @@ function drawSilhouetteInnerShadow(
     const inverse = ck.LTRBRect(bounds[0] - dx, bounds[1] - dy, bounds[2] - dx, bounds[3] - dy)
     r.effectLayerPaint.setBlendMode(ck.BlendMode.SrcOver)
     r.effectLayerPaint.setColorFilter(null)
-    r.effectLayerPaint.setImageFilter(r.getCachedDecalBlur(blurSigma(effect.radius)))
+    r.effectLayerPaint.setImageFilter(r.getCachedDecalBlur(blurEffectSigma(effect)))
     canvas.saveLayer(r.effectLayerPaint, inverse)
     restoreCount++
 
@@ -412,7 +413,7 @@ export function renderEffects(
     if (pass === 'behind' && effect.type === 'BACKGROUND_BLUR') {
       const shape =
         node.type === 'BOOLEAN_OPERATION' ? makeBooleanOperationPath(r, node, graph) : null
-      r.applyClippedBlur(canvas, node, blurSigma(effect.radius), shape)
+      r.applyClippedBlur(canvas, node, blurEffectSigma(effect), shape)
       shape?.delete()
     }
 

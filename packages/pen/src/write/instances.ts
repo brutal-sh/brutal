@@ -2,8 +2,9 @@ import { isEqual } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { noteOfNode, noteBody } from '@open-pencil/scene-graph/generated'
-import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
+import { instanceMainComponent, ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
 import { copiedComponentLayerId } from '@open-pencil/scene-graph/instances/overrides'
+import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { ownsSlotContent, slotPropertyId } from '@open-pencil/scene-graph/slots'
 
@@ -27,6 +28,12 @@ function nativeFields(key: string, value: unknown): string[] {
   return fields
 }
 
+function isMeasuredTextSize(target: PenNode, key: string, value: unknown): boolean {
+  if (target.type !== 'text' || typeof value !== 'number') return false
+  if (key === 'width') return target.textGrowth === 'auto'
+  return key === 'height' && (target.textGrowth === 'auto' || target.textGrowth === 'fixed-width')
+}
+
 /** Preserve explicitly claimed equal values as well as differences, so component edits still propagate. */
 function delta(
   target: PenNode,
@@ -42,9 +49,21 @@ function delta(
         claims.has(field) ||
         [...claims.keys()].some((claim) => claim.startsWith(`boundVariables/${field}`))
     )
+    // Editing auto-sized text may change the measured box without overriding its dimensions.
+    if (!claimed && isMeasuredTextSize(target, key, value)) continue
     if ((root && PLACEMENT.has(key)) || claimed || !isEqual(value, source[key])) result[key] = value
   }
+  if (
+    target.strokeWidth !== undefined &&
+    !target.strokeDash &&
+    (source.strokeDash?.length || claims.has('strokes'))
+  )
+    result.strokeDash = []
   return result
+}
+
+export function sourceLayerId(node: SceneNode): string {
+  return readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryLayerId) ?? node.id
 }
 
 /** Linked refs retain explicit overrides through nested component instances. */
@@ -81,6 +100,15 @@ export function writeInstance(
     )
     for (const field of claims.keys()) {
       if (field === 'sourceComponentId' || field.startsWith('boundVariables/')) continue
+      // The native archive groups plain text, runs and paragraphs into one override.
+      if (
+        node.type === 'TEXT' &&
+        claims.has('text') &&
+        typeof values.content === 'string' &&
+        ((field === 'styleRuns' && node.styleRuns.length === 0) ||
+          (field === 'textParagraphs' && node.textParagraphs.length === 0))
+      )
+        continue
       if (!mapped.has(field))
         add(node, at, `Instance override ${field} cannot be preserved by this writer.`)
     }
@@ -118,6 +146,7 @@ export function writeInstance(
           claims.set(field, value)
       }
     }
+    if (isEqual(copy.boundVariables, original.boundVariables)) claims.delete('boundVariables')
     const body = noteBody(graph, copy)
     const originalBody = noteBody(graph, original)
     if (body && originalBody) {
@@ -170,7 +199,7 @@ export function writeInstance(
         )
         continue
       }
-      const key = `${prefix}${defined.id}`
+      const key = `${prefix}${sourceLayerId(defined)}`
       const at = `${path}/descendants/${key}`
       const authored = properties(copy, at, false, true)
       const inherited = properties(original, `${at}/component`, false, true)
@@ -178,7 +207,7 @@ export function writeInstance(
       const claims = claimsFor(owner, sourceOwner, copy, original)
       inspectClaims(copy, authored, claims, `descendants/${key}`)
       const override = delta(authored, inherited, claims, false)
-      if (slotPropertyId(defined) && ownsSlotContent(graph, copy)) {
+      if (slotPropertyId(defined, graph) && ownsSlotContent(graph, copy)) {
         override.children = graph
           .getChildren(copy.id)
           .map((child, index) => write(child, `${at}/children/${index}`))
@@ -196,16 +225,27 @@ export function writeInstance(
           )
           continue
         }
-        children(original, copy, main, copy, original, `${key}/`)
+        children(
+          original,
+          copy,
+          ownsInstanceChildren(original) || ownsSlotContent(graph, original) ? original : main,
+          copy,
+          original,
+          `${key}/`
+        )
       } else children(original, copy, defined, owner, sourceOwner, prefix)
     }
   }
-  children(component, instance, component, instance)
+  if (ownsInstanceChildren(instance) || ownsSlotContent(graph, instance)) {
+    own.children = graph
+      .getChildren(instance.id)
+      .map((child, index) => write(child, `${path}/children/${index}`))
+  } else children(component, instance, component, instance)
   return {
     ...own,
     id: instance.id,
     type: 'ref',
-    ref: component.id,
+    ref: sourceLayerId(component),
     ...(Object.keys(descendants).length ? { descendants } : {})
   }
 }

@@ -14,8 +14,13 @@ export function useChatSubmission(options: SubmissionOptions) {
   return {
     ...actions,
     busy: lifecycle.busy,
+    preview: lifecycle.preview,
     cancel: lifecycle.cancel,
-    stop: () => options.chat.value?.stop(),
+    stop: () => {
+      if (!lifecycle.busy.value) return options.chat.value?.stop()
+      lifecycle.cancel()
+      return undefined
+    },
     submit: lifecycle.submit
   }
 }

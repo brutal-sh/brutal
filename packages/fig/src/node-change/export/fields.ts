@@ -8,6 +8,9 @@ import { layoutGridCount } from '@open-pencil/scene-graph/layout'
 import { exportCanvasGuides } from '../canvas-guides'
 import {
   applyMeshPaintsPluginData,
+  applyPenBlurPluginData,
+  figEffectRadius,
+  applyShaderEffectsPluginData,
   applyShaderPaintsPluginData,
   applyIconFillsPluginData,
   mergePluginData
@@ -114,17 +117,24 @@ export function applyNodeVisualProps(
   if (node.type === 'POLYGON' || node.type === 'STAR') nc.count = node.pointCount
   if (node.type === 'STAR') nc.starInnerScale = node.starInnerRadius
 
+  applyShaderEffectsPluginData(node)
+  applyPenBlurPluginData(node)
   if (node.effects.length > 0 && !hasRawUnsupportedEffects(node)) {
-    nc.effects = node.effects.map((effect) => ({
-      type: effect.type === 'LAYER_BLUR' ? 'FOREGROUND_BLUR' : effect.type,
-      color: context.safeColor(effect.color),
-      offset: effect.offset,
-      radius: effect.radius,
-      spread: effect.spread,
-      visible: effect.visible,
-      blendMode: effect.blendMode ?? 'NORMAL',
-      showShadowBehindNode: effect.showShadowBehindNode
-    }))
+    nc.effects = node.effects.flatMap((effect) => {
+      if (effect.type === 'SHADER') return []
+      return [
+        {
+          type: effect.type === 'LAYER_BLUR' ? 'FOREGROUND_BLUR' : effect.type,
+          color: context.safeColor(effect.color),
+          offset: effect.offset,
+          radius: figEffectRadius(effect),
+          spread: effect.spread,
+          visible: effect.visible,
+          blendMode: effect.blendMode ?? 'NORMAL',
+          showShadowBehindNode: effect.showShadowBehindNode
+        }
+      ]
+    })
   }
 
   if (node.type === 'TEXT') serializeText(context, node, nc)

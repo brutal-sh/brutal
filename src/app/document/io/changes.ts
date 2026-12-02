@@ -69,7 +69,9 @@ export function createDocumentChanges(editor: Editor) {
     editor.onEditorEvent('node:deleted', contentChanged),
     editor.onEditorEvent('node:reparented', contentChanged),
     editor.onEditorEvent('node:reordered', contentChanged),
-    editor.onEditorEvent('graph:replaced', changed),
+    editor.onEditorEvent('graph:replaced', () => {
+      if (adopting === 0) changed()
+    }),
     editor.onEditorEvent('history:changed', historyChanged)
   ]
 

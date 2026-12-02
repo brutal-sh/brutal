@@ -37,7 +37,7 @@ async function importFontCopy(page: Page) {
       buffer: Buffer.from(
         JSON.stringify({
           version: '2.22',
-          fonts: [{ name: 'Fixture Relative Inter', url: './font.ttf' }],
+          fonts: [{ name: 'Fixture Relative Inter', url: 12 }],
           children: [{ id: 'incoming', type: 'rectangle', width: 64, height: 32 }]
         })
       )
@@ -48,7 +48,7 @@ async function importFontCopy(page: Page) {
   }
 }
 
-test('custom-font import refusal keeps the current dirty design and exact recovery backup', async ({
+test('malformed custom-font import refusal keeps the current dirty design and exact recovery backup', async ({
   page
 }) => {
   await page.goto('/?test')

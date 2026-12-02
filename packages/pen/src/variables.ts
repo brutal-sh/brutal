@@ -9,8 +9,10 @@ import {
 } from '@open-pencil/scene-graph'
 import { parseColor } from '@open-pencil/scene-graph/color'
 import { BLACK } from '@open-pencil/scene-graph/constants'
+import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 
+import { libraryVariableValue, type PenLibraryVariables } from './library-variables'
 import type { PenDocument, PenNumber, PenVariable, PenVariableScalar } from './schema'
 
 type Theme = Record<string, string>
@@ -21,7 +23,6 @@ type Theme = Record<string, string>
  * one mode of a single collection, since a variable can depend on several axes at once.
  */
 export interface VarContext {
-  collectionId: string
   byName: Map<string, Variable>
   resolveColor(ref: string): Color
   resolveNumber(ref: string): number
@@ -31,8 +32,8 @@ export interface VarContext {
   resolveBoolean(ref: string): boolean
   /** Merges a layer's theme over its parent's until the returned function is called. */
   enterTheme(theme: Theme): () => void
-  /** The mode of the theme being read. */
-  modeId(): string
+  /** Collection modes explicitly selected by the authored layer. */
+  selectedModes(theme: Theme): Record<string, string>
 }
 
 export function isVarRef(val: unknown): val is `$${string}` {
@@ -92,7 +93,6 @@ export function resolveString(value: string | undefined, ctx: VarContext): strin
  * loading what a document may draw before it is read in a theme.
  */
 export function possibleValues(value: string | undefined, doc: PenDocument): string[] {
-  const themes = combinations(themeAxes(doc))
   const found = new Set<string>()
   const seen = new Set<string>()
   const visit = (raw: PenVariableScalar | undefined) => {
@@ -106,6 +106,12 @@ export function possibleValues(value: string | undefined, doc: PenDocument): str
     if (!definition || seen.has(name)) return
     seen.add(name)
     const empty = emptyValue(sceneType(definition.type))
+    const usedAxes = new Set(
+      Array.isArray(definition.value)
+        ? definition.value.flatMap((entry) => Object.keys(entry.theme ?? {}))
+        : []
+    )
+    const themes = combinations(themeAxes(doc).filter(([axis]) => usedAxes.has(axis)))
     for (const theme of themes) {
       const themed = rawValue(definition, theme)
       if (themed !== undefined) visit(themed)
@@ -139,7 +145,7 @@ function emptyValue(type: VariableType): VariableValue {
 type Axis = [name: string, values: string[]]
 
 /** The document's theme axes that have values. */
-function themeAxes(doc: PenDocument): Axis[] {
+function themeAxes(doc: Pick<PenDocument, 'themes'>): Axis[] {
   return Object.entries(doc.themes ?? {}).filter(([, values]) => values.length > 0)
 }
 
@@ -183,31 +189,58 @@ function sceneValue(
 }
 
 function themeKey(theme: Theme, axes: Axis[]): string {
-  return axes.map(([axis]) => theme[axis]).join('\u0000')
+  return JSON.stringify(axes.map(([axis, values]) => theme[axis] ?? values[0]))
 }
 
-export function buildVarContext(graph: SceneGraph, doc: PenDocument): VarContext {
+type Source = Pick<PenDocument, 'themes' | 'variables'> & { alias?: string }
+
+function sourceThemeData(
+  doc: Source,
+  name: string,
+  modes: VariableCollectionMode[],
+  themes: Theme[]
+) {
+  if (doc.alias) {
+    return withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penLibraryCollection, {
+      alias: doc.alias,
+      name,
+      modes: Object.fromEntries(modes.map((mode, index) => [mode.name, themes[index]])),
+      defaultMode: modes[0].name
+    })
+  }
+  if (!doc.themes || !Object.keys(doc.themes).length) return undefined
+  return withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penLocalThemeCollection, {
+    axes: doc.themes,
+    modes: Object.fromEntries(modes.map((mode, index) => [mode.modeId, themes[index]]))
+  })
+}
+
+function addSourceCollection(graph: SceneGraph, doc: Source, ids: ReadonlyMap<string, string>) {
   const axes = themeAxes(doc)
   const themes = combinations(axes)
-  const modes: VariableCollectionMode[] = themes.map((theme) => ({
-    modeId: generateId(),
-    name: axes.length === 0 ? 'Default' : axes.map(([axis]) => theme[axis]).join(' / ')
-  }))
+  const used = new Set<string>()
+  const modes: VariableCollectionMode[] = themes.map((theme) => {
+    const base = axes.length === 0 ? 'Default' : axes.map(([axis]) => theme[axis]).join(' / ')
+    let name = base
+    for (let i = 2; used.has(name); i++) name = `${base} (${i})`
+    used.add(name)
+    return { modeId: generateId(), name }
+  })
   const modeByTheme = new Map(themes.map((theme, index) => [themeKey(theme, axes), modes[index]]))
   const collectionId = generateId()
+  const fallbackName = doc.alias ? `${doc.alias}:Theme` : 'Theme'
+  const name = axes.length === 1 ? axes[0][0] : fallbackName
+  const pluginData = sourceThemeData(doc, name, modes, themes)
   graph.addCollection({
     id: collectionId,
-    name: axes.length === 1 ? axes[0][0] : 'Theme',
+    name,
     modes,
     defaultModeId: modes[0].modeId,
-    variableIds: []
+    variableIds: [],
+    pluginData
   })
 
-  const definitions = Object.entries(doc.variables ?? {})
-  const ids = new Map(definitions.map(([name]) => [name, generateId()]))
-  const byName = new Map<string, Variable>()
-  const byId = new Map<string, Variable>()
-  for (const [name, definition] of definitions) {
+  const variables = Object.entries(doc.variables ?? {}).map(([name, definition]) => {
     const type = sceneType(definition.type)
     const variable: Variable = {
       id: ids.get(name) ?? generateId(),
@@ -224,18 +257,62 @@ export function buildVarContext(graph: SceneGraph, doc: PenDocument): VarContext
       hiddenFromPublishing: false
     }
     graph.addVariable(variable)
-    byName.set(name, variable)
-    byId.set(variable.id, variable)
-  }
+    return variable
+  })
 
-  let current: Theme = themes[0]
-  const modeId = () => modeByTheme.get(themeKey(current, axes))?.modeId ?? modes[0].modeId
+  return {
+    collectionId,
+    axes,
+    modes,
+    variables,
+    alias: doc.alias,
+    modeId: (theme: Theme) => modeByTheme.get(themeKey(theme, axes))?.modeId ?? modes[0].modeId
+  }
+}
+
+export function buildVarContext(
+  graph: SceneGraph,
+  doc: PenDocument,
+  libraries: readonly PenLibraryVariables[] = []
+): VarContext {
+  const sources = [doc, ...libraries]
+  const ids = new Map(
+    sources.flatMap((source) =>
+      Object.keys(source.variables ?? {}).map((name) => [name, generateId()] as const)
+    )
+  )
+  const groups = sources.map((source) => addSourceCollection(graph, source, ids))
+  const groupsById = new Map(groups.map((group) => [group.collectionId, group]))
+  const axes = groups.flatMap((group) => group.axes)
+  const byName = new Map(
+    groups.flatMap((group) => group.variables.map((variable) => [variable.name, variable] as const))
+  )
+  const byId = new Map(
+    groups.flatMap((group) => group.variables.map((variable) => [variable.id, variable] as const))
+  )
+  for (const group of groups) {
+    if (!group.alias) continue
+    for (const variable of group.variables) {
+      const values: Record<string, PenVariableScalar> = {}
+      for (const mode of group.modes) {
+        const value = libraryVariableValue(variable.valuesByMode[mode.modeId], (id) => byId.get(id))
+        if (value !== undefined) values[mode.name] = value
+      }
+      variable.pluginData = withPluginData([], OPEN_PENCIL_PLUGIN_DATA.penLibraryVariable, {
+        name: variable.name,
+        type: variable.type,
+        values
+      })
+    }
+  }
+  let current: Theme = {}
 
   /** A variable's value in the current theme, following aliases. */
   function resolve(ref: string): VariableValue | undefined {
     let variable = byName.get(varName(ref))
     for (let hops = 0; variable && hops <= byName.size; hops++) {
-      const value = variable.valuesByMode[modeId()]
+      const mode = groupsById.get(variable.collectionId)?.modeId(current)
+      const value = mode === undefined ? undefined : variable.valuesByMode[mode]
       if (typeof value !== 'object' || !('aliasId' in value)) return value
       variable = byId.get(value.aliasId)
     }
@@ -243,7 +320,6 @@ export function buildVarContext(graph: SceneGraph, doc: PenDocument): VarContext
   }
 
   return {
-    collectionId,
     byName,
     resolveColor(ref) {
       const value = resolve(ref)
@@ -274,6 +350,14 @@ export function buildVarContext(graph: SceneGraph, doc: PenDocument): VarContext
         current = outer
       }
     },
-    modeId
+    selectedModes(theme) {
+      return Object.fromEntries(
+        groups.flatMap((group) =>
+          group.axes.some(([axis, values]) => values.includes(theme[axis]))
+            ? [[group.collectionId, group.modeId(current)]]
+            : []
+        )
+      )
+    }
   }
 }

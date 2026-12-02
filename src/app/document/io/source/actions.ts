@@ -16,6 +16,7 @@ export function createDocumentSourceActions(options: DocumentSourceOptions) {
   const autosave = createSourceAutosave(saving)
   return {
     ...createSourceIdentityActions(context),
+    isNativeSourceUnchanged: context.nativeSource.isUnchanged,
     ...createSourceExternalSaves(saving),
     disposeDocumentIO: () => disposeSource(context, autosave),
     saveFigFile: (beforeWrite?: () => void) =>
@@ -26,6 +27,7 @@ export function createDocumentSourceActions(options: DocumentSourceOptions) {
       ),
     saveFigFileAs: () =>
       context.queue.serialize(() => context.queue.userSave(fileSaves.saveFigFileAs)),
+    getPendingSave: context.queue.getPendingSave,
     lastSaveFailed: context.queue.lastFailure,
     savePermissionFailure: context.queue.permissionFailure,
     dismissSavePermissionFailure: context.queue.dismissPermissionFailure,

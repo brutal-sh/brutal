@@ -3,7 +3,9 @@ use crate::menu::{install_app_menu, NativeMenuInputs};
 #[cfg(feature = "native-test")]
 use crate::system;
 #[cfg(target_os = "macos")]
-use crate::system::window::show_main_window;
+use crate::system::window::{
+    fit_main_window_to_displays, position_main_window_controls, show_main_window,
+};
 use tauri::{Emitter, Manager};
 
 pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
@@ -31,10 +33,33 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
         }));
     }
 
+    #[cfg(target_os = "macos")]
+    {
+        use crate::network::browser::document_html::{
+            serve, CanvasDocumentHtml, DocumentHtml, SCHEME,
+        };
+        builder = builder
+            .manage(DocumentHtml::default())
+            .manage(CanvasDocumentHtml::default())
+            .register_asynchronous_uri_scheme_protocol(SCHEME, serve)
+            .on_page_load(|view, payload| {
+                if view.label() == "main"
+                    && payload.event() == tauri::webview::PageLoadEvent::Finished
+                {
+                    let _ = crate::system::document_drop::install(view);
+                }
+            });
+    }
     builder.plugin(tauri_plugin_deep_link::init())
 }
 
 pub(crate) fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "macos")]
+    {
+        fit_main_window_to_displays(app.handle());
+        position_main_window_controls(app.handle());
+    }
+
     launch::queue_open_paths(app.handle(), args::startup_open_paths());
 
     use tauri_plugin_deep_link::DeepLinkExt;
@@ -79,6 +104,37 @@ pub(crate) fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::
 
 pub(crate) fn on_event(_app: &tauri::AppHandle, event: tauri::RunEvent) {
     match event {
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: tauri::WindowEvent::Destroyed,
+            ..
+        } if label == "main" => {
+            crate::network::browser::popups::close_all(_app);
+            #[cfg(target_os = "macos")]
+            _app.state::<crate::network::browser::document_html::DocumentHtml>()
+                .shutdown();
+            #[cfg(target_os = "macos")]
+            _app.state::<crate::network::browser::document_html::CanvasDocumentHtml>()
+                .shutdown();
+        }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Exit => {
+            _app.state::<crate::network::browser::worktrees::WorktreePreviews>()
+                .shutdown();
+        }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::WindowEvent { label, event, .. }
+            if label == "main"
+                && matches!(
+                    event,
+                    tauri::WindowEvent::Resized(_)
+                        | tauri::WindowEvent::Focused(_)
+                        | tauri::WindowEvent::ScaleFactorChanged { .. }
+                        | tauri::WindowEvent::ThemeChanged(_)
+                ) =>
+        {
+            position_main_window_controls(_app);
+        }
         #[cfg(all(target_os = "macos", not(feature = "native-test")))]
         tauri::RunEvent::Ready => {
             // The updater starts the new binary directly, without a Finder reopen event.

@@ -8,6 +8,7 @@ import {
   type PenIconSource,
   type PenNode
 } from '@open-pencil/pen'
+import type { VectorNetwork } from '@open-pencil/scene-graph'
 import { getNodeLocalMatrix } from '@open-pencil/scene-graph/coordinate'
 import Matrix from '@open-pencil/scene-graph/matrix'
 
@@ -365,9 +366,9 @@ describe('parsePenFile — paths sized by layout', () => {
     expect(extent(copy)).toEqual({ width: 16, height: 16 })
   })
 
-  test('draws a filling path at the size a second layout gives it', () => {
+  test('redraws a filling path after reflow and retains geometry for unchanged paths', () => {
     // Fitting the group to its 40 wide layer lays the row out again, widening the path.
-    const graph = parseLayoutDocument([
+    const children: PenNode[] = [
       {
         id: 'row',
         type: 'frame',
@@ -388,13 +389,33 @@ describe('parsePenFile — paths sized by layout', () => {
             height: 50
           }
         ]
+      },
+      {
+        id: 'fixed',
+        type: 'path',
+        geometry: 'M0 0H10V10H0Z',
+        viewBox: [0, 0, 10, 10],
+        width: 60,
+        height: 25
       }
-    ])
+    ]
+    let fixedBeforeReflow: VectorNetwork | null | undefined
+    const graph = parsePenFile(JSON.stringify({ version: '2.17', children }), {
+      layout(graph) {
+        fixedBeforeReflow = graph.getNode('fixed')?.vectorNetwork
+        layoutAuthoredNodes(
+          graph,
+          graph.getPages().map((page) => page.id)
+        )
+      }
+    })
 
     const line = graph.getNode('line')
     const xs = line?.vectorNetwork?.vertices.map((vertex) => vertex.x) ?? []
     expect(line?.width).toBe(160)
     expect(Math.max(...xs)).toBe(160)
+    expect(fixedBeforeReflow).toBeTruthy()
+    expect(graph.getNode('fixed')?.vectorNetwork).toBe(fixedBeforeReflow)
   })
 })
 

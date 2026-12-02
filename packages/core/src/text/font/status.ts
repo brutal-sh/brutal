@@ -1,6 +1,7 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 
 import { DEFAULT_FONT_FAMILY } from '#core/constants'
+import { documentFontScope, documentFontSource } from '#core/text/font/document'
 import type { FontLoadedSource, FontUnavailableReason } from '#core/text/font/sources'
 import { fontManager, type FontManager } from '#core/text/fonts'
 import { collectNodeFontFaces } from '#core/text/requirements'
@@ -8,6 +9,7 @@ import { collectNodeFontFaces } from '#core/text/requirements'
 export type FontFaceStatus = 'available' | 'substituted' | 'unresolved'
 
 export interface DocumentFontFaceStatus {
+  library?: string
   family: string
   style: string
   status: FontFaceStatus
@@ -26,14 +28,11 @@ export interface DocumentFontStatus {
 }
 
 interface MutableFontFaceUse {
+  scope?: string
   family: string
   style: string
   nodeIds: Set<string>
   nodeNames: Set<string>
-}
-
-function faceKey(family: string, style: string): string {
-  return `${family}\0${style}`
 }
 
 /** The text nodes under each root, and each root that is itself text. */
@@ -49,9 +48,11 @@ function rootTextNodes(graph: SceneGraph, rootIds: readonly string[]): SceneNode
 function collectFaceUses(graph: SceneGraph, rootIds: readonly string[]): MutableFontFaceUse[] {
   const uses = new Map<string, MutableFontFaceUse>()
   for (const node of rootTextNodes(graph, rootIds)) {
+    const scope = documentFontScope(node)
     for (const { family, style } of collectNodeFontFaces(node)) {
-      const key = faceKey(family, style)
+      const key = JSON.stringify([scope, family, style])
       const use = uses.get(key) ?? {
+        scope,
         family,
         style,
         nodeIds: new Set<string>(),
@@ -65,10 +66,19 @@ function collectFaceUses(graph: SceneGraph, rootIds: readonly string[]): Mutable
   return [...uses.values()]
 }
 
-function faceStatus(use: MutableFontFaceUse, manager: FontManager): DocumentFontFaceStatus {
-  const exactSource = manager.loadedFontSource(use.family, use.style)
+function faceStatus(
+  graph: SceneGraph,
+  use: MutableFontFaceUse,
+  manager: FontManager
+): DocumentFontFaceStatus {
+  const linked = documentFontSource(graph, use.family, use.style, use.scope)
+  let exactSource: FontLoadedSource | null = null
+  if (linked === undefined) exactSource = manager.loadedFontSource(use.family, use.style)
+  else if (linked) exactSource = 'registered'
+  const library = use.scope ? { library: use.scope } : {}
   if (exactSource) {
     return {
+      ...library,
       family: use.family,
       style: use.style,
       status: 'available',
@@ -80,8 +90,9 @@ function faceStatus(use: MutableFontFaceUse, manager: FontManager): DocumentFont
     }
   }
 
-  if (manager.isLoaded(use.family)) {
+  if (linked === undefined && manager.isLoaded(use.family)) {
     return {
+      ...library,
       family: use.family,
       style: use.style,
       status: 'substituted',
@@ -95,6 +106,7 @@ function faceStatus(use: MutableFontFaceUse, manager: FontManager): DocumentFont
 
   const defaultSource = manager.loadedFontSource(DEFAULT_FONT_FAMILY, 'Regular')
   return {
+    ...library,
     family: use.family,
     style: use.style,
     status: defaultSource ? 'substituted' : 'unresolved',
@@ -113,7 +125,7 @@ export function documentFontStatus(
 ): DocumentFontStatus {
   const roots = typeof rootIds === 'string' ? [rootIds] : rootIds
   const faces = collectFaceUses(graph, roots)
-    .map((use) => faceStatus(use, manager))
+    .map((use) => faceStatus(graph, use, manager))
     .sort((a, b) => a.family.localeCompare(b.family) || a.style.localeCompare(b.style))
   const issues = faces.filter((face) => face.status !== 'available')
   return { faithful: issues.length === 0, faces, issues }

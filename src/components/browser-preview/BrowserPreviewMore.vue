@@ -25,12 +25,21 @@ const { prepare, zoom } = defineProps<{
   fixed: boolean
   disabled: boolean
   pageAvailable: boolean
+  clearAvailable?: boolean
+  worktreeAvailable?: boolean
   prepare: () => Promise<boolean>
 }>()
-const emit = defineEmits<{ zoom: [value: number]; clear: []; external: [] }>()
+const emit = defineEmits<{ zoom: [value: number]; clear: []; external: []; worktree: [] }>()
 const open = ref(false)
 let revision = 0
 let disposed = false
+const worktreeRequested = ref(false)
+function openWorktreeAfterMenu(event: Event) {
+  if (!worktreeRequested.value) return
+  worktreeRequested.value = false
+  event.preventDefault()
+  emit('worktree')
+}
 async function setOpen(value: boolean) {
   const request = ++revision
   if (!value) {
@@ -68,6 +77,7 @@ const menu = useMenuUI({
         align="end"
         :side-offset="4"
         :class="menu.content"
+        @close-auto-focus="openWorktreeAfterMenu"
       >
         <DropdownMenuItem
           :class="menu.item"
@@ -116,13 +126,23 @@ const menu = useMenuUI({
           >Reset Zoom to 100%</DropdownMenuItem
         >
         <DropdownMenuSeparator :class="menu.separator" />
-        <DropdownMenuItem :class="menu.item" :disabled="!pageAvailable" @select="emit('clear')"
+        <DropdownMenuItem
+          :class="menu.item"
+          :disabled="!pageAvailable || clearAvailable === false"
+          @select="emit('clear')"
           >Empty Cache and Reload</DropdownMenuItem
         >
         <DropdownMenuSeparator :class="menu.separator" />
         <DropdownMenuItem :class="menu.item" :disabled="!pageAvailable" @select="emit('external')"
           >Open in System Browser</DropdownMenuItem
         >
+        <DropdownMenuItem
+          v-if="worktreeAvailable"
+          :class="menu.item"
+          @select="worktreeRequested = true"
+        >
+          Worktree preview…
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenuPortal>
   </DropdownMenuRoot>

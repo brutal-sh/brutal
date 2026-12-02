@@ -166,6 +166,25 @@ describe('text faces', () => {
     expect(light('Faces Test Mixed')).toEqual(light('Faces Test Variable Only'))
   })
 
+  test('uses the numerically matched font file for an in-between weight', async () => {
+    const ck = await getCanvasKit()
+    const fontProvider = ck.TypefaceFontProvider.Make()
+    fontManager.attachProvider(ck, fontProvider)
+    const fontFamily = 'Faces Test Numeric Weight'
+    await fontManager.markLoaded(fontFamily, 'Regular', await fixtureFont('InterRegular-Faces.ttf'))
+    await fontManager.markLoaded(fontFamily, 'Medium', await fixtureFont('InterVariable-Latin.ttf'))
+
+    const face = (fontWeight: number) =>
+      drawn(ck, fontProvider, {
+        fontFamily,
+        fontWeight,
+        italic: false,
+        fontVariations: [{ axis: 'wght', value: 500 }]
+      })
+    // With these loaded faces, CSS matching for 430 tries 500 before 400.
+    expect(Bun.hash(face(430))).toBe(Bun.hash(face(500)))
+  })
+
   test('draws a style from the file that replaced the one it loaded first', async () => {
     // A web font fetched again for more characters replaces the file the style loaded first,
     // which stays registered under the family's name ahead of it.

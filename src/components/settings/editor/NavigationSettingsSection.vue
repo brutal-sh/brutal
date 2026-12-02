@@ -6,7 +6,7 @@ import { useI18n } from '@open-pencil/vue/i18n'
 import {
   appPreferences,
   DEFAULT_APP_PREFERENCES,
-  updateZoomSpeed,
+  updateNavigationPreferences,
   ZOOM_SPEEDS,
   type ZoomSpeed
 } from '@/app/settings/preferences/store'
@@ -14,16 +14,23 @@ import SettingsGroup from '@/components/settings/layout/SettingsGroup.vue'
 import SettingsRow from '@/components/settings/layout/SettingsRow.vue'
 import SettingsSection from '@/components/settings/layout/SettingsSection.vue'
 import AppSelect from '@/components/ui/select/AppSelect.vue'
+import AppSwitch from '@/components/ui/toggle/AppSwitch.vue'
 
 const { locale, settings } = useI18n()
 const selectUI = { trigger: 'w-full sm:w-52' }
 
 const zoomSpeed = computed<ZoomSpeed>({
   get: () => appPreferences.value.navigation.zoomSpeed,
-  set: updateZoomSpeed
+  set: (value) => updateNavigationPreferences({ zoomSpeed: value })
 })
 
-const defaultZoomSpeed = DEFAULT_APP_PREFERENCES.navigation.zoomSpeed
+const panMomentum = computed({
+  get: () => appPreferences.value.navigation.panMomentum,
+  set: (value: boolean) => updateNavigationPreferences({ panMomentum: value })
+})
+
+const { zoomSpeed: defaultZoomSpeed, panMomentum: defaultPanMomentum } =
+  DEFAULT_APP_PREFERENCES.navigation
 
 const zoomSpeedOptions = computed(() => {
   const format = new Intl.NumberFormat(locale.value)
@@ -50,6 +57,15 @@ const zoomSpeedOptions = computed(() => {
           :ui="selectUI"
           data-test-id="settings-zoom-speed"
         />
+      </SettingsRow>
+      <SettingsRow
+        as="label"
+        :label="settings.panMomentum"
+        :description="settings.panMomentumDescription"
+        :modified="panMomentum !== defaultPanMomentum"
+        @reset="panMomentum = defaultPanMomentum"
+      >
+        <AppSwitch v-model="panMomentum" :label="settings.panMomentum" />
       </SettingsRow>
     </SettingsGroup>
   </SettingsSection>

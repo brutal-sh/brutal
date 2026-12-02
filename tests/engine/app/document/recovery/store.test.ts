@@ -56,7 +56,7 @@ describe('document recovery store', () => {
     })
     const stored = await store.read('recovery-1')
     expect(stored?.figBytes).toEqual(new Uint8Array([1, 2, 3]))
-    expect(stored?.figBytes.buffer.byteLength).toBe(3)
+    expect(stored?.figBytes?.buffer.byteLength).toBe(3)
   })
 
   test('retention marks only the chosen file backup and keeps its bytes', async () => {
@@ -87,8 +87,8 @@ describe('document recovery store', () => {
     input[0] = 99
 
     const first = await store.read('one')
-    expect(first?.figBytes[0]).toBe(1)
-    if (first) first.figBytes[0] = 88
-    expect((await store.read('one'))?.figBytes[0]).toBe(1)
+    expect(first?.figBytes?.[0]).toBe(1)
+    if (first?.figBytes) first.figBytes[0] = 88
+    expect((await store.read('one'))?.figBytes?.[0]).toBe(1)
   })
 })

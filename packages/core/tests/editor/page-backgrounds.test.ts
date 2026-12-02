@@ -102,6 +102,25 @@ describe('editor page backgrounds', () => {
       editor.dispose()
     }
   })
+
+  test('recovery writes keep authored colors and leave theme-dependent pages unset', async () => {
+    const graph = importedGraph()
+    graph.addPage('Theme-dependent')
+    const options = { preserveUnsetPageBackgrounds: true }
+    const reopened = await parseFigFile((await exportFigFile(graph, options)).slice().buffer)
+    const [customPage, themePage] = reopened.getPages()
+    expect(customPage.source.fig.rawNodeFields.backgroundColor).toEqual(navy)
+    expect(themePage.source.fig.rawNodeFields.backgroundColor).toBeUndefined()
+    expect(themePage.source.fig.rawNodeFields.backgroundPaints).toBeUndefined()
+
+    reopened.updateNode(themePage.id, { name: 'Renamed during recovery' })
+    const patched = await parseFigFile((await exportFigFile(reopened, options)).slice().buffer)
+    const [patchedCustomPage, patchedThemePage] = patched.getPages()
+    expect(patchedCustomPage.source.fig.rawNodeFields.backgroundColor).toEqual(navy)
+    expect(patchedThemePage.name).toBe('Renamed during recovery')
+    expect(patchedThemePage.source.fig.rawNodeFields.backgroundColor).toBeUndefined()
+    expect(patchedThemePage.source.fig.rawNodeFields.backgroundPaints).toBeUndefined()
+  })
 })
 
 // Recorded in Figma desktop 126: a page made in the dark theme is #1E1E1E, in the light one #F5F5F5.
@@ -120,6 +139,31 @@ describe('new page backgrounds follow the interface theme', () => {
       expect(editor.state.pageColor).toEqual(dark)
       editor.state.theme = 'light'
       await editor.switchPage(editor.addPage())
+      expect(editor.state.pageColor).toEqual(light)
+    } finally {
+      editor.dispose()
+    }
+  })
+
+  test('editor pages can follow theme switches until the user paints them', async () => {
+    const graph = new SceneGraph()
+    const first = graph.getPages()[0]
+    const state = createDefaultEditorState(first.id)
+    state.theme = 'dark'
+    const editor = createEditor({ graph, state, storeDefaultPageBackground: false })
+    try {
+      expect(editor.state.pageColor).toEqual(dark)
+      editor.setInterfaceTheme('light')
+      expect(editor.state.pageColor).toEqual(light)
+
+      await editor.switchPage(editor.addPage('Second'))
+      editor.setInterfaceTheme('dark')
+      expect(editor.state.pageColor).toEqual(dark)
+      editor.setPageColor(red)
+
+      editor.setInterfaceTheme('light')
+      expect(editor.state.pageColor).toEqual(red)
+      await editor.switchPage(first.id)
       expect(editor.state.pageColor).toEqual(light)
     } finally {
       editor.dispose()

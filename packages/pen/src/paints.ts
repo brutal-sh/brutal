@@ -142,14 +142,13 @@ function convertImagePaint(
   node: SceneNode | undefined,
   images: PenImages | undefined
 ): Fill | null {
-  const source = paint
-  const image = source.url ? images?.get(source.url) : undefined
-  if (!image) return null
   const box = { width: node?.width ?? 0, height: node?.height ?? 0 }
+  const fill = imagePaint(paint, images, box, resolveNumber(paint.opacity, ctx, 1))
+  if (!fill) return null
   return {
-    ...imagePaint(source, image, box, resolveNumber(source.opacity, ctx, 1)),
-    visible: resolveBoolean(source.enabled, ctx),
-    blendMode: mapBlendMode(source.blendMode)
+    ...fill,
+    visible: resolveBoolean(paint.enabled, ctx),
+    blendMode: mapBlendMode(paint.blendMode)
   }
 }
 
@@ -235,6 +234,7 @@ export interface PenStrokeFields {
   alignment: string | undefined
   cap: string | undefined
   join: string | undefined
+  dashPattern: PenNode['strokeDash']
 }
 
 export function isLegacyStroke(stroke: PenNode['stroke']): stroke is PenLegacyStroke {
@@ -249,7 +249,8 @@ export function strokeFields(pen: PenOverride, base?: PenStrokeFields): PenStrok
       width: pen.stroke.thickness,
       alignment: pen.stroke.align,
       cap: pen.stroke.cap,
-      join: pen.stroke.join
+      join: pen.stroke.join,
+      dashPattern: pen.strokeDash
     }
   }
   return {
@@ -257,7 +258,8 @@ export function strokeFields(pen: PenOverride, base?: PenStrokeFields): PenStrok
     width: pen.strokeWidth ?? base?.width,
     alignment: pen.strokeAlignment ?? base?.alignment,
     cap: pen.strokeLinecap ?? base?.cap,
-    join: pen.strokeLinejoin ?? base?.join
+    join: pen.strokeLinejoin ?? base?.join,
+    dashPattern: pen.strokeDash ?? base?.dashPattern
   }
 }
 
@@ -310,6 +312,6 @@ export function applyStroke(
     align,
     cap,
     join,
-    dashPattern: []
+    dashPattern: [...(fields.dashPattern ?? [])]
   }))
 }

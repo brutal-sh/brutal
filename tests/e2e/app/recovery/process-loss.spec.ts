@@ -26,7 +26,8 @@ async function restoreAndSave(
   await expect(page.getByTestId('layers-item')).toHaveCount(2)
   expect(await readOwnedFile(page)).toEqual(original)
   await saveOriginal(page)
-  await expectRectangles(await readOwnedFile(page), 2)
+  const saved = await expectRectangles(await readOwnedFile(page), 2)
+  expect(saved.map(({ id }) => id)).toContain('original')
   canvas.assertNoErrors()
 }
 

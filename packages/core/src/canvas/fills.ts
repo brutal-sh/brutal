@@ -9,6 +9,7 @@ import { fragmentShaderOf, shaderOfPaint } from '@open-pencil/scene-graph/shader
 import { figmaBlendModeToSkia } from './blend'
 import { makeDiamondGradient } from './gradients/diamond'
 import { applyMeshFill } from './gradients/mesh'
+import { applyInvalidImagePattern } from './images/invalid-pattern'
 import { previewEdge } from './images/previews'
 import type { SkiaRenderer } from './renderer'
 import { drawOutline, withNodeOutline } from './shapes'
@@ -101,7 +102,7 @@ export function applyFill(
     return r.applyGradientFill(fill, node, graph)
   }
 
-  if (fill.type === 'IMAGE' && fill.imageHash) {
+  if (fill.type === 'IMAGE') {
     return r.applyImageFill(fill, node, graph)
   }
 
@@ -445,7 +446,8 @@ export function applyImageFill(
   paint: Paint = r.fillPaint
 ): boolean {
   const hash = fill.imageHash
-  if (!hash) return false
+  if (!hash)
+    return fill.imageSource?.unavailable === 'invalid' && applyInvalidImagePattern(r, paint)
   const live = r.liveImages.get(hash)
   if (live?.surface === r.surface) return setImageShader(r, fill, node, live.image, paint)
   const preview = r.viewportImageRendering

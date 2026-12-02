@@ -84,6 +84,7 @@ export { createDefaultEditorState } from './state'
 export function createEditor(options?: EditorOptions) {
   let _graph = options?.graph ?? new SceneGraph()
   const skipInitialGraphSetup = options?.skipInitialGraphSetup ?? false
+  const storeDefaultPageBackground = options?.storeDefaultPageBackground ?? true
   const undo = new UndoManager({ onChange: () => emitEditorEvent('history:changed') })
   const _loadFont = options?.loadFont ?? fontManager.loadFont.bind(fontManager)
   const _getViewportSize =
@@ -237,16 +238,18 @@ export function createEditor(options?: EditorOptions) {
     emitEditorEvent
   })
 
-  if (!skipInitialGraphSetup) {
+  function initializeGraph() {
+    if (skipInitialGraphSetup) return
     subscribeToGraph()
     // A new document's first page takes Figma's background for the interface theme the app gives;
     // a page that already has one keeps it.
     const firstPage = _graph.getPages()[0]
-    if (options?.state?.theme && !hasStoredBackground(firstPage)) {
+    if (storeDefaultPageBackground && options?.state?.theme && !hasStoredBackground(firstPage)) {
       setDefaultPageBackground(_graph, firstPage, options.state.theme)
       options.state.pageColor = getPageColor(firstPage)
     }
   }
+  initializeGraph()
 
   // Build the shared context
   const ctx: EditorContext = {
@@ -255,6 +258,7 @@ export function createEditor(options?: EditorOptions) {
     },
     set graph(g) {
       _graph = g
+      for (const renderer of _renderers) renderer.fontGraph = g
     },
     undo,
     state,
@@ -285,7 +289,7 @@ export function createEditor(options?: EditorOptions) {
   const viewport = createViewportActions(ctx)
   const selection = createSelectionActions(ctx)
   const shaderFrames = createShaderFrames(ctx, options)
-  const pages = createPageActions(ctx, shaderFrames)
+  const pages = createPageActions(ctx, shaderFrames, storeDefaultPageBackground)
   const guides = createGuideActions(ctx)
   const designIssues = createDesignIssueActions(ctx)
   const structure = createStructureActions(ctx)
@@ -358,6 +362,7 @@ export function createEditor(options?: EditorOptions) {
   function setCanvasKit(ck: CanvasKit, renderer: SkiaRenderer) {
     _ck = ck
     _renderer = renderer
+    renderer.fontGraph = _graph
     _renderers.add(renderer)
     _textEditor ??= new TextEditor(ck)
     uninstallTextMeasurer?.()
@@ -386,6 +391,7 @@ export function createEditor(options?: EditorOptions) {
     nodes.cancelNodePreviews()
     undo.discardBatches()
     _graph = newGraph
+    for (const renderer of _renderers) renderer.fontGraph = newGraph
     pendingTextLayout.clear()
     subscribeToGraph()
     const previousPageId = state.currentPageId

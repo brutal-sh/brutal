@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Fill, SceneNode } from '@open-pencil/scene-graph'
 import { colorToHexRaw } from '@open-pencil/scene-graph/color'
-import type { Color } from '@open-pencil/scene-graph/primitives'
+import type { Color, Size } from '@open-pencil/scene-graph/primitives'
 import { shaderOfPaint } from '@open-pencil/scene-graph/shaders'
 import { resolvedPaintBindings } from '@open-pencil/scene-graph/variables'
 import { useColorBindingProvider } from '@open-pencil/vue/controls/binding-provider'
@@ -85,6 +85,10 @@ function displayFill(
   if (fill.type === 'GRADIENT_MESH' && node)
     return resolvedPaintBindings(store.graph, node).fills?.[index] ?? fill
   return fill.type === 'SOLID' && resolvedColor ? { ...fill, color: resolvedColor } : fill
+}
+
+function startCrop(nodeId: string, index: number, image: Size, restoreFocus: () => void) {
+  store.imageCrop.start(nodeId, index, image, restoreFocus)
 }
 
 function updatePickerFill(
@@ -177,6 +181,12 @@ function updateSolidColor(
                   :okhcl="createFillOkhclAdapter(okhcl, activeNode, index)"
                   :shader="fillShader(activeNode, fill)"
                   :layer-size="selectedNodeIds.length === 1 ? activeNode : null"
+                  :edit-crop="
+                    selectedNodeIds.length === 1 && activeNode && !activeNode.locked
+                      ? (image, restoreFocus) =>
+                          startCrop(activeNode.id, index, image, restoreFocus)
+                      : undefined
+                  "
                   :keep-open="gradients.pressesHandle"
                   :mesh-points="
                     gradients.meshOptions(gradients.target(selectedNodeIds, 'fills', index)).points

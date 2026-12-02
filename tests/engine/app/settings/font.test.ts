@@ -16,8 +16,9 @@ function actions(overrides: Partial<FontSettingsActions> = {}): FontSettingsActi
     localFontAccessState() {
       return accessState
     },
-    async predownloadFallbackFonts() {
-      return undefined
+    predownloadFallbackFonts: () => Promise.resolve(),
+    async fallbackPackStatus() {
+      return { count: 0, byteLength: 0, missing: ['cjk', 'arabic'], updatedAt: null }
     },
     async requestLocalFontAccess() {
       accessState = 'granted'
@@ -62,9 +63,12 @@ describe('useFontSettings', () => {
         async predownloadFallbackFonts() {
           calls.push('download')
         },
+        async fallbackPackStatus() {
+          return { count: 5, byteLength: 50_563_432, missing: [], updatedAt: 1_700_000_000_000 }
+        },
         async downloadedFontCacheSummary() {
           calls.push('summary')
-          return { count: 3, byteLength: 3_145_728, updatedAt: null }
+          return { count: 0, byteLength: 0, updatedAt: null }
         }
       })
     )
@@ -72,9 +76,53 @@ describe('useFontSettings', () => {
     await settings.downloadFallbacks()
 
     expect(calls).toEqual(['download', 'summary'])
-    expect(settings.cacheCount.value).toBe(3)
-    expect(settings.cacheSize.value).toBe('3.0 MB')
+    expect(settings.cacheCount.value).toBe(5)
+    expect(settings.cacheUpdatedLabel.value).not.toBe('Never')
+    expect(settings.fallbackDownloadState.value).toBe('downloaded')
     expect(settings.status.value).toBe('Fallback fonts downloaded.')
+  })
+
+  test('offers a retry if the Arabic pack is still missing after download', async () => {
+    const settings = useFontSettings(
+      actions({
+        async fallbackPackStatus() {
+          return {
+            count: 4,
+            byteLength: 49_718_756,
+            missing: ['arabic'],
+            updatedAt: 1_700_000_000_000
+          }
+        }
+      })
+    )
+
+    await settings.downloadFallbacks()
+
+    expect(settings.fallbackDownloadState.value).toBe('retry')
+    expect(settings.missingFallbackPacks.value).toEqual(['arabic'])
+    expect(settings.status.value).not.toBe('Fallback fonts downloaded.')
+  })
+
+  test('reads the installed state on reopen and resets it after clearing', async () => {
+    let installed = true
+    const settings = useFontSettings(
+      actions({
+        async fallbackPackStatus() {
+          return installed
+            ? { count: 5, byteLength: 50_563_432, missing: [], updatedAt: 1_700_000_000_000 }
+            : { count: 0, byteLength: 0, missing: ['cjk', 'arabic'], updatedAt: null }
+        },
+        async clearDownloadedFontCache() {
+          installed = false
+        }
+      })
+    )
+
+    await settings.refreshSummary()
+    expect(settings.fallbackDownloadState.value).toBe('downloaded')
+
+    await settings.clearCache()
+    expect(settings.fallbackDownloadState.value).toBe('download')
   })
 
   test('clears cache then refreshes cache summary', async () => {

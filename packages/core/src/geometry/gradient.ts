@@ -2,6 +2,7 @@ import type { GradientStop, GradientTransform } from '@open-pencil/scene-graph'
 import {
   applyGradientTransform,
   ellipticalGradientTransform,
+  hasUnskewedGradientAxes,
   invertGradientTransform,
   linearGradientTransform,
   type GradientFillType
@@ -113,8 +114,33 @@ function unit(p: Vector, width: number, height: number): Vector {
 }
 
 /**
- * The transform after dragging one handle to a point in the layer's pixels. Only that handle
- * moves, exactly with the pointer; Shift turns its direction in 15° steps and keeps its length.
+ * Move one ellipse radius in the layer's unit square and turn the other with it, keeping the
+ * untouched radius length. A .pen gradient stores two radii and one angle in this space.
+ */
+function moveUnskewedRadius(
+  original: GradientTransform,
+  toLayer: GradientTransform,
+  center: Vector,
+  target: Vector,
+  moveX: boolean
+): GradientTransform {
+  const dx = target.x - center.x
+  const dy = target.y - center.y
+  const radius = Math.hypot(dx, dy)
+  if (radius < 1e-9) return original
+  if (moveX) {
+    const scale = Math.hypot(toLayer.m01, toLayer.m11) / (2 * radius)
+    const radiusY = { x: center.x - dy * scale, y: center.y + dx * scale }
+    return ellipticalGradientTransform(center, target, radiusY)
+  }
+  const scale = Math.hypot(toLayer.m00, toLayer.m10) / (2 * radius)
+  const radiusX = { x: center.x + dy * scale, y: center.y - dx * scale }
+  return ellipticalGradientTransform(center, radiusX, target)
+}
+
+/**
+ * The transform after dragging one handle to a point in the layer's pixels. The dragged handle
+ * follows the pointer; Shift turns its direction in 15° steps and keeps its length.
  */
 export function moveGradientHandle(
   type: GradientFillType,
@@ -153,9 +179,23 @@ export function moveGradientHandle(
     )
   }
   const center = handles.center
+  const moveX = handle === 'radius-x' || handle === 'end'
+  if (type !== 'GRADIENT_DIAMOND' && (moveX || handle === 'radius-y')) {
+    const toLayer = invertGradientTransform(original)
+    if (hasUnskewedGradientAxes(toLayer)) {
+      const target = snapDirection(center, position, snap)
+      return moveUnskewedRadius(
+        original,
+        toLayer,
+        unit(center, width, height),
+        unit(target, width, height),
+        moveX
+      )
+    }
+  }
   let radiusX = handles.end
   let radiusY = handles.radiusY ?? center
-  if (handle === 'radius-x' || handle === 'end') {
+  if (moveX) {
     radiusX = snapDirection(center, position, snap)
     // The second axis turns with the first, as in Figma.
     const angle =

@@ -28,11 +28,12 @@ const messages = ref({
 function submission(ensureChat: () => Promise<Chat<UIMessage> | null>) {
   const reportError = mock(() => undefined)
   const openSetup = mock(() => undefined)
+  const editor = asDouble<EditorStore>({})
   const chat = useChatSubmission({
     chat: shallowRef<Chat<UIMessage> | null>(null),
     ensureChat,
     clearFailure: () => undefined,
-    getEditor: () => ({}) as EditorStore,
+    getEditor: () => editor,
     messages,
     reportError,
     openModelSettings: () => undefined,

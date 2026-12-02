@@ -29,6 +29,11 @@ export class FontResolver {
     return () => this.listeners.delete(listener)
   }
 
+  /** Drops a renderer's listener while leaving any shared font load running. */
+  removeConsumer(listener: FontResolutionSettled): void {
+    for (const entry of this.entries.values()) entry.callbacks.delete(listener)
+  }
+
   state(demand: FontResolutionDemand | string): FontResolutionSnapshot {
     const key = typeof demand === 'string' ? demand : demand.key
     return this.entries.get(key)?.snapshot ?? idleSnapshot(key)

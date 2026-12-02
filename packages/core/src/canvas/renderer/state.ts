@@ -1,6 +1,7 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
 
 import type { SkiaRenderer } from '#core/canvas/renderer'
+import { cancelSceneBackingBuild } from '#core/canvas/renderer/retained-backing/recording'
 import { changesShaping } from '#core/canvas/text/paragraph/inputs'
 import { AI_DONE_DURATION_MS } from '#core/constants'
 
@@ -11,8 +12,7 @@ export function invalidateScenePicture(r: SkiaRenderer): void {
   r.scenePictureFontGeneration = -1
   r.sceneBacking?.image.delete()
   r.sceneBacking = null
-  r.sceneBackingBuild?.surface.delete()
-  r.sceneBackingBuild = null
+  cancelSceneBackingBuild(r)
 }
 
 export function clearSubtreePictureCache(r: SkiaRenderer): void {

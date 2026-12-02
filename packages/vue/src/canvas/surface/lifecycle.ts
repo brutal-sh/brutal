@@ -20,6 +20,7 @@ import { createImagePreviewDecoder } from '#vue/canvas/surface/image-preview'
 import { useCanvasKitLoader } from '#vue/canvas/surface/kit-loader'
 import { createCanvasRenderLoop } from '#vue/canvas/surface/render-loop'
 import { useCanvasResizeObserver } from '#vue/canvas/surface/resize-observer'
+import { createFragmentEffectRenderer } from '#vue/canvas/surface/shader/effect'
 import { createShaderRasterizer } from '#vue/canvas/surface/shader/rasterizer'
 import type { UseCanvasOptions } from '#vue/canvas/surface/types'
 import { editorMessages } from '#vue/i18n/messages/editor'
@@ -30,6 +31,7 @@ type SurfaceManagerState = {
   glHandle: CanvasGLHandle | null
   /** The canvas the WebGL context belongs to, kept until the context is released. */
   glCanvas: HTMLCanvasElement | null
+  softwareCanvas: HTMLCanvasElement | null
   presentation: PresentationColorSpace | null
 }
 
@@ -53,10 +55,12 @@ export function createCanvasSurfaceManager({
     glContext: null,
     glHandle: null,
     glCanvas: null,
+    softwareCanvas: null,
     presentation: null
   }
   let sceneBackingRenderTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
+  const fragmentEffects = createFragmentEffectRenderer()
 
   // The scene of an editing canvas shows an empty sticky note's placeholder, and every layer an
   // empty connector label's while it is typed into, as the overlays draw the text being edited,
@@ -87,7 +91,7 @@ export function createCanvasSurfaceManager({
     renderer.imagePreviews.setDecoder(createImagePreviewDecoder())
     renderer.presentationColorSpace = state.presentation ?? 'srgb'
     renderer.tracksSceneSettlement = options?.layer !== 'overlays'
-    renderer.tiledSceneEnabled = options?.sceneRenderer === 'tiled'
+    renderer.tiledSceneEnabled = !state.softwareCanvas && options?.sceneRenderer === 'tiled'
     showPlaceholders(renderer)
     editor.setCanvasKit(renderer.ck, renderer)
     // The scene surface draws shader frames; an overlay surface has none to draw.
@@ -111,6 +115,33 @@ export function createCanvasSurfaceManager({
     state.glCanvas = null
   }
 
+  function makeSoftwareSurface(ck: CanvasKit, canvas: HTMLCanvasElement) {
+    // CanvasKit's software surface needs a 2D context on this same canvas.
+    return canvas.getContext('2d') ? ck.MakeSWCanvasSurface(canvas) : null
+  }
+
+  function makeCanvasSurface(ck: CanvasKit, canvas: HTMLCanvasElement) {
+    const result =
+      state.softwareCanvas === canvas
+        ? null
+        : makeGLSurface(ck, canvas, options, null, editor.graph.documentColorSpace)
+    state.glContext = result?.glContext ?? null
+    state.glHandle = result?.glHandle ?? null
+    state.glCanvas = state.glHandle === null ? null : canvas
+
+    if (result?.surface) {
+      state.softwareCanvas = null
+      state.presentation = result.presentation
+      return result.surface
+    }
+
+    const surface = makeSoftwareSurface(ck, canvas)
+    state.softwareCanvas = surface ? canvas : null
+    releaseGLContext()
+    state.presentation = surface ? 'srgb' : null
+    return surface
+  }
+
   function createSurface(
     canvas: HTMLCanvasElement,
     { reloadFonts = false }: { reloadFonts?: boolean } = {}
@@ -126,27 +157,19 @@ export function createCanvasSurfaceManager({
 
     sizeCanvas(canvas, editor, options?.onViewportResize)
 
-    const result = makeGLSurface(
-      ck,
-      canvas,
-      options,
-      state.glContext,
-      editor.graph.documentColorSpace
-    )
-    state.glContext = result.glContext
-    state.glHandle = result.glHandle
-    state.glCanvas = result.glHandle === null ? null : canvas
-    state.presentation = result.presentation
-    options?.onPresentation?.(result.presentation)
-    const surface = result.surface
+    const surface = makeCanvasSurface(ck, canvas)
+    options?.onPresentation?.(state.presentation)
     if (!surface) {
-      canvas.dataset.surfaceError = 'webgl'
+      delete canvas.dataset.ready
+      canvas.dataset.surfaceError = 'unavailable'
       return false
     }
 
-    const glCtx = canvas.getContext('webgl2') ?? null
+    const glCtx = state.softwareCanvas ? null : canvas.getContext('webgl2')
     state.renderer = new SkiaRenderer(ck, surface, glCtx)
+    if (!state.softwareCanvas) state.renderer.fragmentEffectRenderer = fragmentEffects.draw
     configureRenderer(state.renderer)
+    delete canvas.dataset.surfaceError
     canvas.dataset.ready = '1'
 
     // When the surface is recreated after a resize fallback, destroyRenderer
@@ -175,28 +198,45 @@ export function createCanvasSurfaceManager({
   }
 
   function renderNow() {
-    if (!state.renderer || isDestroyed()) return
+    // The loader draws after fonts are ready. A resize or queued frame can arrive
+    // earlier, when drawing the scene would build caches that font loading invalidates.
+    const canvas = canvasRef.value
+    if (!state.renderer?.fontsLoaded || isDestroyed() || !canvas) return
+    // Initialization and resize can draw outside the animation-frame loop.
+    if (options?.shouldSuspendRender?.()) {
+      renderLoop.markDirty()
+      return
+    }
+    const width = canvas.clientWidth
+    const height = canvas.clientHeight
+    if (options?.prepareFrame?.(width, height) === false) {
+      renderLoop.markDirty()
+      return
+    }
     state.renderer.overlayObstacles = overlayObstacles()
     const view = options?.getRenderState?.() ?? editor.state
+    const layer = options?.layer ?? 'full'
     state.renderer.renderFromEditorState(
       view,
       editor.graph,
       editor.textEditor,
-      canvasRef.value?.clientWidth ?? 0,
-      canvasRef.value?.clientHeight ?? 0,
+      width,
+      height,
       shouldShowRulers(),
-      options?.layer ?? 'full',
+      layer,
       editor.isInteractiveEditing()
     )
     renderLoop.markRendered()
     options?.onFrame?.({ panX: view.panX, panY: view.panY, zoom: view.zoom })
     acknowledgePresentation()
     clearSceneBackingRenderTimer()
-    if (options?.layer === 'scene' && state.renderer.tiledScenePending) {
-      renderLoop.markDirty()
-    }
-    if (options?.layer === 'scene' && state.renderer.sceneBackingNeedsCrispRender) {
-      const delay = Math.max(0, state.renderer.sceneBackingPreviewUntil - performance.now())
+    if (layer === 'scene') scheduleSceneContinuation(state.renderer)
+  }
+
+  function scheduleSceneContinuation(renderer: SkiaRenderer) {
+    if (renderer.tiledScenePending) renderLoop.markDirty()
+    if (renderer.sceneBackingNeedsCrispRender) {
+      const delay = Math.max(0, renderer.sceneBackingPreviewUntil - performance.now())
       sceneBackingRenderTimer = setTimeout(() => renderLoop.markDirty(), delay)
     }
   }
@@ -215,6 +255,15 @@ export function createCanvasSurfaceManager({
     }
 
     sizeCanvas(canvas, editor, options?.onViewportResize)
+
+    if (state.softwareCanvas === canvas) {
+      const surface = makeSoftwareSurface(ck, canvas)
+      if (surface) {
+        state.renderer.replaceSurface(surface)
+        renderNow()
+      }
+      return
+    }
 
     const result = makeGLSurface(
       ck,
@@ -244,7 +293,7 @@ export function createCanvasSurfaceManager({
   function refreshPresentation() {
     if (isDestroyed()) return
     const canvas = canvasRef.value
-    if (!canvas) return
+    if (!canvas || state.softwareCanvas === canvas) return
     if (wantsWideGamut() === (state.presentation === 'display-p3')) return
     createSurface(canvas, { reloadFonts: true })
   }
@@ -258,7 +307,7 @@ export function createCanvasSurfaceManager({
   function destroy() {
     if (disposed) return
     disposed = true
-    const canvas = state.glCanvas ?? canvasRef.value
+    const canvas = state.glCanvas ?? state.softwareCanvas ?? canvasRef.value
     stopPlaceholders()
     stopPresentationRefresh()
     stopColorSpaceRefresh()
@@ -267,6 +316,7 @@ export function createCanvasSurfaceManager({
     if (state.renderer) editor.removeCanvasRenderer(state.renderer)
     state.renderer?.destroy()
     state.renderer = null
+    fragmentEffects.destroy()
     releaseGLContext()
     if (canvas) options?.onCanvasRelease?.(canvas)
   }
@@ -286,7 +336,6 @@ export function useCanvasSurfaceLifecycle({
   canvasRef,
   surface,
   setCanvasKit,
-  getCanvasKitValue,
   lifecycle,
   onReady,
   onFailed
@@ -294,12 +343,11 @@ export function useCanvasSurfaceLifecycle({
   canvasRef: Ref<HTMLCanvasElement | null>
   surface: ReturnType<typeof createCanvasSurfaceManager>
   setCanvasKit: (ck: CanvasKit | null) => void
-  getCanvasKitValue: () => CanvasKit | null
   lifecycle: { destroyed: boolean }
   onReady?: () => void
   onFailed?: (error: unknown) => void
 }) {
-  useCanvasKitLoader({
+  const { handleInitialSize } = useCanvasKitLoader({
     canvasRef,
     lifecycle,
     setCanvasKit,
@@ -312,7 +360,7 @@ export function useCanvasSurfaceLifecycle({
 
   const { cancelResize } = useCanvasResizeObserver({
     canvasRef,
-    getCanvasKitValue,
+    handleInitialSize,
     resizeCanvas: surface.resizeCanvas
   })
 

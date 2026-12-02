@@ -17,7 +17,7 @@ import {
 import { fillSchema } from '../paints/schema'
 import type { Rect } from '../primitives'
 import { scriptDefinitionSchema } from '../scripts/schema'
-import { shaderPaintSchema } from '../shaders/schema'
+import { fragmentShaderSchema, shaderPaintSchema } from '../shaders/schema'
 import { nodeStatusSchema, statusWorkflowSchema } from '../statuses/schema'
 import {
   MODE_ATTRIBUTE_PATTERN,
@@ -31,6 +31,7 @@ import {
   type TextDirection,
   type TokenUnit
 } from '../types'
+import { isDocumentRelativeBrowserAddress } from './browser-address'
 import {
   jsonPluginDataField,
   textPluginDataField,
@@ -148,13 +149,67 @@ const sourceLibraryPublicationSchema: v.GenericSchema<unknown, SourceLibraryPubl
   }
 )
 
+const fontCoordinateSchema = v.pipe(v.number(), v.finite())
+const documentFontDeclarationsSchema = v.array(
+  v.strictObject({
+    name: v.pipe(v.string(), v.nonEmpty()),
+    url: v.pipe(v.string(), v.nonEmpty()),
+    style: v.optional(v.picklist(['normal', 'italic'])),
+    weight: v.optional(
+      v.union([fontCoordinateSchema, v.tuple([fontCoordinateSchema, fontCoordinateSchema])])
+    ),
+    axes: v.optional(
+      v.array(
+        v.strictObject({
+          tag: v.pipe(v.string(), v.length(4)),
+          start: v.optional(fontCoordinateSchema),
+          end: v.optional(fontCoordinateSchema)
+        })
+      )
+    )
+  })
+)
+
+export type DocumentFontDeclaration = v.InferOutput<typeof documentFontDeclarationsSchema>[number]
+
+export function parseDocumentFontDeclarations(value: unknown) {
+  return v.safeParse(documentFontDeclarationsSchema, value)
+}
+
 /**
  * Every plugin-data entry OpenPencil writes under {@link OPEN_PENCIL_PLUGIN_ID}: state Figma's
  * format has no field for. Add a key here, never as a string elsewhere, so reading and writing
  * it share one schema.
  */
 export const OPEN_PENCIL_PLUGIN_DATA = {
+  authoredInstanceChildren: jsonPluginDataField(
+    'authoredInstanceChildren',
+    'content',
+    v.literal(true)
+  ),
+  slideOrder: jsonPluginDataField(
+    'brutal:slide-order',
+    'content',
+    v.pipe(v.number(), v.safeInteger(), v.minValue(0))
+  ),
+  slideOrderBasis: textPluginDataField('brutal:slide-order-basis', 'format', ['document']),
   script: jsonPluginDataField('script', 'content', scriptDefinitionSchema),
+  canvasBrowserUrl: jsonPluginDataField(
+    'brutal:canvas-browser-url',
+    'content',
+    v.pipe(
+      v.string(),
+      v.maxLength(16384),
+      v.union([
+        v.pipe(
+          v.string(),
+          v.url(),
+          v.check((address) => /^https?:\/\//i.test(address))
+        ),
+        v.pipe(v.string(), v.check(isDocumentRelativeBrowserAddress))
+      ])
+    )
+  ),
   note: jsonPluginDataField('note', 'content', noteDefinitionSchema),
   shaderSlots: jsonPluginDataField(
     'shaderSlots',
@@ -163,6 +218,22 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
       fills: v.array(v.nullable(v.object({ shader: shaderPaintSchema, image: v.string() }))),
       strokes: v.array(v.nullable(v.object({ shader: shaderPaintSchema, image: v.string() })))
     })
+  ),
+  shaderEffectSlots: jsonPluginDataField(
+    'shaderEffectSlots',
+    'format',
+    v.array(
+      v.object({
+        index: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+        shader: fragmentShaderSchema,
+        visible: v.boolean()
+      })
+    )
+  ),
+  penLayerBlurRadii: jsonPluginDataField(
+    'penLayerBlurRadii',
+    'format',
+    v.array(v.nullable(v.pipe(v.number(), v.finite(), v.minValue(0))))
   ),
   meshPaints: jsonPluginDataField(
     'meshPaints',
@@ -174,6 +245,76 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   ),
   paddingMode: textPluginDataField('paddingMode', 'bookkeeping', ['INDIVIDUAL']),
   mainAxisDistribution: textPluginDataField('mainAxisDistribution', 'content', ['SPACE_AROUND']),
+  mainAxisGapMode: textPluginDataField('mainAxisGapMode', 'content', ['MINIMUM']),
+  /** Opaque source file identity retained when an imported .pen document is saved again. */
+  penFileToken: jsonPluginDataField('penFileToken', 'format', v.string()),
+  penSchemaVersion: textPluginDataField('penSchemaVersion', 'format', ['2.26']),
+  penLibraryImports: jsonPluginDataField(
+    'penLibraryImports',
+    'format',
+    v.record(v.string(), v.string())
+  ),
+  penMissingLibraryImports: jsonPluginDataField(
+    'penMissingLibraryImports',
+    'format',
+    v.record(v.string(), v.string())
+  ),
+  /** Authored layer held by a placeholder while a dependency is unavailable. */
+  penMissingLibraryReference: jsonPluginDataField(
+    'penMissingLibraryReference',
+    'format',
+    v.object({
+      alias: v.string(),
+      source: v.string(),
+      dependency: v.optional(v.literal('layer-values')),
+      reference: v.record(v.string(), v.unknown())
+    })
+  ),
+  penMissingLibraryVariables: jsonPluginDataField(
+    'penMissingLibraryVariables',
+    'format',
+    v.record(v.string(), v.unknown())
+  ),
+  penLibraryLayerId: jsonPluginDataField('penLibraryLayerId', 'format', v.string()),
+  penLibraryFontScope: jsonPluginDataField('penLibraryFontScope', 'format', v.string()),
+  penLibraryFontDeclarations: jsonPluginDataField(
+    'penLibraryFontDeclarations',
+    'format',
+    v.record(v.string(), documentFontDeclarationsSchema)
+  ),
+  /** The original Pen theme condition for each mode in an imported local collection. */
+  penLocalThemeCollection: jsonPluginDataField(
+    'penLocalThemeCollection',
+    'format',
+    v.object({
+      axes: v.record(v.string(), v.array(v.string())),
+      modes: v.record(v.string(), v.record(v.string(), v.string()))
+    })
+  ),
+  penLibraryCollection: jsonPluginDataField(
+    'penLibraryCollection',
+    'format',
+    v.object({
+      alias: v.string(),
+      name: v.string(),
+      modes: v.record(v.string(), v.record(v.string(), v.string())),
+      defaultMode: v.string()
+    })
+  ),
+  penLibraryVariable: jsonPluginDataField(
+    'penLibraryVariable',
+    'format',
+    v.object({
+      name: v.string(),
+      type: v.picklist(['BOOLEAN', 'COLOR', 'FLOAT', 'STRING']),
+      values: v.record(v.string(), v.union([v.string(), v.number(), v.boolean()]))
+    })
+  ),
+  documentFontDeclarations: jsonPluginDataField(
+    'documentFontDeclarations',
+    'format',
+    documentFontDeclarationsSchema
+  ),
   nodeContext: jsonPluginDataField('nodeContext', 'content', v.string()),
   deferredFill: jsonPluginDataField(
     'deferredFill',
@@ -190,6 +331,17 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   ),
   /** A text node's direction, on TEXT nodes. */
   textDirection: textPluginDataField('textDirection', 'format', DIRECTIONS),
+  /** Captured browser text uses live layout when its fonts are available. */
+  browserTextRendering: textPluginDataField('browserTextRendering', 'content', ['paragraph']),
+  exactFontWeight: jsonPluginDataField(
+    'exactFontWeight',
+    'format',
+    v.object({
+      family: v.string(),
+      style: v.string(),
+      weight: v.pipe(v.number(), v.finite(), v.minValue(1), v.maxValue(1000))
+    })
+  ),
   /** An auto-layout frame's direction. */
   layoutDirection: textPluginDataField('layoutDirection', 'format', DIRECTIONS),
   /** Marks a component set Figma would read as a plain frame. */

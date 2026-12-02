@@ -187,26 +187,80 @@ describe('createUpdaterSession', () => {
     expect(session.state.value.status).toBe('available')
   })
 
-  test('reports a failed download and starts a new one on retry', async () => {
-    const { update, calls, downloads } = fakeUpdate()
-    const session = createUpdaterSession(fakeBackend(async () => update).backend)
+  test('refreshes the update after a download failure before retrying the same version', async () => {
+    const stale = fakeUpdate()
+    const refreshed = fakeUpdate()
+    let offer = stale.update
+    const session = createUpdaterSession(fakeBackend(async () => offer).backend)
     await session.check()
 
     const installing = session.install()
-    downloads[0]?.fail(new Error('connection reset'))
+    stale.downloads[0]?.fail(new Error('signature verification failed'))
     await installing
     expect(session.state.value).toMatchObject({
       status: 'failed',
       step: 'download',
-      error: 'connection reset',
+      error: 'signature verification failed',
       release: { version: '0.16.0' }
     })
 
+    offer = refreshed.update
     const retrying = session.retry()
     await settle()
-    downloads[1]?.finish()
+    expect(stale.calls).toEqual(['download', 'close'])
+    expect(refreshed.calls).toEqual(['download'])
+    refreshed.downloads[0]?.finish()
     await retrying
-    expect(calls).toEqual(['download', 'download', 'install'])
+    expect(refreshed.calls).toEqual(['download', 'install'])
+    expect(session.state.value.status).toBe('installed')
+  })
+
+  test('waits for confirmation if a download retry finds a different version', async () => {
+    const stale = fakeUpdate()
+    const next = fakeUpdate()
+    next.update.version = '0.16.1'
+    let offer = stale.update
+    const session = createUpdaterSession(fakeBackend(async () => offer).backend)
+    await session.check()
+
+    const installing = session.install()
+    stale.downloads[0]?.fail(new Error('archive unavailable'))
+    await installing
+
+    offer = next.update
+    const retrying = session.retry()
+    await settle()
+    expect(stale.calls).toEqual(['download', 'close'])
+    expect(next.calls).toEqual([])
+    await retrying
+    expect(session.state.value).toMatchObject({
+      status: 'available',
+      release: { version: '0.16.1' }
+    })
+  })
+
+  test('closes a late refreshed offer when the update window is dismissed', async () => {
+    const stale = fakeUpdate()
+    const refreshed = fakeUpdate()
+    const lookup = createDeferred<PendingUpdate>()
+    let nextCheck: Promise<PendingUpdate> = Promise.resolve(stale.update)
+    const { backend, calls } = fakeBackend(() => nextCheck)
+    const session = createUpdaterSession(backend)
+    await session.check()
+
+    const installing = session.install()
+    stale.downloads[0]?.fail(new Error('archive unavailable'))
+    await installing
+
+    nextCheck = lookup.promise
+    const retrying = session.retry()
+    await settle()
+    await session.dismiss()
+    lookup.resolve(refreshed.update)
+    await retrying
+
+    expect(calls).toEqual(['closeWindow'])
+    expect(refreshed.calls).toEqual(['close'])
   })
 
   test('keeps the release visible when the install fails', async () => {

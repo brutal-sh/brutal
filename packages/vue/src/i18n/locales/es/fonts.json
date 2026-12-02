@@ -37,6 +37,9 @@
   "settingsBrowserDescription": "Permite al navegador acceder a fuentes locales y gestiona proveedores de fuentes en línea.",
   "providerEnabled": "{provider} activado.",
   "providerDisabled": "{provider} desactivado.",
+  "fallbackPackInstalled": "Descargadas",
+  "fallbackPackArabic": "Árabe",
+  "fallbackPacksMissing": "Faltan: {packs}",
   "fallbackDownloaded": "Fuentes de respaldo descargadas.",
   "fallbackDownloadFailed": "No se pudieron descargar las fuentes de respaldo.",
   "clearCache": "Borrar caché"

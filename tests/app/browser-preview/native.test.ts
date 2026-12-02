@@ -2,12 +2,121 @@ import { expect, test } from 'bun:test'
 
 import type { invoke } from '@tauri-apps/api/core'
 
+import { createBrowserPreviewController } from '@/app/browser-preview/controller'
 import { createBrowserPreviewNative } from '@/app/browser-preview/native'
 import { PREVIEW_PRESETS } from '@/app/browser-preview/schema'
 import { createDeferred } from '@/app/runtime/deferred'
 
 import { extractedFixture } from '#tests/helpers/browser-preview/extracted-page'
 import { testPath } from '#tests/helpers/paths'
+
+async function assertDocumentHTMLConsent(address: string) {
+  const chooser = createDeferred<boolean>()
+  const commands: Array<{ command: string; args: Parameters<typeof invoke>[1] }> = []
+  const chooserRequests: string[] = []
+  let document: string | null = '/owned/Relative HTML QA.pen'
+  let selected = chooser.promise
+  const status = {
+    url: address,
+    title: 'Local HTML',
+    width: 390,
+    height: 600,
+    captureAvailable: false,
+    documentRelative: true,
+    loading: false
+  }
+  const callNative: typeof invoke = async <T>(
+    command: string,
+    args?: Parameters<typeof invoke>[1]
+  ): Promise<T> => {
+    commands.push({ command, args })
+    if (command === 'browser_preview_choose_document_html') {
+      if (!args || !('requestId' in args) || typeof args.requestId !== 'string')
+        throw new Error('Missing native request identity')
+      chooserRequests.push(args.requestId)
+      return (await selected) as T
+    }
+    if (command === 'browser_preview_open_document_html' || command === 'browser_preview_open')
+      return status as T
+    return undefined as T
+  }
+  const bridge = createBrowserPreviewNative(
+    () => ({
+      bounds: { x: 0, y: 0, width: 390, height: 600 },
+      zoom: 1,
+      viewport: { width: 390, height: 600 }
+    }),
+    callNative,
+    undefined,
+    () => document
+  )
+  const preview = createBrowserPreviewController(bridge.native, () => ({
+    isCurrent: () => true,
+    place: async () => undefined
+  }))
+  let disposed = false
+  try {
+    preview.address.value = address
+    const opening = preview.navigate()
+    const first = commands[0]
+    expect(first?.command).toBe('browser_preview_choose_document_html')
+    expect(first?.args).toMatchObject({ document, address })
+    expect(preview.status.value).toBeNull()
+
+    document = '/owned/Second.pen'
+    bridge.invalidateDocumentHTML()
+    expect(commands[1]).toEqual({
+      command: 'browser_preview_discard_document_html',
+      args: { requestId: expect.any(String) }
+    })
+    expect(commands[1]?.args).toMatchObject({ requestId: chooserRequests[0] })
+    chooser.resolve(true)
+    await opening
+    expect(commands.some(({ command }) => command === 'browser_preview_open_document_html')).toBe(
+      false
+    )
+
+    selected = Promise.resolve(false)
+    await preview.navigate()
+    expect(preview.status.value).toBeNull()
+    expect(preview.error.value).toBe('')
+
+    selected = Promise.resolve(true)
+    await preview.navigate()
+    expect(preview.status.value).toEqual(status)
+    expect(preview.address.value).toBe(address)
+    const request = commands.at(-1)
+    expect(request?.command).toBe('browser_preview_open_document_html')
+    expect(request?.args).toMatchObject({ requestId: chooserRequests[2] })
+    await preview.clearPage()
+    expect(preview.status.value).toBeNull()
+    expect(commands.at(-2)?.args).toMatchObject({ requestId: chooserRequests[2] })
+    expect(commands.at(-1)?.args).toEqual({ action: 'close' })
+    expect(commands.some(({ command }) => command === 'browser_preview_open')).toBe(false)
+
+    const lateChooser = createDeferred<boolean>()
+    selected = lateChooser.promise
+    preview.address.value = address
+    const lateOpen = preview.navigate()
+    preview.dispose()
+    await bridge.dispose()
+    disposed = true
+    expect(commands.at(-2)?.args).toMatchObject({ requestId: chooserRequests[3] })
+    expect(commands.at(-1)?.args).toEqual({ action: 'close' })
+    lateChooser.resolve(true)
+    await lateOpen
+    expect(
+      commands.filter(({ command }) => command === 'browser_preview_open_document_html')
+    ).toHaveLength(1)
+  } finally {
+    if (!disposed) await bridge.dispose()
+  }
+}
+
+test.each(['./site/local.html', '../Shared%20Site/parent.html'])(
+  'a document HTML address waits for consent and discards a late selection on switch (%s)',
+  assertDocumentHTMLConsent
+)
 
 test('the native bridge retains exact authorized file identity for imports and picker replies', async () => {
   const url = 'file:///design/owned-export.html'

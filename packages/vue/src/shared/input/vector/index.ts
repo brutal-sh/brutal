@@ -30,6 +30,7 @@ import { regionVertexIndices, vectorHandleId } from '@open-pencil/core/vector'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 type NodeEditEditor = Partial<{
+  nodeEditCutAtPoint: (cx: number, cy: number, vertexIndex: number | null) => void
   nodeEditSelectVertex: (vertexIndex: number, addToSelection: boolean) => void
   exitNodeEditMode: (commit: boolean) => void
   nodeEditRemoveVertex: (vertexIndex: number) => void
@@ -48,6 +49,14 @@ type NodeEditEditor = Partial<{
     }
   ) => void
 }>
+
+export function handlePathCutPress(editor: Editor, button: number, cx: number, cy: number) {
+  if (button !== 0 || !editor.state.nodeEditCutMode || editor.state.readOnly) return false
+  if (!getNodeEditState(editor)) return false
+  const nodeEditEditor = editor as Editor & NodeEditEditor
+  nodeEditEditor.nodeEditCutAtPoint?.(cx, cy, hitTestEditVertex(editor, cx, cy))
+  return true
+}
 
 export function handleNodeEditDown(
   e: MouseEvent,

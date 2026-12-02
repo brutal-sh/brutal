@@ -9,22 +9,29 @@ import {
   type PropertyListRootSlotProps
 } from '@open-pencil/vue/primitives/PropertyList'
 
-const { propKey, label } = defineProps<{
+const {
+  propKey,
+  label,
+  sharedEffects = false
+} = defineProps<{
   propKey: K
   label?: string
+  sharedEffects?: boolean
 }>()
 defineSlots<{
   default?(
     props: PropertyListRootSlotProps<K> & {
       isMulti: boolean
       activeNode: SceneNode | null
+      selectedNodes: SceneNode[]
       selectedNodeIds: string[]
+      effectPositions: (index: number) => ReadonlyMap<string, number> | undefined
       flush: () => void
     }
   ): VNode[]
 }>()
 
-const context = useEditorPropertyList(propKey)
+const context = useEditorPropertyList(propKey, { sharedEffects })
 </script>
 
 <template>
@@ -35,6 +42,7 @@ const context = useEditorPropertyList(propKey)
     :label="label"
     :items="context.items.value"
     :mixed="context.isMixed.value"
+    :disabled="context.disabled.value"
     @add="context.actions.add"
     @remove="context.actions.remove"
     @update="context.actions.update"
@@ -46,7 +54,9 @@ const context = useEditorPropertyList(propKey)
       v-bind="slotProps"
       :is-multi="context.isMulti.value"
       :active-node="context.activeNode.value"
+      :selected-nodes="context.selectedNodes.value"
       :selected-node-ids="context.selectedNodeIds.value"
+      :effect-positions="context.effectPositions"
       :flush="context.flush"
     />
   </HeadlessPropertyListRoot>

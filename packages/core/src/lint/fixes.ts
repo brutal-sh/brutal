@@ -1,9 +1,10 @@
-import { isEmptyObject } from 'es-toolkit'
+import { isEmptyObject, isEqual } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { colorToHex } from '@open-pencil/scene-graph/color'
+import { colorToHex, parseColor } from '@open-pencil/scene-graph/color'
 import { paintBindingTarget } from '@open-pencil/scene-graph/variables'
 
+import { createLinter } from './linter'
 import type { LintFix, LintMessage } from './types'
 import { ownsComponentTree } from './utils'
 
@@ -81,6 +82,35 @@ function hasAncestorIn(graph: SceneGraph, node: SceneNode, ids: ReadonlySet<stri
   return false
 }
 
+function updatedContrastFill(graph: SceneGraph, node: SceneNode, fix: LintFix) {
+  if (fix.kind !== 'adjust-text-contrast' || node.type !== 'TEXT') return undefined
+  const paint = node.fills.at(0)
+  if (paint?.type !== 'SOLID') return undefined
+  const page = [...ancestors(graph, node)].find((ancestor) => ancestor.type === 'CANVAS')
+  if (!page) return undefined
+  const linter = createLinter({ config: { rules: { 'color-contrast': 'error' } } })
+  const result = linter.lintGraph(graph, [page.id])
+  const current = result.messages.find((message) => message.nodeId === node.id)?.suggestions?.[0]
+  return isEqual(current, fix) ? [{ ...paint, color: parseColor(fix.color) }] : undefined
+}
+
+function nodeChanges(
+  graph: SceneGraph,
+  node: SceneNode,
+  fix: Extract<LintFix, { kind: 'set' | 'adjust-text-contrast' }>,
+  pending: Partial<SceneNode> | undefined
+): Partial<SceneNode> | undefined {
+  if (fix.kind === 'adjust-text-contrast') {
+    if (pending?.fills) return undefined
+    const fills = updatedContrastFill(graph, node, fix)
+    return fills ? { fills } : undefined
+  }
+  const changes = Object.fromEntries(
+    Object.entries(fix.changes).filter(([key, value]) => Reflect.get(node, key) !== value)
+  )
+  return isEmptyObject(changes) ? undefined : changes
+}
+
 /**
  * Applies fixes that still hold against the current graph. Changes to one layer merge into a
  * single update, and deletions run last so other fixes still find their layers. Returns the
@@ -100,12 +130,12 @@ export function applyLintFixes(target: LintFixTarget, requests: readonly LintFix
         if (!canBind(graph, node, fix.path, fix.variableId)) continue
         target.bindVariable(nodeId, fix.path, fix.variableId)
         break
-      case 'set': {
-        const changes = Object.fromEntries(
-          Object.entries(fix.changes).filter(([key, value]) => Reflect.get(node, key) !== value)
-        )
-        if (isEmptyObject(changes)) continue
-        updates.set(nodeId, { ...updates.get(nodeId), ...changes })
+      case 'set':
+      case 'adjust-text-contrast': {
+        const pending = updates.get(nodeId)
+        const changes = nodeChanges(graph, node, fix, pending)
+        if (!changes) continue
+        updates.set(nodeId, { ...pending, ...changes })
         break
       }
       case 'convert-to-frame':

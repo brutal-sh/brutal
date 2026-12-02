@@ -1,7 +1,13 @@
-import { getRelaySockets, joinRoom as joinTrysteroRoom, type Room } from '@trystero-p2p/mqtt'
+import {
+  getRelaySockets,
+  joinRoom as joinTrysteroRoom,
+  type MessageAction,
+  type Room
+} from '@trystero-p2p/mqtt'
 
 import { COLLAB_APP_ID } from '@/constants'
 
+import { fetchRoomRelayServers } from './ice'
 import type { CollabAction, CollabMediaTransport, JoinCollabRoom } from './types'
 
 /**
@@ -9,22 +15,35 @@ import type { CollabAction, CollabMediaTransport, JoinCollabRoom } from './types
  * after those and a WebRTC handshake everyone already in the room has met it.
  */
 const TRYSTERO_DISCOVERY_MS = 12_000
+const STANDARD_ICE_SERVERS: RTCIceServer[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' }
+]
 
-function trysteroMedia(room: Room): CollabMediaTransport {
+type RoomBinding = (room: Room) => void
+
+function trysteroMedia(
+  activeRoom: () => Room | undefined,
+  bind: (start: RoomBinding) => void
+): CollabMediaTransport {
   return {
     addTrack(track, stream, peerId) {
-      void Promise.allSettled(room.addTrack(track, stream, { target: peerId }))
+      const room = activeRoom()
+      if (room) void Promise.allSettled(room.addTrack(track, stream, { target: peerId }))
     },
     removeTrack(track, peerId) {
-      room.removeTrack(track, { target: peerId })
+      activeRoom()?.removeTrack(track, { target: peerId })
     },
     replaceTrack(previous, next, peerId) {
-      void Promise.allSettled(room.replaceTrack(previous, next, { target: peerId }))
+      const room = activeRoom()
+      if (room) void Promise.allSettled(room.replaceTrack(previous, next, { target: peerId }))
     },
     onPeerTrack(handler) {
-      room.onPeerTrack = (track, _stream, peerId) => handler(track, peerId)
+      bind((room) => {
+        room.onPeerTrack = (track, _stream, peerId) => handler(track, peerId)
+      })
     },
-    connection: (peerId) => room.getPeers()[peerId]
+    connection: (peerId) => activeRoom()?.getPeers()[peerId]
   }
 }
 
@@ -45,51 +64,76 @@ function relayOpen(): boolean {
 }
 
 export const joinTrysteroCollabRoom: JoinCollabRoom = (roomId) => {
-  const room = joinTrysteroRoom(
-    {
-      appId: COLLAB_APP_ID,
-      rtcConfig: {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun.cloudflare.com:3478' },
-          {
-            urls: 'turn:openrelay.metered.ca:443',
-            username: 'openrelayproject',
-            credential: 'openrelayproject'
-          },
-          {
-            urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-            username: 'openrelayproject',
-            credential: 'openrelayproject'
-          }
-        ]
-      }
-    },
-    roomId
-  )
+  const controller = new AbortController()
+  const bindings: RoomBinding[] = []
+  let room: Room | undefined
+
+  function bind(start: RoomBinding) {
+    if (controller.signal.aborted) return
+    if (room) start(room)
+    else bindings.push(start)
+  }
+
+  function start(relays: RTCIceServer[]) {
+    if (controller.signal.aborted) return
+    room = joinTrysteroRoom(
+      { appId: COLLAB_APP_ID, rtcConfig: { iceServers: [...STANDARD_ICE_SERVERS, ...relays] } },
+      roomId
+    )
+    for (const binding of bindings.splice(0)) binding(room)
+  }
+
+  const endpoint = import.meta.env.VITE_BRUTAL_TURN_CREDENTIALS_URL
+  if (endpoint) {
+    void fetchRoomRelayServers(endpoint, controller.signal)
+      .then(start)
+      .catch(() => {
+        bindings.length = 0
+        if (!controller.signal.aborted)
+          console.error('[Collab] Could not start the room transport.')
+      })
+  } else {
+    start([])
+  }
 
   return {
     makeAction(namespace): CollabAction {
-      const action = room.makeAction<Uint8Array>(namespace)
+      let action: MessageAction<Uint8Array> | undefined
+      bind((ready) => {
+        action = ready.makeAction<Uint8Array>(namespace)
+      })
       return [
-        (data, peerId) => void action.send(data, peerId ? { target: peerId } : {}),
-        (handler) => {
-          action.onMessage = (data, { peerId }) => handler(new Uint8Array(data), peerId)
-        }
+        // Initial document state travels via step-one once a peer connects.
+        (data, peerId) => {
+          if (room) void action?.send(data, peerId ? { target: peerId } : {})
+        },
+        (handler) =>
+          bind(() => {
+            if (action)
+              action.onMessage = (data, { peerId }) => handler(new Uint8Array(data), peerId)
+          })
       ]
     },
     onPeerJoin(handler) {
-      room.onPeerJoin = handler
+      bind((ready) => {
+        ready.onPeerJoin = handler
+      })
     },
     onPeerLeave(handler) {
-      room.onPeerLeave = handler
+      bind((ready) => {
+        ready.onPeerLeave = handler
+      })
     },
     // Brokers are shared by every room this window joins; any one of them carries announcements.
-    signalingConnected: relayOpen,
+    signalingConnected: () => room !== undefined && relayOpen(),
     discoveryMs: TRYSTERO_DISCOVERY_MS,
-    media: trysteroMedia(room),
+    media: trysteroMedia(() => room, bind),
     leave: async () => {
-      await room.leave()
+      controller.abort()
+      bindings.length = 0
+      const previous = room
+      room = undefined
+      await previous?.leave()
     }
   }
 }

@@ -6,7 +6,7 @@ import { fromUint8Array, toUint8Array } from 'js-base64'
 import { createEditor } from '@open-pencil/core'
 import type { IconData, IconProvider } from '@open-pencil/core/icons'
 import { IORegistry, penFormat } from '@open-pencil/core/io'
-import type { PenNode } from '@open-pencil/pen'
+import { parsePenDocument, type PenNode } from '@open-pencil/pen'
 import type { Fill } from '@open-pencil/scene-graph'
 import { copyFills } from '@open-pencil/scene-graph/copy'
 import { applyGradientTransform } from '@open-pencil/scene-graph/gradient'
@@ -384,7 +384,58 @@ describe('penFormat.readDocument — assets', () => {
     )
     expect([...asked].sort()).toEqual(['./gone.png', './photo.png'])
     expect(graph.getNode('photo')?.fills[0]?.type).toBe('IMAGE')
-    expect(graph.getNode('gone')?.fills).toEqual([])
+    expect(graph.getNode('gone')?.fills[0]).toMatchObject({
+      type: 'IMAGE',
+      imageSource: { url: './gone.png', hash: '', unavailable: 'missing' }
+    })
+    expect(graph.getNode('gone')?.fills[0]?.imageHash).toBeUndefined()
+  })
+
+  test('saves unrelated edits while a linked image is invalid and recovers it on reopen', async () => {
+    const url = './assets/qa%20pattern.png'
+    const paint = {
+      type: 'image',
+      url,
+      mode: 'cover',
+      opacity: 0.5,
+      transform: [2, 0, 0, 1, -0.5, 0]
+    } as const
+    const { graph } = await io.readDocument({
+      name: 'linked-image.pen',
+      data: penBytes([
+        {
+          id: 'photo',
+          type: 'rectangle',
+          width: 160,
+          height: 100,
+          fill: { ...paint, transform: [...paint.transform] }
+        },
+        { id: 'control', type: 'rectangle', name: 'Original name', fill: '#2068D1' }
+      ]),
+      readAsset: async () => new TextEncoder().encode('invalid PNG contents')
+    })
+    expect(getNodeOrThrow(graph, 'photo').fills[0]?.imageSource).toMatchObject({
+      url,
+      hash: '',
+      unavailable: 'invalid'
+    })
+    graph.updateNode('control', { name: 'Edited name' })
+
+    const saved = await io.writeDocument('pen', graph)
+    const bytes = typeof saved.data === 'string' ? new TextEncoder().encode(saved.data) : saved.data
+    const output = parsePenDocument(new TextDecoder().decode(bytes))
+    expect(output.children.find((node) => node.id === 'photo')?.fill).toMatchObject([paint])
+    expect(output.children.find((node) => node.id === 'control')?.name).toBe('Edited name')
+
+    const reopened = await io.readDocument({
+      name: 'linked-image.pen',
+      data: bytes,
+      readAsset: async (path) => (path === './assets/qa pattern.png' ? PNG : null)
+    })
+    const photo = getNodeOrThrow(reopened.graph, 'photo')
+    expect(photo).toMatchObject({ width: 160, height: 100 })
+    expect(reopened.graph.images.get(photo.fills[0]?.imageHash ?? '')).toEqual(PNG)
+    expect(getNodeOrThrow(reopened.graph, 'control').name).toBe('Edited name')
   })
 
   test('decodes data URLs as URLs, without the host', async () => {

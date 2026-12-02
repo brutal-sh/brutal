@@ -15,9 +15,10 @@
         "title": "Brutal",
         "width": 1280,
         "height": 800,
+        "minWidth": 560,
+        "minHeight": 400,
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
-        "trafficLightPosition": { "x": 22, "y": 30 },
         "dragDropEnabled": false
       }
     ],

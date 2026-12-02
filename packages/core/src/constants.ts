@@ -290,6 +290,8 @@ export const SECTION_CORNER_RADIUS = 2
 export const ZOOM_DIVISOR = 50
 export const ZOOM_SCALE_MIN = 0.75
 export const ZOOM_SCALE_MAX = 1.25
+export const VIEWPORT_ZOOM_MIN = 0.0001
+export const VIEWPORT_ZOOM_MAX = 256
 
 export const PEN_CLOSE_THRESHOLD = 8
 /**

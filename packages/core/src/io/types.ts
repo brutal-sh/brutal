@@ -22,11 +22,18 @@ export interface ReadDocumentInput {
   name?: string
   mimeType?: string
   data: Uint8Array
+  /** Allows a host to release its input buffer once validation and decoding have succeeded. */
+  releaseInputBytes?(): void
+  signal?: AbortSignal
   /**
    * Reads a file a document names relative to itself, such as a `.pen` document's images; null
    * when it cannot. Hosts that know where the document lives pass it.
    */
   readAsset?(path: string, options?: { maxBytes?: number }): Promise<Uint8Array | null>
+  /** Ask the host for a new project-relative URL when a linked .pen library cannot be read. */
+  locatePenLibrary?(missing: { alias: string; source: string }): Promise<string | null>
+  /** Keep unavailable linked .pen instances as authored references on the open canvas. */
+  preserveMissingPenLibraries?: boolean
 }
 
 export interface ReadDocumentResult {
@@ -67,6 +74,8 @@ export interface ExportRequest {
 }
 
 export interface IOContext {
+  /** Lets expensive interactive reads pause during document preparation. */
+  yieldToHost?: () => Promise<void>
   /** Host encoder used when CanvasKit and the browser cannot encode WebP. */
   encodeWebP?(png: Uint8Array, quality?: number): Promise<Uint8Array>
   canvasKit?: CanvasKit
@@ -80,6 +89,12 @@ export interface FigWriteOptions {
   renderThumbnail?: boolean
   /** The name the file's `meta.json` records; the export's `fileName` without `.fig` otherwise. */
   documentName?: string
+}
+
+export interface PenWriteOptions {
+  imageAssets?: 'external'
+  /** Read existing assets beside the same document when saving it in place. */
+  readExistingLinkedImage?: ReadDocumentInput['readAsset']
 }
 
 export interface RasterExportOptions {

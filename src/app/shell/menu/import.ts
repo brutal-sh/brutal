@@ -5,6 +5,9 @@ import { pastePoint } from '@/app/editor/clipboard/paste/content'
 import { toast } from '@/app/shell/ui'
 
 import { importCanvasFile } from './actions/import'
+import { answerFigmaPage, requestFigmaPage } from './figma-page-prompt'
+
+let importRequestId = 0
 
 /** A fresh picker captures its destination, so switching tabs cannot import into another design. */
 export function importCanvasFileDialog(kind: 'all' | 'image' | 'figma' = 'all'): void {
@@ -13,6 +16,8 @@ export function importCanvasFileDialog(kind: 'all' | 'image' | 'figma' = 'all'):
     toast.error('Choose an editable design before importing.')
     return
   }
+  const requestId = ++importRequestId
+  answerFigmaPage(null)
   const graph = store.graph
   const page = store.state.currentPageId
   const point = pastePoint(store)
@@ -32,10 +37,13 @@ export function importCanvasFileDialog(kind: 'all' | 'image' | 'figma' = 'all'):
       file,
       point,
       () =>
+        requestId === importRequestId &&
         getActiveEditorStoreOrNull() === store &&
         store.graph === graph &&
-        store.state.currentPageId === page
+        store.state.currentPageId === page,
+      (pages) => requestFigmaPage(file.name, pages)
     ).catch((error: unknown) => {
+      if (requestId !== importRequestId) return
       toast.error(error instanceof Error ? error.message : 'The file could not be imported.')
     })
   })

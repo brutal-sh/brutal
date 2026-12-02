@@ -46,7 +46,7 @@ export {
 } from './lifecycle'
 export type { Tab, TabKind } from './lifecycle'
 
-export { openFileInNewTab } from '@/app/tabs/open/file'
+export { openFileInNewTab, openNativeFileInNewTab } from '@/app/tabs/open/file'
 export { readFigBytes } from '@/app/tabs/open/imported'
 export {
   listRecoverySnapshots,

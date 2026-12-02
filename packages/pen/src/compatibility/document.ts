@@ -1,4 +1,7 @@
+import { parseDocumentFontDeclarations } from '@open-pencil/scene-graph/plugin-data'
+
 import type { PenDocument } from '../schema'
+import { isCurrentPenVersion } from './current'
 import { pointerKey, type DiagnosticReporter } from './diagnostics'
 
 function inspectVersion(version: string | undefined, add: DiagnosticReporter): void {
@@ -10,14 +13,14 @@ function inspectVersion(version: string | undefined, add: DiagnosticReporter): v
       add(
         'unsupported-version',
         '/version',
-        `Schema ${version} is not supported; the reader targets 2.22 and legacy forms.`
+        `Schema ${version} is not supported; the reader recognizes versions through 2.26.`
       )
     }
   }
 }
 
 export function inspectDocument(doc: PenDocument, add: DiagnosticReporter): void {
-  inspectVersion(doc.version, add)
+  if (!isCurrentPenVersion(doc.version)) inspectVersion(doc.version, add)
   for (const alias of Object.keys(doc.imports ?? {})) {
     add(
       'unsupported-import',
@@ -25,7 +28,7 @@ export function inspectDocument(doc: PenDocument, add: DiagnosticReporter): void
       'Imported .pen libraries are not resolved.'
     )
   }
-  if (doc.fonts !== undefined && (!Array.isArray(doc.fonts) || doc.fonts.length > 0)) {
-    add('unsupported-font', '/fonts', 'Custom font file declarations cannot be preserved yet.')
+  if (doc.fonts !== undefined && !parseDocumentFontDeclarations(doc.fonts).success) {
+    add('unsupported-font', '/fonts', 'Custom font file declarations are invalid or unsupported.')
   }
 }

@@ -1,3 +1,5 @@
+import { pick } from 'es-toolkit/object'
+
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { findInstanceAncestor } from '@open-pencil/scene-graph/instances'
 import { cloneInstanceOverrideState } from '@open-pencil/scene-graph/instances/overrides'
@@ -20,10 +22,27 @@ export function createVariableBindingActions(ctx: EditorContext) {
   function changeBinding(nodeId: string, path: string, variableId?: string) {
     const node = ctx.graph.getNode(nodeId)
     if (!node || (variableId === undefined && !(path in node.boundVariables))) return
-    const previous = {
+    const restoresText = path === 'text' && node.type === 'TEXT'
+    const previous: Partial<SceneNode> &
+      Pick<SceneNode, 'boundVariables' | 'variableBindingScales'> = {
       boundVariables: { ...node.boundVariables },
-      variableBindingScales: { ...node.variableBindingScales },
-      ...(isNumericVariableBindingField(path) ? { [path]: node[path as keyof SceneNode] } : {})
+      variableBindingScales: { ...node.variableBindingScales }
+    }
+    if (isNumericVariableBindingField(path)) {
+      Object.assign(previous, { [path]: node[path as keyof SceneNode] })
+    }
+    if (restoresText) {
+      Object.assign(
+        previous,
+        pick(node, [
+          'text',
+          'width',
+          'height',
+          'derivedLayout',
+          'derivedTextGlyphs',
+          'derivedTextHeight'
+        ])
+      )
     }
     const owner = variableBindingOwner(ctx.graph, node)
     const nearest = findInstanceAncestor(ctx.graph, nodeId)
@@ -64,6 +83,7 @@ export function createVariableBindingActions(ctx: EditorContext) {
           )
         )
         ctx.graph.updateNode(nodeId, restored)
+        if (restoresText) ctx.runLayoutForNode(nodeId)
         refreshBindings(nodeId)
       }
     })

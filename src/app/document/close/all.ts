@@ -21,7 +21,7 @@ export async function confirmAllDocuments(
     return (
       current.length === documents.length &&
       current.every((document) => {
-        if (!documents.includes(document)) return false
+        if (!documents.includes(document) || document.getPendingSave?.()) return false
         const version = retained.get(document)
         if (version !== undefined) return document.getRecoveryCloseVersion() === version
         return discarded.has(document) || !document.hasUnsavedChanges()

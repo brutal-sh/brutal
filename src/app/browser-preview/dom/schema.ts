@@ -19,6 +19,9 @@ const nodeSchema = v.strictObject({
     width: dimensionSchema,
     height: dimensionSchema
   }),
+  rotation: v.optional(v.picklist([45, -135])),
+  rasterized: v.optional(v.picklist(['workbench-grid', 'image-comparison'])),
+  singleLine: v.optional(v.literal(true)),
   style: v.record(v.pipe(v.string(), v.maxLength(64)), shortTextSchema),
   text: v.optional(v.pipe(v.string(), v.maxLength(256000))),
   image: v.optional(v.pipe(v.string(), v.maxLength(3 * 1024 * 1024)))
@@ -79,20 +82,33 @@ function validateNodes(page: ExtractedPage) {
     const depth = node.parentId === null ? 0 : (depths.get(node.parentId) ?? -2) + 1
     if (depth < 0 || depth > 64 || depths.has(node.id) || Object.keys(node.style).length > 64)
       throw new Error('The browser returned an invalid or excessive page hierarchy.')
+    if (node.rotation !== undefined && (node.type !== 'element' || node.tag !== '::after'))
+      throw new Error('The browser returned an invalid generated decoration.')
     depths.set(node.id, depth)
     textLength += node.text?.length ?? 0
-    if (textLength > 256000 || (node.type === 'text' && node.text === undefined))
-      throw new Error('The browser returned invalid or excessive page text.')
-    if (node.tag === 'img' && !node.image)
-      throw new Error(`${node.path}: image pixels are missing. The design was not changed.`)
-    if (!node.image) continue
-    imageLength += node.image.length
+    validateText(node, textLength)
+    imageLength += node.image?.length ?? 0
     validateImage(node, imageLength)
   }
 }
 
+function validateText(node: ExtractedNode, textLength: number) {
+  if (
+    textLength > 256000 ||
+    (node.type === 'text' && node.text === undefined) ||
+    (node.singleLine && (node.type !== 'text' || /[\r\n]/.test(node.text ?? '')))
+  )
+    throw new Error('The browser returned invalid or excessive page text.')
+}
+
 function validateImage(node: ExtractedNode, imageLength: number) {
-  if (!node.image) return
+  if (node.rasterized && (node.type !== 'element' || node.tag !== 'img' || !node.image))
+    throw new Error(`${node.path}: captured image pixels are missing or invalid.`)
+  if (!node.image) {
+    if (['img', 'video'].includes(node.tag) && node.style['content-visibility'] !== 'hidden')
+      throw new Error(`${node.path}: image pixels are missing. The design was not changed.`)
+    return
+  }
   const prefix = 'data:image/png;base64,'
   const encoded = node.image.slice(prefix.length)
   if (imageLength > 10 * 1024 * 1024 || !node.image.startsWith(prefix) || !isValid(encoded))

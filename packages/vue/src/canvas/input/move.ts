@@ -160,6 +160,7 @@ function updateIdleHover(s: CanvasInputState, e: MouseEvent, p: InputCoordinates
 function moveActiveDrag(s: CanvasInputState, e: MouseEvent, d: DragState) {
   if (d.type === 'pan') {
     s.transformInput.handlePanMove(d, e)
+    s.panMomentum.sample(e.clientX, e.clientY, performance.now())
     return
   }
   const p = s.pointer.getCoords(e)

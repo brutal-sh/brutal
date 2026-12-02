@@ -1,20 +1,57 @@
 import type { Fill, ImageScaleMode, SceneGraph } from '@open-pencil/scene-graph'
 import { BLACK } from '@open-pencil/scene-graph/constants'
-import { coverImageTransform, computeImageHash, imageSize } from '@open-pencil/scene-graph/images'
+import { coverImageTransform, computeImageHash, imageHeader } from '@open-pencil/scene-graph/images'
 import type { Matrix, Size } from '@open-pencil/scene-graph/primitives'
 
 import type { PenImagePaint } from './schema'
 
+/**
+ * Whether an image URL names a file in the document's folder: no scheme, no absolute path, and no
+ * `..` step out of it.
+ */
+export function isDocumentAssetPath(url: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('/') || url.startsWith('\\')) return false
+  return !url.split(/[/\\]/).includes('..')
+}
+
+/** Whether an image URL carries the image itself, for the host to decode as a URL. */
+export function isDataURL(url: string): boolean {
+  return /^data:/i.test(url)
+}
+
 /** An image a paint draws: its bytes' name in the graph and its size in pixels. */
 export interface PenImage {
   hash: string
-  size: Size | null
+  size: Size
 }
 
 /** The images a document's paints name, by URL. */
 export interface PenImages {
   get(url: string): PenImage | undefined
+  unavailable(url: string): 'invalid' | 'missing'
   shader(url: string): string | undefined
+}
+
+const PNG_SIGNATURE_LENGTH = 8
+const PNG_CHUNK_OVERHEAD = 12 // Length, type, and CRC.
+const PNG_IMAGE_DATA = 0x49444154 // IDAT
+const PNG_IMAGE_END = 0x49454e44 // IEND
+
+/** Once a PNG header is recognized, check that its image data and end fit in the file. */
+function hasCompletePNGChunks(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let hasImageData = false
+  let offset = PNG_SIGNATURE_LENGTH
+  while (offset + PNG_CHUNK_OVERHEAD <= bytes.byteLength) {
+    const length = view.getUint32(offset)
+    const type = view.getUint32(offset + 4)
+    const next = offset + PNG_CHUNK_OVERHEAD + length
+    if (next > bytes.byteLength) return false
+    if (type === PNG_IMAGE_END) return length === 0 && hasImageData
+    if (type === PNG_IMAGE_DATA && length > 0) hasImageData = true
+    offset = next
+  }
+  return false
 }
 
 /** Stores the images a host loaded, by the URLs paints name them with; others stay unpainted. */
@@ -24,19 +61,22 @@ export function createImageStore(
   shaders: ReadonlyMap<string, string> = new Map()
 ): PenImages {
   const byURL = new Map<string, PenImage | undefined>()
-  const store = (bytes: Uint8Array): PenImage => {
+  const store = (bytes: Uint8Array): PenImage | undefined => {
+    // Keep an unreadable link unresolved so saving preserves its authored URL and crop.
+    const size = imageHeader(bytes)
+    if (!size || size.width <= 0 || size.height <= 0) return undefined
+    if (size.type === 'image/png' && !hasCompletePNGChunks(bytes)) return undefined
     const hash = computeImageHash(bytes)
     graph.images.set(hash, bytes)
-    // A header declaring no pixels gives no size to fit a crop to.
-    const size = imageSize(bytes)
-    return { hash, size: size && size.width > 0 && size.height > 0 ? size : null }
+    return { hash, size }
   }
   return {
     shader: (url) => shaders.get(url),
+    unavailable: (url) => (files.has(url) ? 'invalid' : 'missing'),
     get(url) {
       if (byURL.has(url)) return byURL.get(url)
       const file = files.get(url)
-      const image = file ? store(file) : undefined
+      const image = file?.byteLength ? store(file) : undefined
       byURL.set(url, image)
       return image
     }
@@ -79,7 +119,7 @@ const IDENTITY: Matrix = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 0 }
  */
 function placement(
   paint: PenImagePaint,
-  image: PenImage,
+  image: PenImage | undefined,
   box: Size
 ): { imageScaleMode: ImageScaleMode; imageTransform?: Matrix } {
   const mode = paint.mode ?? 'cover'
@@ -88,7 +128,7 @@ function placement(
     if (mode === 'stretch') return { imageScaleMode: 'CROP', imageTransform: IDENTITY }
     return { imageScaleMode: mode === 'contain' ? 'FIT' : 'FILL' }
   }
-  if (mode === 'stretch' || !image.size) return { imageScaleMode: 'CROP', imageTransform: crop }
+  if (mode === 'stretch' || !image?.size) return { imageScaleMode: 'CROP', imageTransform: crop }
   const cropWidth = image.size.width * Math.hypot(crop.m00, crop.m10)
   const cropHeight = image.size.height * Math.hypot(crop.m01, crop.m11)
   const covered = coverImageTransform(box.width, box.height, cropWidth, cropHeight)
@@ -97,18 +137,29 @@ function placement(
 
 export function imagePaint(
   paint: PenImagePaint,
-  image: PenImage,
+  images: PenImages | undefined,
   box: Size,
   opacity: number
-): Fill {
+): Fill | null {
+  const url = paint.url
+  const image = url ? images?.get(url) : undefined
+  if (!image && (!url || !isDocumentAssetPath(url))) return null
+  const mode = paint.mode
+  const pendingMode =
+    mode === 'contain' || mode === 'stretch' || mode === 'cover' ? mode : undefined
+  let imageSource: Fill['imageSource']
+  if (url && !isDataURL(url)) {
+    imageSource = image
+      ? { hash: image.hash, url }
+      : { hash: '', url, pendingMode, unavailable: images?.unavailable(url) ?? 'missing' }
+  }
   return {
     type: 'IMAGE',
     color: { ...BLACK },
     opacity,
     visible: true,
-    imageHash: image.hash,
-    imageSource:
-      paint.url && !/^data:/i.test(paint.url) ? { hash: image.hash, url: paint.url } : undefined,
+    imageHash: image?.hash,
+    imageSource,
     ...placement(paint, image, box)
   }
 }

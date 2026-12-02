@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { readText, writeHtml, writeText } from '@tauri-apps/plugin-clipboard-manager'
 
 import { isTauri } from '@/app/tauri/env'
@@ -17,4 +18,14 @@ export async function writeTauriClipboardText(text: string) {
 export async function readTauriClipboardText() {
   if (!isTauri()) return null
   return readText()
+}
+
+export async function readTauriClipboardHTML(): Promise<string | null> {
+  if (!isTauri()) return null
+  try {
+    return await invoke<string | null>('read_clipboard_html')
+  } catch (error) {
+    console.warn('Native HTML clipboard read failed', error)
+    return null
+  }
 }

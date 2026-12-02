@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 
 import { IORegistry, type ExportResult } from '@open-pencil/core/io'
 
+import { confirmAllDocuments } from '@/app/document/close/all'
 import * as targets from '@/app/document/io/save/targets'
 import { createEditorStore } from '@/app/editor/session/create'
 import { createDeferred } from '@/app/runtime/deferred'
@@ -156,3 +157,41 @@ test('autosave waits behind a manual save and completes before the queued Save A
     store.dispose()
   }
 }, 6000)
+
+test.each([true, false])(
+  'app exit waits for an accepted Save As to settle with success=%s',
+  async (writeSucceeded) => {
+    const store = createEditorStore()
+    const writing = createDeferred<undefined>()
+    const finishWrite = createDeferred<undefined>()
+    const destination = handle('copy.pen', async () => {
+      writing.resolve(undefined)
+      await finishWrite.promise
+      if (!writeSucceeded) throw new Error('Write failed')
+    })
+    const picker = spyOn(targets, 'chooseBrowserDocumentSaveHandle').mockResolvedValue(destination)
+    restores.push(() => picker.mockRestore())
+    try {
+      store.setDocumentSource(
+        'original.pen',
+        'pen',
+        handle('original.pen', async () => {
+          throw new Error('Save As targeted the original file')
+        })
+      )
+      expect(store.hasUnsavedChanges()).toBe(false)
+      const save = store.saveFigFileAs()
+      await writing.promise
+
+      const exit = confirmAllDocuments(() => [store])
+      const beforeWrite = await Promise.race([exit, Bun.sleep(25).then(() => 'waiting')])
+      finishWrite.resolve(undefined)
+      expect(beforeWrite).toBe('waiting')
+      expect(await save).toBe(writeSucceeded)
+      expect(await exit).toBe(writeSucceeded)
+    } finally {
+      finishWrite.resolve(undefined)
+      store.dispose()
+    }
+  }
+)

@@ -38,6 +38,14 @@ export const browserViewportPreferencesSchema = v.pipe(
 export type BrowserViewportPreferences = v.InferOutput<typeof browserViewportPreferencesSchema>
 export type PreviewAction = 'back' | 'forward' | 'reload' | 'focus' | 'close'
 
+export const PREVIEW_SEARCH_ENGINES = ['google', 'baidu'] as const
+export type PreviewSearchEngine = (typeof PREVIEW_SEARCH_ENGINES)[number]
+
+const SEARCH_DESTINATIONS = {
+  google: { url: 'https://www.google.com/search', parameter: 'q' },
+  baidu: { url: 'https://www.baidu.com/s', parameter: 'wd' }
+} satisfies Record<PreviewSearchEngine, { url: string; parameter: string }>
+
 function isLocalAddress(value: string): boolean {
   return /^(?:localhost(?:[:/?#]|$)|(?:\d{1,3}\.){3}\d{1,3}(?:[:/?#]|$)|\[[:.\da-f]+\](?:[:/?#]|$))/i.test(
     value
@@ -77,17 +85,48 @@ export function previewURL(input: string, authorizedExportURL?: string): string 
   return url.href
 }
 
+/** Resolve only a typed submission. Saved addresses and link navigation use previewURL. */
+export function previewInputURL(
+  input: string,
+  engine: PreviewSearchEngine,
+  authorizedExportURL?: string
+): string {
+  const value = input.trim()
+  const host = value.split(/[/?#]/, 1)[0] ?? ''
+  if (
+    !value ||
+    /^[./\\[]|^[a-z][a-z\d+.-]*:/i.test(value) ||
+    isLocalAddress(value) ||
+    host.includes('@') ||
+    (!/\s/.test(host) && (host.includes('.') || host !== value))
+  ) {
+    return previewURL(input, authorizedExportURL)
+  }
+  const destination = SEARCH_DESTINATIONS[engine]
+  const url = new URL(destination.url)
+  url.searchParams.set(destination.parameter, value)
+  return url.href
+}
+
 export const previewStatusSchema = v.object({
   url: v.string(),
   title: v.string(),
   width: v.number(),
   height: v.number(),
   captureAvailable: v.boolean(),
+  documentRelative: v.optional(v.boolean()),
   loading: v.optional(v.boolean(), false),
   canGoBack: v.optional(v.boolean()),
   canGoForward: v.optional(v.boolean())
 })
 export type PreviewStatus = v.InferOutput<typeof previewStatusSchema>
+
+export const canvasBrowserInputSchema = v.variant('kind', [
+  v.object({ kind: v.literal('picker-cancelled'), token: v.pipe(v.string(), v.uuid()) }),
+  v.object({ kind: v.literal('focus-returned') }),
+  v.object({ kind: v.literal('focused') })
+])
+export type CanvasBrowserInput = v.InferOutput<typeof canvasBrowserInputSchema>
 
 export function captureBytes(input: unknown): Uint8Array<ArrayBuffer> {
   if (!(input instanceof ArrayBuffer)) throw new Error('The browser returned an invalid image.')

@@ -6,6 +6,7 @@ import { initCanvasKit } from '#cli/headless'
 import { SkiaRenderer } from '#core/canvas'
 import { render } from '#core/canvas/renderer/pipeline'
 import { renderSceneBacking } from '#core/canvas/renderer/retained-backing'
+import { fontManager } from '#core/text/fonts'
 
 import { expectDefined } from '#tests/helpers/assert'
 
@@ -151,6 +152,98 @@ test('capped backing preserves the pixel grid after fractional pan and pixel-den
   } finally {
     direct.destroy()
     retained.destroy()
+  }
+})
+
+test('large clipped subtrees resume without changing pixels and discard interrupted recordings', () => {
+  const { graph, pageId } = createFixture()
+  const retained = createRenderer(pageId)
+  const direct = createRenderer(pageId)
+  const parent = graph.createNode('FRAME', pageId, {
+    x: 9,
+    y: 7,
+    width: 75,
+    height: 75,
+    clipsContent: true,
+    cornerRadius: 7
+  })
+  const group = graph.createNode('GROUP', parent.id, { x: 3, y: 4, width: 100, height: 100 })
+  const isolated = graph.createNode('GROUP', group.id, {
+    width: 100,
+    height: 100,
+    opacity: 0.5,
+    rotation: 7
+  })
+  for (let i = 0; i < 140; i++) {
+    graph.createNode('RECTANGLE', i < 70 ? group.id : isolated.id, {
+      x: (i % 16) * 7 + 0.25,
+      y: Math.floor(i / 16) * 11 + 0.75,
+      width: 13,
+      height: 14,
+      fills: [
+        {
+          type: 'SOLID',
+          color: { r: 0.15, g: i % 2 ? 0.3 : 0.55, b: 0.8, a: 0.9 },
+          opacity: 1,
+          visible: true
+        }
+      ]
+    })
+  }
+
+  const selection = new Set<string>()
+  const provider = ck.TypefaceFontProvider.Make()
+  try {
+    retained.render(graph, selection, {}, 1, 'scene')
+    const warm = expectDefined(retained.sceneBacking, 'previous backing')
+    fontManager.attachProvider(ck, provider)
+    retained.sceneBackingPreviewUntil = 0
+    let tick = performance.now()
+    const time = spyOn(performance, 'now').mockImplementation(() => {
+      tick += 5
+      return tick
+    })
+    try {
+      for (let frame = 0; frame < 8 && !retained.sceneBackingBuild?.recording; frame++) {
+        retained.render(graph, selection, {}, 1, 'scene')
+      }
+      const pending = expectDefined(retained.sceneBackingBuild, 'pending backing')
+      const recording = expectDefined(pending.recording, 'resumable recording')
+      const flush = spyOn(retained.surface, 'flush')
+      try {
+        retained.render(graph, selection, {}, 1, 'scene')
+        retained.render(graph, selection, {}, 1, 'scene')
+        expect(flush).not.toHaveBeenCalled()
+        expect(retained.sceneBackingBuild?.recording).toBe(recording)
+      } finally {
+        flush.mockRestore()
+      }
+      expect(retained.sceneBacking).toBe(warm)
+      retained.navigationPhase = 'pan'
+      retained.render(graph, selection, {}, 1, 'scene')
+      expect(retained.sceneBackingBuild).toBeNull()
+      expect(recording.recorder.isDeleted()).toBe(true)
+      expect(pending.surface.isDeleted()).toBe(true)
+    } finally {
+      time.mockRestore()
+    }
+
+    retained.navigationPhase = 'idle'
+    for (let frame = 0; frame < 64 && retained.sceneBackingNeedsCrispRender; frame++) {
+      retained.sceneBackingPreviewUntil = 0
+      retained.render(graph, selection, {}, 1, 'scene')
+    }
+    expect(retained.sceneBackingNeedsCrispRender).toBe(false)
+    const current = expectDefined(retained.sceneBacking, 'current backing')
+    expect(current.fontGeneration).toBeGreaterThan(warm.fontGeneration)
+    const expected = directPixels(direct, graph, pageId)
+    const actual = pixels(retained)
+    expect(actual).toEqual(expected)
+  } finally {
+    fontManager.detachProvider(provider)
+    provider.delete()
+    retained.destroy()
+    direct.destroy()
   }
 })
 

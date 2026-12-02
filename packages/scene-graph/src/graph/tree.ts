@@ -1,3 +1,4 @@
+import { componentPropertyDefinitions, createComponentPropertyId } from '../components/properties'
 import {
   getAbsolutePosition,
   getNodeLocalMatrix,
@@ -12,6 +13,7 @@ import Matrix from '../matrix'
 import { CONTAINER_TYPES } from '../node-defaults'
 import type { Rect, Vector } from '../primitives'
 import { markSourceFieldsEdited } from '../source-metadata'
+import { remapStyleRunReferences } from '../text/references'
 import type { SceneNode } from '../types'
 
 /** Hierarchy queries, world-preserving moves, deletion and subtree copies. */
@@ -169,6 +171,17 @@ export class GraphTree {
       for (const childId of src.childIds) copy(childId, clone.id)
       return clone
     }
+    if (sourceGraph === this.graph && sourceGraph.getNode(sourceId)?.type === 'CANVAS') {
+      try {
+        const page = copy(sourceId, parentId, overrides)
+        this.remapPageCopy(copies)
+        return page
+      } catch (error) {
+        const partial = copies.get(sourceId)
+        if (partial) this.graph.deleteNode(partial.id)
+        throw error
+      }
+    }
     const root = copy(sourceId, parentId, overrides)
     for (const node of copies.values()) {
       if (!node.instanceOverrides.self.size && !node.instanceOverrides.descendants.size) continue
@@ -181,6 +194,93 @@ export class GraphTree {
       })
     }
     return root
+  }
+
+  /** References owned by a copied page follow the new layers. Document resources stay shared. */
+  private remapPageCopy(copies: ReadonlyMap<string, SceneNode>): void {
+    const nodeId = (id: string) => copies.get(id)?.id ?? id
+    const identity = (id: string) => id
+    const localComponents = new Set(
+      [...copies.values()].filter(
+        (node) =>
+          (node.type === 'COMPONENT' || node.type === 'COMPONENT_SET') && !node.librarySource
+      )
+    )
+    const localKeys = new Map(
+      [...localComponents].flatMap((node) =>
+        [node.componentKey, node.publishId].flatMap((key) => (key ? [[key, node.id] as const] : []))
+      )
+    )
+    const componentValue = (value: string) => localKeys.get(value) ?? nodeId(value)
+    const properties = new Map(
+      [...copies.values()].flatMap((node) =>
+        node.componentPropertyDefinitions.map(
+          (definition) =>
+            [definition.id, { id: createComponentPropertyId(), type: definition.type }] as const
+        )
+      )
+    )
+    const propertyId = (id: string) => properties.get(id)?.id ?? id
+    for (const node of copies.values()) {
+      const changes: Partial<SceneNode> = {}
+      if (localComponents.has(node)) {
+        changes.componentKey = null
+        changes.publishId = null
+        changes.publishedVersion = null
+      }
+      if (node.componentId && copies.has(node.componentId))
+        changes.componentId = nodeId(node.componentId)
+      if (node.instanceOverrides.self.size || node.instanceOverrides.descendants.size) {
+        changes.instanceOverrides = remapInstanceOverrideState(node.instanceOverrides, {
+          node: nodeId,
+          variable: identity
+        })
+      }
+      for (const field of ['connectorStart', 'connectorEnd'] as const) {
+        const endpoint = node[field]
+        if (endpoint?.nodeId && copies.has(endpoint.nodeId))
+          changes[field] = { ...endpoint, nodeId: nodeId(endpoint.nodeId) }
+      }
+      if (node.styleRuns.some(({ style }) => style.hyperlink?.type === 'NODE')) {
+        changes.styleRuns = remapStyleRunReferences(node.styleRuns, {
+          node: nodeId,
+          style: identity,
+          variable: identity
+        })
+      }
+      if (node.componentPropertyDefinitions.length)
+        changes.componentPropertyDefinitions = node.componentPropertyDefinitions.map(
+          (definition) => ({
+            ...definition,
+            id: propertyId(definition.id),
+            ...(definition.preferredValues && {
+              preferredValues: definition.preferredValues.map(componentValue)
+            }),
+            defaultValue:
+              definition.type === 'INSTANCE_SWAP'
+                ? componentValue(definition.defaultValue)
+                : definition.defaultValue
+          })
+        )
+      if (node.componentPropertyReferences.length)
+        changes.componentPropertyReferences = node.componentPropertyReferences.map((reference) => ({
+          ...reference,
+          propertyId: propertyId(reference.propertyId)
+        }))
+      const assignments = Object.entries(node.componentPropertyAssignments)
+      if (assignments.length) {
+        const definitions = componentPropertyDefinitions(this.graph, node)
+        changes.componentPropertyAssignments = Object.fromEntries(
+          assignments.map(([id, value]) => {
+            const type =
+              properties.get(id)?.type ??
+              definitions.find((definition) => definition.id === id)?.type
+            return [propertyId(id), type === 'INSTANCE_SWAP' ? componentValue(value) : value]
+          })
+        )
+      }
+      if (Object.keys(changes).length) this.graph.updateNode(node.id, changes)
+    }
   }
 
   flattenTree(parentId?: string, depth = 0): Array<{ node: SceneNode; depth: number }> {

@@ -2,10 +2,14 @@ import 'fake-indexeddb/auto'
 import { afterEach, expect, spyOn, test } from 'bun:test'
 
 import * as nativeFS from '@tauri-apps/plugin-fs'
+import * as nativeOS from '@tauri-apps/plugin-os'
+import { toUint8Array } from 'js-base64'
 
 import { createDefaultEditorState } from '@open-pencil/core'
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
 import { SceneGraph } from '@open-pencil/scene-graph'
+import { BLACK } from '@open-pencil/scene-graph/constants'
+import { computeImageHash } from '@open-pencil/scene-graph/images'
 
 import { readReloadSource } from '@/app/document/io/reload/source'
 import { createSaveActions } from '@/app/document/io/save/actions'
@@ -18,6 +22,7 @@ import { recentDocuments } from '@/app/recent-files'
 import * as nativeEnvironment from '@/app/tauri/env'
 
 import { asDouble } from '#tests/helpers/doubles'
+import { clearTauriMocks, mockTauriIPC } from '#tests/helpers/tauri/mocks'
 
 const io = new IORegistry(BUILTIN_IO_FORMATS)
 const restores: Array<() => void> = []
@@ -81,18 +86,25 @@ test('Save writes an imported .pen in place with the real Core writer and readab
   }
 })
 
-test('a new document defaults to .brut and writes editable geometry on its first Save', async () => {
+test('a new document saves and reopens editable text and pages in its default .brut format', async () => {
   const store = createEditorStore()
   const written: Uint8Array[] = []
   const handle = fileHandle('Untitled.brut', written)
   const picker = spyOn(targets, 'chooseBrowserDocumentSaveHandle').mockResolvedValue(handle)
   restores.push(() => picker.mockRestore())
   try {
-    store.graph.createNode('RECTANGLE', store.state.currentPageId, {
+    const text = store.graph.createNode('TEXT', store.state.currentPageId, {
       name: 'First save',
+      text: 'Keep the source',
+      x: 18,
+      y: 31,
       width: 160,
-      height: 80
+      height: 80,
+      textAutoResize: 'NONE',
+      textDecoration: 'UNDERLINE',
+      fontVariations: [{ axis: 'wght', value: 430 }]
     })
+    store.graph.addPage('Second page')
     expect(await store.saveFigFile()).toBe(true)
     expect(picker).toHaveBeenCalledWith('Untitled.brut')
     expect(written).toHaveLength(1)
@@ -100,14 +112,27 @@ test('a new document defaults to .brut and writes editable geometry on its first
       name: handle.name,
       data: written[0]
     })
-    expect(reopened.sourceFormat).toBe('pen')
-    expect(reopened.graph.getChildren(reopened.graph.getPages()[0].id)[0]).toMatchObject({
-      type: 'RECTANGLE',
+    expect(reopened.sourceFormat).toBe('brut')
+    expect(reopened.graph.getPages()).toHaveLength(2)
+    expect(reopened.graph.getNode(text.id)).toMatchObject({
+      type: 'TEXT',
       name: 'First save',
+      text: 'Keep the source',
+      x: 18,
+      y: 31,
       width: 160,
-      height: 80
+      height: 80,
+      textDecoration: 'UNDERLINE',
+      fontVariations: [{ axis: 'wght', value: 430 }]
     })
     expect(store.hasUnsavedChanges()).toBe(false)
+    store.setDocumentSource(handle.name, reopened.sourceFormat, handle)
+    expect(store.hasWritableSource()).toBe(true)
+    store.graph.updateNode(text.id, { text: 'Edit and save again' })
+    expect(await store.saveFigFile()).toBe(true)
+    expect(picker).toHaveBeenCalledTimes(1)
+    const overwritten = await io.readDocument({ name: handle.name, data: written[1] })
+    expect(overwritten.graph.getNode(text.id)?.text).toBe('Edit and save again')
   } finally {
     store.dispose()
   }
@@ -139,12 +164,10 @@ test('Save As chooses .pen encoding, but a refused export preserves the previous
     ...source,
     state,
     version: () => 3,
-    buildFigFile: () => {
+    buildDocument: (format) => {
+      if (format === 'pen') throw new Error('Unsupported feature')
       figBuilds++
-      return new Uint8Array([1])
-    },
-    buildPenFile: () => {
-      throw new Error('Unsupported feature')
+      return { data: new Uint8Array([1]) }
     },
     startWatchingFile: () => undefined
   })
@@ -168,9 +191,9 @@ test('cancelling the picker does not encode, download or retarget the document',
     ...source,
     state,
     version: () => 3,
-    buildFigFile: () => {
+    buildDocument: () => {
       built = true
-      return new Uint8Array([1])
+      return { data: new Uint8Array([1]) }
     },
     startWatchingFile: () => undefined
   })
@@ -214,7 +237,7 @@ test('reload reads the actual .pen format from a browser file handle', async () 
 })
 
 test('local format selection rejects unrelated extensions and accepts case-insensitive PEN', () => {
-  expect(documentSaveFormat('drawing.BRUT')).toBe('pen')
+  expect(documentSaveFormat('drawing.BRUT')).toBe('brut')
   expect(documentSaveFormat('drawing.PEN')).toBe('pen')
   expect(documentSaveFormat('drawing.fig')).toBe('fig')
   expect(documentSaveFormat('Untitled')).toBe('fig')
@@ -278,6 +301,7 @@ test('storage refuses .pen encoding before persistence or a saved-version update
 test('a successful native Save immediately remembers its local path', async () => {
   const previous = recentDocuments.value
   const native = spyOn(nativeEnvironment, 'isTauri').mockReturnValue(true)
+  const platform = spyOn(nativeOS, 'platform').mockReturnValue('linux')
   const write = spyOn(nativeFS, 'writeFile').mockResolvedValue(undefined)
   const store = createEditorStore()
   try {
@@ -292,7 +316,60 @@ test('a successful native Save immediately remembers its local path', async () =
   } finally {
     store.dispose()
     native.mockRestore()
+    platform.mockRestore()
     write.mockRestore()
     recentDocuments.value = previous
+  }
+})
+
+test('native Pen Save writes an image before publishing the new document bytes', async () => {
+  const png = toUint8Array(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADElEQVR4nGP8zwACAAYIAQFazwZIAAAAAElFTkSuQmCC'
+  )
+  const imageHash = computeImageHash(png)
+  const native = spyOn(nativeEnvironment, 'isTauri').mockReturnValue(true)
+  const platform = spyOn(nativeOS, 'platform').mockReturnValue('macos')
+  const path = '/native/picture.pen'
+  const writes: string[] = []
+  let blocked = true
+  await mockTauriIPC((command, data, options) => {
+    if (command === 'write_pen_image') {
+      writes.push(command)
+      expect(data).toEqual(png)
+      expect(options).toEqual({
+        headers: { path: encodeURIComponent(path), asset: `brutal-image-${imageHash}.png` }
+      })
+      if (blocked) throw new Error('Image path already exists with different bytes')
+    }
+    if (command === 'replace_document_file') {
+      writes.push(command)
+      if (!(data instanceof Uint8Array)) throw new Error('Expected encoded file')
+      expect(new TextDecoder().decode(data)).toContain(`./brutal-image-${imageHash}.png`)
+    }
+    return null
+  })
+  const store = createEditorStore()
+  const previous = recentDocuments.value
+  try {
+    store.setDocumentSource('picture.pen', 'pen', undefined, path)
+    store.graph.images.set(imageHash, png)
+    store.graph.createNode('RECTANGLE', store.state.currentPageId, {
+      width: 100,
+      height: 50,
+      fills: [{ type: 'IMAGE', color: BLACK, opacity: 1, visible: true, imageHash }]
+    })
+    expect(await store.saveFigFile()).toBe(false)
+    expect(store.hasUnsavedChanges()).toBe(true)
+    expect(writes).toEqual(['write_pen_image'])
+    blocked = false
+    expect(await store.saveFigFile()).toBe(true)
+    expect(store.hasUnsavedChanges()).toBe(false)
+    expect(writes).toEqual(['write_pen_image', 'write_pen_image', 'replace_document_file'])
+  } finally {
+    store.dispose()
+    native.mockRestore()
+    platform.mockRestore()
+    recentDocuments.value = previous
+    await clearTauriMocks()
   }
 })

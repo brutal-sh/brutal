@@ -36,19 +36,23 @@ const campaignFields = {
   placement: v.picklist(CAMPAIGN_PLACEMENTS)
 }
 
+const documentOpenedSchema = v.strictObject({
+  name: v.literal('document_opened'),
+  format: v.picklist(BRUTAL_DOCUMENT_FORMATS)
+})
+
+const documentExportedSchema = v.strictObject({
+  name: v.literal('document_exported'),
+  format: v.picklist(BRUTAL_DOCUMENT_FORMATS)
+})
+
 const eventSchema = v.variant('name', [
   v.strictObject({
     name: v.literal('app_opened'),
     locale: v.picklist([...LOCALES, 'ar', 'pt-BR'])
   }),
-  v.strictObject({
-    name: v.literal('document_opened'),
-    format: v.picklist(BRUTAL_DOCUMENT_FORMATS)
-  }),
-  v.strictObject({
-    name: v.literal('document_exported'),
-    format: v.picklist(BRUTAL_DOCUMENT_FORMATS)
-  }),
+  documentOpenedSchema,
+  documentExportedSchema,
   v.strictObject({
     name: v.literal('ai_reply_finished'),
     provider: v.picklist([...AI_PROVIDERS, 'acp:antigravity', 'acp:cursor', 'acp:grok-build'])
@@ -65,14 +69,8 @@ const eventSchema = v.variant('name', [
 
 const legacyEventSchema = v.variant('name', [
   v.strictObject({ name: v.literal('app_opened') }),
-  v.strictObject({
-    name: v.literal('document_opened'),
-    format: v.picklist(BRUTAL_DOCUMENT_FORMATS)
-  }),
-  v.strictObject({
-    name: v.literal('document_exported'),
-    format: v.picklist(BRUTAL_DOCUMENT_FORMATS)
-  }),
+  documentOpenedSchema,
+  documentExportedSchema,
   v.strictObject({ name: v.literal('ai_reply_finished') })
 ])
 

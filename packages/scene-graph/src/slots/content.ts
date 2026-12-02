@@ -1,6 +1,7 @@
 import { hasGeneratedContent } from '../generated'
 import type { SceneGraph } from '../graph'
 import { cloneChildrenWithMapping } from '../instances/clone'
+import { ownsInstanceChildren } from '../instances/main-component'
 import { getInstanceOverride, setInstanceOverride } from '../instances/overrides'
 import type { SceneNode } from '../types'
 import { ownsSlotContent, slotPropertyId } from './frames'
@@ -30,9 +31,11 @@ function nearestInstance(graph: SceneGraph, node: SceneNode): SceneNode | undefi
 export function slotScope(graph: SceneGraph, parentId: string): SlotScope {
   let current = graph.nodes.get(parentId)
   while (current) {
-    const propertyId = slotPropertyId(current)
+    if (ownsInstanceChildren(current)) return { kind: 'free' }
+    if (current.type === 'COMPONENT') return { kind: 'free' }
+    const propertyId = slotPropertyId(current, graph)
     if (propertyId) {
-      const instance = nearestInstance(graph, current)
+      const instance = current.type === 'INSTANCE' ? current : nearestInstance(graph, current)
       return instance ? { kind: 'slot', frame: current, instance, propertyId } : { kind: 'free' }
     }
     if (current.type === 'INSTANCE' || hasGeneratedContent(current))
@@ -69,10 +72,20 @@ export function claimSlotContent(
   const { frame, instance, propertyId } = scope
   if (ownsSlotContent(graph, frame, propertyId)) return
   const overrides = instance.instanceOverrides
+  const assignments = { ...instance.componentPropertyAssignments }
   for (const node of descendants(graph, frame, false)) {
     overrides.descendants.delete(node.id)
     if (node.type !== 'INSTANCE') {
-      graph.updateNode(node.id, { componentId: null })
+      const innerSlot = frame.id === instance.id && slotPropertyId(node)
+      if (innerSlot) {
+        Reflect.deleteProperty(assignments, innerSlot)
+        graph.updateNode(node.id, {
+          componentId: null,
+          componentPropertyReferences: node.componentPropertyReferences.filter(
+            (reference) => reference.field !== 'SLOT_CONTENT'
+          )
+        })
+      } else graph.updateNode(node.id, { componentId: null })
       continue
     }
     // A nested instance keeps the overrides its former owner applied inside it.
@@ -88,7 +101,7 @@ export function claimSlotContent(
   }
   graph.updateNode(instance.id, {
     instanceOverrides: overrides,
-    componentPropertyAssignments: { ...instance.componentPropertyAssignments, [propertyId]: '' }
+    componentPropertyAssignments: { ...assignments, [propertyId]: '' }
   })
 }
 

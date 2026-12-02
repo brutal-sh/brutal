@@ -37,6 +37,9 @@ describe('loadDocument — .pen images', () => {
     const folder = join(root, 'doc')
     await mkdir(join(folder, 'images'), { recursive: true })
     await writeFile(join(folder, 'images', 'inside.png'), PNG)
+    await mkdir(join(folder, 'Pen Export-assets'))
+    await writeFile(join(folder, 'Pen Export-assets', 'logo 100%.png'), PNG)
+    await writeFile(join(folder, 'legacy%20logo.png'), PNG)
     await writeFile(join(root, 'outside.png'), PNG)
     await symlink(join(root, 'outside.png'), join(folder, 'linked.png'))
     const image = (id: string, url: string) => ({
@@ -52,7 +55,10 @@ describe('loadDocument — .pen images', () => {
         version: '2.21',
         children: [
           image('inside', './images/inside.png'),
+          image('encoded', 'Pen%20Export-assets/logo%20100%25.png'),
+          image('literal', 'legacy%20logo.png'),
           image('parent', '../outside.png'),
+          image('encoded-parent', '%2e%2e/outside.png'),
           image('linked', 'linked.png')
         ]
       })
@@ -61,8 +67,17 @@ describe('loadDocument — .pen images', () => {
     const graph = await loadDocument(join(folder, 'doc.pen'))
 
     expect(graph.getNode('inside')?.fills[0]?.type).toBe('IMAGE')
+    for (const id of ['encoded', 'literal']) {
+      const hash = graph.getNode(id)?.fills[0]?.imageHash
+      expect(graph.images.get(hash ?? '')).toEqual(PNG)
+    }
     expect(graph.getNode('parent')?.fills).toEqual([])
-    expect(graph.getNode('linked')?.fills).toEqual([])
+    expect(graph.getNode('encoded-parent')?.fills[0]?.imageHash).toBeUndefined()
+    expect(await documentAssetReader(join(folder, 'doc.pen'))('linked.png')).toBeNull()
+    expect(graph.getNode('linked')?.fills).toMatchObject([
+      { type: 'IMAGE', imageSource: { url: 'linked.png', hash: '' } }
+    ])
+    expect(graph.getNode('linked')?.fills[0]?.imageHash).toBeUndefined()
   })
 })
 

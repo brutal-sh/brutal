@@ -1,6 +1,7 @@
 import { sceneGraphFromStyledHTML } from '@open-pencil/core/io/formats/html/layers'
 import type { DesignDocument, DesignElement } from '@open-pencil/dom-css'
-import type { SceneGraph } from '@open-pencil/scene-graph'
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 
 import type { ExtractedPage, ExtractedNode } from './schema'
 
@@ -82,6 +83,11 @@ function measuredElement(node: ExtractedNode): DesignElement {
   return element
 }
 
+const rasterLabels = {
+  'workbench-grid': 'Workbench grid (image)',
+  'image-comparison': 'Comparison artwork (image)'
+}
+
 function retainMeasuredGeometry(graph: SceneGraph, sources: Map<string, ExtractedNode>) {
   for (const node of graph.nodes.values()) {
     if (node.type !== 'FRAME') continue
@@ -97,21 +103,34 @@ function retainMeasuredGeometry(graph: SceneGraph, sources: Map<string, Extracte
       y: source.box.y - (parentBox?.y ?? 0),
       width: source.box.width,
       height: source.box.height,
+      rotation: source.rotation ?? node.rotation,
       layoutPositioning: 'ABSOLUTE'
     })
-    node.name = source.type === 'text' ? source.text?.trim().slice(0, 48) || 'Text' : source.tag
-    if (source.type === 'text') {
-      for (const text of graph.getChildren(node.id)) {
-        if (text.type !== 'TEXT') continue
-        Object.assign(text, {
-          x: 0,
-          y: 0,
-          width: source.box.width,
-          height: source.box.height,
-          textAutoResize: 'NONE',
-          layoutPositioning: 'ABSOLUTE'
-        })
-      }
-    }
+    node.name = source.rasterized ? rasterLabels[source.rasterized] : source.tag
+    if (source.type === 'text') node.name = source.text?.trim().slice(0, 48) || 'Text'
+    if (source.type === 'text') retainMeasuredText(graph.getChildren(node.id), source)
+  }
+}
+
+function retainMeasuredText(children: SceneNode[], source: ExtractedNode) {
+  for (const text of children) {
+    if (text.type !== 'TEXT') continue
+    text.pluginData = withPluginData(
+      text.pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.browserTextRendering,
+      'paragraph'
+    )
+    // Retain the numeric weight of the macOS generic's variable face.
+    if (text.fontFamily.toLowerCase() === 'ui-monospace')
+      text.fontVariations = [{ axis: 'wght', value: text.fontWeight }]
+    Object.assign(text, {
+      x: 0,
+      y: 0,
+      width: source.box.width,
+      height: source.box.height,
+      // A different font revision may measure wider than WebKit's painted line.
+      textAutoResize: source.singleLine ? 'WIDTH_AND_HEIGHT' : 'NONE',
+      layoutPositioning: 'ABSOLUTE'
+    })
   }
 }

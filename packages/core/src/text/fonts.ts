@@ -6,7 +6,7 @@ import { IS_BROWSER } from '#core/constants'
 import { fontFaceRenderFamily } from '#core/text/face'
 import { BUNDLED_FONTS, FontCatalog } from '#core/text/font/catalog'
 import type { FamilyFace } from '#core/text/font/faces'
-import { FontFallbacks } from '#core/text/font/fallback'
+import { FontFallbacks, type OfflineFallbackLoader } from '#core/text/font/fallback'
 import { FontLoading } from '#core/text/font/loading'
 import { FontMetadata } from '#core/text/font/metadata'
 import { FontProviders } from '#core/text/font/providers'
@@ -73,7 +73,8 @@ export class FontManager {
       (await this.catalog.findLocalFont(family)),
     loadRemote: (family, characters, signal) =>
       this.loadRemoteFont(family, 'Regular', characters, signal),
-    register: (family, data) => this.registerAndCache(family, 'Regular', data, 'fallback')
+    register: (family, data, source = 'fallback') =>
+      this.registerAndCache(family, 'Regular', data, source)
   })
 
   attachProvider(canvasKit: CanvasKit, provider: TypefaceFontProvider): void {
@@ -123,6 +124,10 @@ export class FontManager {
 
   setDownloadedFontCache(cache: DownloadedFontCache | null): void {
     return this.loading.setDownloadedFontCache(cache)
+  }
+
+  setOfflineFallbackLoader(loader: OfflineFallbackLoader | null): void {
+    this.fallbacks.setOfflineLoader(loader)
   }
 
   setFallbackUserAgent(userAgent: string | undefined): void {

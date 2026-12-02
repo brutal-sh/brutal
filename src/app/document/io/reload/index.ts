@@ -16,6 +16,7 @@ type ReloadActionsOptions = Pick<
   captureVersion: () => number
   markDocumentSaved: () => void
   setNativeSourceVersion?: (path: string, hash: string) => void
+  isNativeSourceUnchanged?: (path: string) => Promise<boolean>
   preparationController: EditorPreparationController
 }
 
@@ -136,21 +137,28 @@ export function createReloadActions(options: ReloadActionsOptions) {
       queued = true
       return
     }
-    if (!approved && options.hasUnsavedChanges()) {
-      conflict.offer()
-      return
-    }
-    conflict.clear()
-    const attempt: ReloadAttempt = {
-      source: conflict.readSource(),
-      version: options.captureVersion(),
-      isDisposed,
-      conflict
-    }
-    const assertCurrent = () => assertReloadCurrent(options, attempt)
+    const source = conflict.readSource()
     reading = true
     try {
-      const loaded = await readAndApplyReload(options, assertCurrent)
+      if (!approved && options.hasUnsavedChanges()) {
+        // A native watch notification can describe a filesystem change with identical contents.
+        if (source.path && options.isNativeSourceUnchanged) {
+          if (await options.isNativeSourceUnchanged(source.path)) return
+          if (isDisposed() || !conflict.isCurrent(source)) return
+        }
+        if (options.hasUnsavedChanges()) {
+          conflict.offer(source)
+          return
+        }
+      }
+      conflict.clear()
+      const attempt: ReloadAttempt = {
+        source,
+        version: options.captureVersion(),
+        isDisposed,
+        conflict
+      }
+      const loaded = await readAndApplyReload(options, () => assertReloadCurrent(options, attempt))
       if (loaded === 'failed') retainFailedReload(options, attempt)
     } finally {
       reading = false

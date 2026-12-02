@@ -1,7 +1,7 @@
 import { omit } from 'es-toolkit'
 
 import type { PenDocument, PenNode, PenOverride } from '../schema'
-import { noteReferenceSource } from './references'
+import { hasAuthoredNotes, noteReferenceSource } from './references'
 
 function canonicalRef(node: PenOverride, nodes: ReadonlyMap<string, PenNode>): PenOverride {
   if (node.type !== 'ref' || noteReferenceSource(node.ref, nodes)?.type !== 'note') return node
@@ -23,6 +23,7 @@ function canonicalRef(node: PenOverride, nodes: ReadonlyMap<string, PenNode>): P
 
 /** Canonical Note refs retain the source ref's own fields and point directly at its master. */
 export function normalizeNoteReferences(doc: PenDocument): PenDocument {
+  if (!hasAuthoredNotes(doc.children)) return doc
   const pending = [...doc.children]
   for (const node of pending) pending.push(...(node.children ?? []))
   const nodes = new Map(pending.map((node) => [node.id, node]))

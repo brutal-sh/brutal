@@ -100,6 +100,7 @@ export default defineConfig({
         '**/properties/line-height.spec.ts',
         '**/properties/bound-visibility.spec.ts',
         '**/canvas/split-views.spec.ts',
+        '**/clipboard/tauri-plugin-routing.spec.ts',
         '**/components/library-lifecycle.spec.ts',
         '**/components/assets-panel.spec.ts',
         '**/design/panel.spec.ts',
@@ -129,6 +130,7 @@ export default defineConfig({
       testMatch: [
         '**/browser-height.spec.ts',
         '**/assets-panel.spec.ts',
+        '**/chat-thinking-level.spec.ts',
         '**/chat-tool-titles.spec.ts',
         '**/toast.spec.ts'
       ],

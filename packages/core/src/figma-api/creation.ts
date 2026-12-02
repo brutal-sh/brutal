@@ -26,7 +26,10 @@ export function createText(api: FigmaAPI): FigmaTextNode {
   // line tall.
   const node = api.graph.getNode(text.id)
   const defaults = { fontSize: 12, textAutoResize: 'WIDTH_AND_HEIGHT' as const, width: 0 }
-  api.graph.updateNode(text.id, { ...defaults, ...textAutoResizeChanges(node, defaults) })
+  api.graph.updateNode(text.id, {
+    ...defaults,
+    ...textAutoResizeChanges(node, defaults, api.graph)
+  })
   return text
 }
 

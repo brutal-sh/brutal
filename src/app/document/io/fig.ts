@@ -5,10 +5,15 @@ import { isUnsupportedVariableValue } from '@open-pencil/scene-graph/variables'
 import { notificationMessages } from '@/app/i18n/notifications'
 import { toast } from '@/app/shell/ui'
 
-export async function readFigDocument(file: File, signal?: AbortSignal) {
+export async function readFigDocument(
+  file: File,
+  signal?: AbortSignal,
+  recoveryLayerIds?: ReadonlyArray<readonly [string, string]>
+) {
   const graph = await readFigFile(file, {
     populate: 'first-page',
-    signal
+    signal,
+    recoveryLayerIds
   })
   warnUnsupportedVariableExpressions(graph)
   return graph

@@ -2,6 +2,8 @@ import { MeasureMode, type Node as YogaNode } from 'yoga-layout'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 
+import { resolveDocumentText } from '#core/text/font/document'
+
 import { asFlatLeaf } from './axis-sizing'
 import { sizesFitParent } from './flex/sizing'
 import { configureNoteLeaf } from './notes'
@@ -152,7 +154,7 @@ export function configureChildAsLeaf(
   if (configureNoteLeaf(yogaChild, node, parent, graph)) return
   const child = asFlatLeaf(node, parent)
   const fixedDerivedMainAxis = configureDerivedMainAxis(yogaChild, child, parent, graph)
-  configureLeafContent(yogaChild, child, parent, fixedDerivedMainAxis)
+  configureLeafContent(yogaChild, resolveDocumentText(graph, child), parent, fixedDerivedMainAxis)
   const selfAlign = mapAlignSelf(child.layoutAlignSelf)
   if (selfAlign != null) yogaChild.setAlignSelf(selfAlign)
 

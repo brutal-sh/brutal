@@ -140,7 +140,7 @@ test('saves a .fig with a thumbnail of its layers', async () => {
 })
 
 test('a future schema leaves a pre-existing converter output untouched', async () => {
-  const fixture = await outputFixture('2.23')
+  const fixture = await outputFixture('2.26')
   try {
     const result = await runCLI(['convert', fixture.source, '-f', 'pen', '-o', fixture.output])
     expect(result.exitCode).not.toBe(0)

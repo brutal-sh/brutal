@@ -10,7 +10,7 @@ import { resolvedAppTheme } from '@/app/shell/theme'
 export function createInitialAppEditorState(pageId: string): AppEditorState {
   return {
     ...createDefaultEditorState(pageId),
-    // New pages and sections take their colors from the interface theme, as in Figma.
+    // The canvas fallback and newly drawn sections use the interface theme.
     theme: resolvedAppTheme.value,
     snappingPreferences: { ...appPreferences.value.editing.snapping },
     showUI: true,

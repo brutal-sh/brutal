@@ -5,6 +5,7 @@ import { recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 
 import type { PenImportDiagnostic } from '../compatibility'
+import { isCurrentPenVersion } from '../compatibility/current'
 import { parseSize } from '../layout'
 import type { Build } from '../nodes'
 import type { PenOverride, PenNode, PenDocument } from '../schema'
@@ -40,8 +41,18 @@ export function inspectNote(
 ): PenImportDiagnostic[] {
   if (node.type !== 'note') return []
   const problems: string[] = []
-  if (document.version !== '2.22')
-    problems.push('Only the measured 2.22 Note contract is supported.')
+  if (document.version !== '2.22' && !isCurrentPenVersion(document.version))
+    problems.push('The measured Note contract starts with schema 2.22.')
+  if (isCurrentPenVersion(document.version) && node.reusable) {
+    return [
+      {
+        code: 'unsupported-component',
+        path: options.path + '/reusable',
+        nodeId: node.id,
+        message: 'Notes cannot declare a reusable component in this .pen version.'
+      }
+    ]
+  }
   const unsupported = Object.keys(node).filter((key) => !NOTE_FIELDS.has(key))
   if (unsupported.length) problems.push(`Unqualified Note fields: ${unsupported.join(', ')}.`)
   if (isVarRef(node.content)) problems.push('Variable Note content is not yet supported.')

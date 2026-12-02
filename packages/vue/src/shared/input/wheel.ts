@@ -42,12 +42,12 @@ const MAX_NOTCH_ZOOM = 40
 export const PINCH_SCALE_EXPONENT = 100 * PINCH_ZOOM_PER_DELTA
 
 type WheelAccum = {
+  kind: WheelStep['kind'] | null
   deltaX: number
   deltaY: number
   zoomScale: number
   zoomCenterX: number
   zoomCenterY: number
-  hasZoom: boolean
 }
 
 type WheelPanInput = Pick<WheelEvent, 'deltaX' | 'deltaY' | 'deltaMode' | 'shiftKey'>
@@ -175,12 +175,12 @@ export function setupWheelPanZoom(
   zoomSpeed: () => number = () => 1
 ) {
   const wheelAccum: WheelAccum = {
+    kind: null,
     deltaX: 0,
     deltaY: 0,
     zoomScale: 1,
     zoomCenterX: 0,
-    zoomCenterY: 0,
-    hasZoom: false
+    zoomCenterY: 0
   }
 
   const wheelStep = createWheelSteps(currentWheelPlatform(), zoomSpeed)
@@ -197,14 +197,15 @@ export function setupWheelPanZoom(
   }
 
   function flushWheel() {
+    const zoom = wheelAccum.kind === 'zoom'
     emitNavigationTrace('wheel:flush', {
       deltaX: wheelAccum.deltaX,
       deltaY: wheelAccum.deltaY,
       zoomScale: wheelAccum.zoomScale,
-      zoom: wheelAccum.hasZoom
+      zoom
     })
     editor.setHoveredNode(null)
-    if (wheelAccum.hasZoom) {
+    if (zoom) {
       editor.setZoomAroundPoint(
         editor.state.zoom * wheelAccum.zoomScale,
         wheelAccum.zoomCenterX,
@@ -216,11 +217,13 @@ export function setupWheelPanZoom(
     wheelAccum.deltaX = 0
     wheelAccum.deltaY = 0
     wheelAccum.zoomScale = 1
-    wheelAccum.hasZoom = false
-    scheduleSettle()
+    wheelAccum.kind = null
   }
 
-  const wheelScheduler = createRafScheduler(flushWheel)
+  const wheelScheduler = createRafScheduler(() => {
+    flushWheel()
+    scheduleSettle()
+  })
 
   function onWheel(event: WheelEvent) {
     const canvas = canvasRef.value
@@ -239,6 +242,9 @@ export function setupWheelPanZoom(
     })
 
     const step = wheelStep(event)
+    // Apply the preceding batch before changing modes, since pan and zoom do not commute.
+    if (wheelAccum.kind !== null && wheelAccum.kind !== step.kind) flushWheel()
+    wheelAccum.kind = step.kind
     editor.setNavigationPhase(step.kind, performance.now())
 
     if (step.kind === 'zoom') {
@@ -246,7 +252,6 @@ export function setupWheelPanZoom(
       wheelAccum.zoomCenterX = event.clientX - rect.left
       wheelAccum.zoomCenterY = event.clientY - rect.top
       wheelAccum.zoomScale *= step.scale
-      wheelAccum.hasZoom = true
     } else {
       wheelAccum.deltaX -= step.dx
       wheelAccum.deltaY -= step.dy
@@ -265,6 +270,7 @@ export function setupWheelPanZoom(
   )
 
   onScopeDispose(() => {
+    wheelScheduler.cancel()
     if (settleTimer !== null) clearTimeout(settleTimer)
   })
 }

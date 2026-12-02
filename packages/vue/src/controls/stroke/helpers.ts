@@ -199,12 +199,12 @@ export function toggleDash(stroke: Stroke | undefined): Partial<Stroke> {
 
 export function setDash(stroke: Stroke | undefined, value: number): Partial<Stroke> {
   const { gap } = dashState(stroke)
-  return { dashPattern: [Math.max(1, value), gap] }
+  return { dashPattern: [Math.max(1, value), gap, ...(stroke?.dashPattern?.slice(2) ?? [])] }
 }
 
 export function setGap(stroke: Stroke | undefined, value: number): Partial<Stroke> {
   const { dash } = dashState(stroke)
-  return { dashPattern: [dash, Math.max(1, value)] }
+  return { dashPattern: [dash, Math.max(1, value), ...(stroke?.dashPattern?.slice(2) ?? [])] }
 }
 
 const BORDER_KEYS = {

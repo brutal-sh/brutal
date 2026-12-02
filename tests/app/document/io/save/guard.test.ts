@@ -26,10 +26,10 @@ test('a cancelled encoded save never opens a writable or marks the document save
     ...source,
     state: { ...createDefaultEditorState('owned-page'), documentName: 'Owned' },
     version: () => 4,
-    buildFigFile: () => new Uint8Array(),
-    buildPenFile: () => {
+    buildDocument: (format) => {
+      expect(format).toBe('pen')
       entered.resolve(undefined)
-      return encoded.promise
+      return encoded.promise.then((data) => ({ data }))
     },
     startWatchingFile: () => undefined
   })

@@ -9,8 +9,7 @@ export function createSourceFileSaves(context: SourceContext) {
     ...context.options,
     nativeSource: context.nativeSource,
     version: context.changes.capture,
-    buildFigFile: context.builders.buildFigFile,
-    buildPenFile: context.builders.buildPenFile,
+    buildDocument: context.builders.buildDocument,
     startWatchingFile: () => {
       void context.fileWatch.start()
     },

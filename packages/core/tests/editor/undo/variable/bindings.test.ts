@@ -28,6 +28,43 @@ function setupColorVar(editor: ReturnType<typeof createEditor>, id: string): voi
 }
 
 describe('variable-bindings undo resilience', () => {
+  test('deleting a color variable keeps resolved fills and Undo restores their bindings', () => {
+    const editor = createEditor()
+    setupColorVar(editor, 'v1')
+    const otherPage = editor.graph.addPage('Other page')
+    const field = 'fills/0/color'
+    const nodes = [pageId(editor), otherPage.id].map((id) => {
+      const node = editor.graph.createNode('RECTANGLE', id, {
+        fills: [{ type: 'SOLID', color: { r: 1, g: 0, b: 0, a: 1 }, visible: true, opacity: 1 }]
+      })
+      editor.graph.bindVariable(node.id, field, 'v1')
+      return node.id
+    })
+    editor.select([nodes[0]])
+    const bindings = (): (string | undefined)[] =>
+      nodes.map((id) => getNodeOrThrow(editor.graph, id).boundVariables[field])
+    const colors = () => nodes.map((id) => getNodeOrThrow(editor.graph, id).fills[0].color)
+    const literal = { r: 1, g: 0, b: 0, a: 1 }
+    const resolved = { r: 0.5, g: 0.5, b: 0.5, a: 1 }
+
+    editor.removeVariable('v1')
+    expect(editor.graph.variables.has('v1')).toBe(false)
+    expect(bindings()).toEqual([undefined, undefined])
+    expect(colors()).toEqual([resolved, resolved])
+
+    editor.undo.undo()
+    expect(editor.graph.variables.has('v1')).toBe(true)
+    expect(bindings()).toEqual(['v1', 'v1'])
+    expect(colors()).toEqual([literal, literal])
+    expect(editor.state.selectedIds).toEqual(new Set([nodes[0]]))
+
+    editor.undo.redo()
+    expect(editor.graph.variables.has('v1')).toBe(false)
+    expect(bindings()).toEqual([undefined, undefined])
+    expect(colors()).toEqual([resolved, resolved])
+    expect(editor.state.selectedIds).toEqual(new Set([nodes[0]]))
+  })
+
   test('bindVariable undo restores previous binding when variable still exists', () => {
     const editor = createEditor()
     setupColorVar(editor, 'v1')

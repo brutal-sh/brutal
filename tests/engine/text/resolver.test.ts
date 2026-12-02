@@ -50,7 +50,7 @@ describe('FontResolver', () => {
     expect(result.source).toBe('remote')
   })
 
-  test('deduplicates concurrent demand and collects settle callbacks', async () => {
+  test('deduplicates concurrent demand and settles only remaining consumers', async () => {
     let release: ((loaded: boolean) => void) | undefined
     let loads = 0
     const resolver = new FontResolver(
@@ -65,8 +65,12 @@ describe('FontResolver', () => {
 
     const first = resolver.demand(demand, () => settled.push('first'))
     const second = resolver.demand(demand, () => settled.push('second'))
+    const onClosed = () => settled.push('closed')
+    const closed = resolver.demand(demand, onClosed)
+    resolver.removeConsumer(onClosed)
 
     expect(first).toBe(second)
+    expect(first).toBe(closed)
     expect(loads).toBe(1)
     expect(resolver.state(demand).state).toBe('loading')
     release?.(true)

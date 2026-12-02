@@ -96,7 +96,6 @@ export async function openStorageDocumentInNewTab(
 
   const opening = reusableTabStore()
   const { store } = opening
-  store.state.documentName = document.name
   const load = store.preparationController.begin({
     kind: 'storage-open',
     subject: document.name

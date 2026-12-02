@@ -79,6 +79,12 @@ export const FILE_MENU = {
     { type: 'separator' },
     { id: 'autosave', label: 'Autosave', checkbox: true, feature: 'local-file' },
     { id: 'close', label: 'Close Tab', shortcut: 'MOD+W' },
+    {
+      id: 'reopen-closed-tab',
+      label: 'Reopen Closed Tab',
+      shortcut: 'MOD+SHIFT+T',
+      target: 'native'
+    },
     // ⌃Tab on every platform, as in Figma's desktop app, so it is not a MOD shortcut.
     { id: 'previous-tab', label: 'Select Previous Tab', accelerator: 'Ctrl+Shift+Tab' },
     { id: 'next-tab', label: 'Select Next Tab', accelerator: 'Ctrl+Tab' },

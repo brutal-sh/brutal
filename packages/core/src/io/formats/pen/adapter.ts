@@ -1,13 +1,20 @@
 import {
+  PEN_PAGED_VERSION,
   assertPenCompatible,
   buildPenGraph,
+  buildPenGraphInSlices,
   isDataURL,
   parsePenDocument,
   penAssets,
   writePenDocument,
-  type PenOverride
+  withPenLibraries,
+  type PenDocument,
+  type PenOverride,
+  type PenReadOptions
 } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { computeImageHash, type ImageMimeType } from '@open-pencil/scene-graph/images'
+import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 import { MAX_FRAGMENT_SOURCE_LENGTH } from '@open-pencil/scene-graph/shaders'
 
 import { withTextShaper } from '#core/canvas/text/shape'
@@ -15,20 +22,33 @@ import { getCanvasKit } from '#core/canvaskit'
 import { defaultIcons } from '#core/icons'
 import { EXPORT_EVERY_TARGET, FIXED_SIZE_EXPORT, lowerExt } from '#core/io/formats/shared'
 import { extractExportGraph } from '#core/io/subgraph'
-import type { ExportResult, IOFormatAdapter, ReadDocumentInput } from '#core/io/types'
+import type {
+  ExportAsset,
+  ExportResult,
+  IOContext,
+  IOFormatAdapter,
+  PenWriteOptions,
+  ReadDocumentInput
+} from '#core/io/types'
 import { layoutAuthoredNodes } from '#core/layout'
 import { withTextMeasurer } from '#core/layout/text-measurement'
+import { loadDocumentFonts } from '#core/text/font/document/load'
 import { prepareGraphFonts } from '#core/text/prepare'
 
 import { loadPenIcons } from './icons'
+import { keepExistingPenImageLinks, readPenImageFile } from './image-files'
+import { readPenLibraries, type PenLibraryReadInput } from './libraries'
 
 /**
  * An image's bytes: a data URL decoded by the platform's own URL handling, a file through the
  * host; null when either fails.
  */
-async function loadPenImage(url: string, input: ReadDocumentInput): Promise<Uint8Array | null> {
+async function loadPenImage(
+  url: string,
+  input: Pick<ReadDocumentInput, 'readAsset'>
+): Promise<Uint8Array | null> {
+  if (!isDataURL(url)) return readPenImageFile(input.readAsset, url)
   try {
-    if (!isDataURL(url)) return (await input.readAsset?.(url)) ?? null
     // Through `URL`, which lowercases the scheme for runtimes that only fetch `data:`.
     return new Uint8Array(await (await fetch(new URL(url))).arrayBuffer())
   } catch {
@@ -38,7 +58,7 @@ async function loadPenImage(url: string, input: ReadDocumentInput): Promise<Uint
 
 async function loadPenImages(
   urls: readonly string[],
-  input: ReadDocumentInput
+  input: Pick<ReadDocumentInput, 'readAsset'>
 ): Promise<Map<string, Uint8Array>> {
   const images = new Map<string, Uint8Array>()
   await Promise.all(
@@ -50,7 +70,10 @@ async function loadPenImages(
   return images
 }
 
-async function loadPenShaders(urls: readonly string[], input: ReadDocumentInput) {
+async function loadPenShaders(
+  urls: readonly string[],
+  input: Pick<ReadDocumentInput, 'readAsset'>
+) {
   const sources = new Map<string, string>()
   await Promise.all(
     urls.map(async (url) => {
@@ -69,7 +92,64 @@ async function loadPenShaders(urls: readonly string[], input: ReadDocumentInput)
   return sources
 }
 
-const penExtensions = ['pen', 'brut']
+/** Materialize an already validated Pen document using the same layout and asset pipeline. */
+export async function readPenDocumentGraph(
+  doc: PenDocument,
+  input: PenLibraryReadInput,
+  context?: IOContext
+): Promise<SceneGraph> {
+  const { signal } = input
+  signal?.throwIfAborted()
+  const { linkedDesign, libraries } = await readPenLibraries(doc, input)
+  signal?.throwIfAborted()
+  const combined = libraries ? withPenLibraries(linkedDesign, libraries) : linkedDesign
+  assertPenCompatible(combined, libraries?.definitions.length)
+  const assets = penAssets(combined)
+  const [images, icons, shaders] = await Promise.all([
+    loadPenImages(assets.images, input),
+    loadPenIcons(assets.icons, context?.icons ?? defaultIcons),
+    loadPenShaders(assets.shaders, input)
+  ])
+  // A .pen file stores its layout intent, not the sizes and positions it implies.
+  signal?.throwIfAborted()
+  const options: PenReadOptions = {
+    images,
+    libraries,
+    icons: icons.source,
+    shaders,
+    layout: (target) =>
+      layoutAuthoredNodes(
+        target,
+        target.getPages(Boolean(libraries)).map((page) => page.id)
+      )
+  }
+  const yieldToHost = context?.yieldToHost
+  const build = () =>
+    yieldToHost
+      ? buildPenGraphInSlices(linkedDesign, options, { signal, yieldToHost })
+      : buildPenGraph(linkedDesign, options)
+  let graph = await build()
+  if (await icons.loadMissing()) graph = await build()
+  signal?.throwIfAborted()
+  await loadDocumentFonts(graph, input)
+  signal?.throwIfAborted()
+  const pages = graph.getPages(Boolean(libraries)).map((page) => page.id)
+  const fonts = await prepareGraphFonts(graph, pages)
+  signal?.throwIfAborted()
+  if (fonts.faces.length) {
+    const ck = context?.canvasKit ?? (await getCanvasKit())
+    // Pen text uses the canvas paragraph metrics regardless of other open documents.
+    await withTextShaper(
+      ck,
+      async (_shape, measure) => withTextMeasurer(measure, () => layoutAuthoredNodes(graph, pages)),
+      graph
+    )
+  }
+  signal?.throwIfAborted()
+  return graph
+}
+
+const penExtensions = ['pen']
 
 export const penFormat: IOFormatAdapter<'pen'> = {
   id: 'pen',
@@ -84,8 +164,8 @@ export const penFormat: IOFormatAdapter<'pen'> = {
     ...EXPORT_EVERY_TARGET
   },
   exportOptions: FIXED_SIZE_EXPORT,
-  async writeDocument(graph) {
-    return penExportResult(graph)
+  async writeDocument(graph, options) {
+    return penExportResult(graph, options)
   },
   async exportContent(request) {
     const graph =
@@ -99,37 +179,19 @@ export const penFormat: IOFormatAdapter<'pen'> = {
     return penExtensions.includes(lowerExt(fileName)) || mimeType === 'application/json'
   },
   async readDocument(input, context) {
+    input.signal?.throwIfAborted()
     const doc = parsePenDocument(new TextDecoder().decode(input.data))
-    assertPenCompatible(doc)
-    const assets = penAssets(doc)
-    const [images, icons, shaders] = await Promise.all([
-      loadPenImages(assets.images, input),
-      loadPenIcons(assets.icons, context?.icons ?? defaultIcons),
-      loadPenShaders(assets.shaders, input)
-    ])
-    // A .pen file stores its layout intent, not the sizes and positions it implies.
-    const build = () =>
-      buildPenGraph(doc, {
-        images,
-        icons: icons.source,
-        shaders,
-        layout: (target) =>
-          layoutAuthoredNodes(
-            target,
-            target.getPages().map((page) => page.id)
-          )
-      })
-    let graph = build()
-    if (await icons.loadMissing()) graph = build()
-    const pages = graph.getPages().map((page) => page.id)
-    const fonts = await prepareGraphFonts(graph, pages)
-    if (fonts.faces.length) {
-      const ck = context?.canvasKit ?? (await getCanvasKit())
-      // Pen text uses the canvas paragraph metrics regardless of other open documents.
-      await withTextShaper(ck, async (_shape, measure) =>
-        withTextMeasurer(measure, () => layoutAuthoredNodes(graph, pages))
+    input.releaseInputBytes?.()
+    const graph = await readPenDocumentGraph(doc, input, context)
+    // Retain Pen's slide order when this deck is saved as a native document.
+    const root = graph.getNode(graph.rootId)
+    graph.updateNode(graph.rootId, {
+      pluginData: withPluginData(
+        root?.pluginData ?? [],
+        OPEN_PENCIL_PLUGIN_DATA.slideOrderBasis,
+        'document'
       )
-    }
+    })
     return { graph, sourceFormat: 'pen' }
   }
 }
@@ -142,15 +204,35 @@ function hasLegacyLine(node: PenOverride): boolean {
   )
 }
 
-function penExportResult(graph: SceneGraph): ExportResult {
-  const doc = writePenDocument(graph)
+export async function penExportResult(graph: SceneGraph, options?: unknown): Promise<ExportResult> {
+  const config = options && typeof options === 'object' ? (options as PenWriteOptions) : undefined
+  const externalImages = config?.imageAssets === 'external'
+  const readExisting = config?.readExistingLinkedImage
+  const linkedImages =
+    externalImages && typeof readExisting === 'function'
+      ? await keepExistingPenImageLinks(graph, readExisting)
+      : undefined
+  const assets = new Map<string, ExportAsset>()
+  const paths = new WeakMap<Uint8Array, string>()
+  function imageURL(bytes: Uint8Array, mime: ImageMimeType, linkedURL?: string) {
+    if (linkedURL && linkedImages?.get(linkedURL)?.has(bytes)) return linkedURL
+    const existing = paths.get(bytes)
+    if (existing) return existing
+    const path = `brutal-image-${computeImageHash(bytes)}.${mime.slice('image/'.length)}`
+    if (!assets.has(path)) assets.set(path, { path, content: bytes })
+    const url = `./${path}`
+    paths.set(bytes, url)
+    return url
+  }
+  const doc = writePenDocument(graph, externalImages ? imageURL : undefined)
   // shortcut: retain legacy line headers until current-schema line export is qualified.
-  if (!doc.children.some(hasLegacyLine)) doc.version = '2.22'
+  if (doc.version !== PEN_PAGED_VERSION && !doc.children.some(hasLegacyLine)) doc.version = '2.22'
   return {
     format: 'pen',
     mimeType: 'application/json',
     extension: 'pen',
     data: `${JSON.stringify(doc, null, 2)}\n`,
-    encoding: 'utf8'
+    encoding: 'utf8',
+    ...(assets.size && { assets: [...assets.values()] })
   }
 }

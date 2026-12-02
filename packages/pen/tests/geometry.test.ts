@@ -94,6 +94,45 @@ describe('parsePenFile — shapes', () => {
     expect(Math.max(...ys)).toBeCloseTo(40)
   })
 
+  test('keeps coincident endpoints of separate subpaths independently editable', () => {
+    const node = nodeIn(
+      [
+        {
+          id: 'cut',
+          type: 'path',
+          width: 205,
+          height: 80,
+          geometry: 'M0 60C0 60 55 0 95 0M95 0C135 0 205 80 205 80'
+        }
+      ],
+      'cut'
+    )
+    const network = expectDefined(node.vectorNetwork)
+    const first = expectDefined(network.segments[0])
+    const second = expectDefined(network.segments[1])
+    expect(first.end).not.toBe(second.start)
+    expect(network.vertices[first.end]).toEqual(network.vertices[second.start])
+    expect(first.tangentEnd).toEqual({ x: -40, y: 0 })
+    expect(second.tangentStart).toEqual({ x: 40, y: 0 })
+  })
+
+  test('keeps a path that returns to its start open until it has a close command', () => {
+    const geometry = 'M0 0L100 0L100 80L0 0'
+    const graph = parseDocument([
+      { id: 'open', type: 'path', width: 100, height: 80, geometry },
+      { id: 'closed', type: 'path', width: 100, height: 80, geometry: geometry + 'Z' }
+    ])
+    const open = expectDefined(getNodeOrThrow(graph, 'open').vectorNetwork)
+    const closed = expectDefined(getNodeOrThrow(graph, 'closed').vectorNetwork)
+    expect(open.vertices).toHaveLength(4)
+    expect(open.vertices[3]).toEqual(open.vertices[0])
+    expect(open.segments[2]?.end).toBe(3)
+    expect(open.regions).toEqual([])
+    expect(closed.vertices).toHaveLength(3)
+    expect(closed.segments[2]?.end).toBe(0)
+    expect(closed.regions[0]?.loops).toEqual([[0, 1, 2]])
+  })
+
   test('keeps an even-odd fill rule', () => {
     const node = nodeIn(
       [
@@ -111,6 +150,28 @@ describe('parsePenFile — shapes', () => {
     expect(
       expectDefined(node.vectorNetwork).regions.every((region) => region.windingRule === 'EVENODD')
     ).toBe(true)
+  })
+
+  test('fits repeated geometry independently for each layer box and winding rule', () => {
+    const geometry = 'M0 0 C0 10 10 10 10 0 Z'
+    const graph = parseDocument([
+      { id: 'small', type: 'path', width: 20, height: 10, geometry },
+      { id: 'wide', type: 'path', width: 80, height: 30, geometry, viewBox: [0, 0, 20, 10] },
+      { id: 'odd', type: 'path', width: 20, height: 10, geometry, fillRule: 'evenodd' }
+    ])
+    const small = expectDefined(getNodeOrThrow(graph, 'small').vectorNetwork)
+    const wide = expectDefined(getNodeOrThrow(graph, 'wide').vectorNetwork)
+    const odd = expectDefined(getNodeOrThrow(graph, 'odd').vectorNetwork)
+    expect(small.vertices[1]).toEqual({ x: 20, y: 0 })
+    expect(wide.vertices[1]).toEqual({ x: 40, y: 0 })
+    expect(small.regions[0]?.windingRule).toBe('NONZERO')
+    expect(odd.regions[0]?.windingRule).toBe('EVENODD')
+
+    expectDefined(small.vertices[1]).x = 7
+    expectDefined(small.segments[0]).tangentStart.y = 3
+    expect(wide.vertices[1]?.x).toBe(40)
+    expect(wide.segments[0]?.tangentStart.y).toBe(30)
+    expect(odd.vertices[1]?.x).toBe(20)
   })
 })
 

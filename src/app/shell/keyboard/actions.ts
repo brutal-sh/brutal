@@ -72,6 +72,7 @@ export function createKeyboardActions({
   }
 
   function escapeOrDeselect() {
+    if (store.canvasBrowsers.cancelActivePicker('editor-escape')) return
     if (store.state.play) {
       store.stopPlay()
       return
@@ -82,6 +83,10 @@ export function createKeyboardActions({
     }
     if (store.state.rotationPreview) {
       store.setRotationPreview(null)
+      return
+    }
+    if (store.state.nodeEditCutMode) {
+      store.setNodeEditCutMode(false)
       return
     }
     if (store.state.nodeEditState) {

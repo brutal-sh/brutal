@@ -1,5 +1,5 @@
 import { open, readFile, realpath } from 'node:fs/promises'
-import { dirname, resolve, sep } from 'node:path'
+import { dirname, extname, resolve, sep } from 'node:path'
 
 import { SkiaRenderer } from '@open-pencil/core/canvas'
 import { BUILTIN_IO_FORMATS, IORegistry, type ReadDocumentInput } from '@open-pencil/core/io'
@@ -111,9 +111,10 @@ export const documentWriteOptions = {
   output: { type: 'string', alias: 'o', description: 'Write to a different file', required: false }
 } as const
 
-/** Save a headless document as `.fig`, with the thumbnail `export --format fig` renders. */
+/** Save a headless document in its native archive format, with a rendered thumbnail. */
 export async function writeFigDocument(graph: SceneGraph, filePath: string): Promise<void> {
-  const result = await io.writeDocument('fig', graph, { renderThumbnail: true })
+  const format = extname(filePath).toLowerCase() === '.brut' ? 'brut' : 'fig'
+  const result = await io.writeDocument(format, graph, { renderThumbnail: true })
   await writeFileAtomic(filePath, result.data, { symlink: 'follow' })
 }
 

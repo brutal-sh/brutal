@@ -8,6 +8,7 @@ import { SceneGraph } from '@open-pencil/scene-graph'
 import { createDocumentChanges } from '@/app/document/io/changes'
 import { applyImportedDocument } from '@/app/document/io/imported-document'
 import { createReloadActions } from '@/app/document/io/reload'
+import { createNativeSource, hashNativeSource } from '@/app/document/io/source/native'
 import { createSourceSaveQueue } from '@/app/document/io/source/save/queue'
 import { createDocumentSourceState } from '@/app/document/io/source/state'
 import { createEditorPreparationController } from '@/app/editor/preparation/controller'
@@ -36,7 +37,11 @@ function externalFile(name = 'External version') {
   )
 }
 
-function owner(read = async () => externalFile(), onSave?: (count: number) => void) {
+function owner(
+  read = async () => externalFile(),
+  onSave?: (count: number) => void,
+  isNativeSourceUnchanged?: (path: string) => Promise<boolean>
+) {
   const graph = new SceneGraph()
   const state = createInitialAppEditorState(graph.getPages()[0].id)
   state.documentName = 'existing'
@@ -59,6 +64,7 @@ function owner(read = async () => externalFile(), onSave?: (count: number) => vo
     editor,
     state,
     ...source,
+    isNativeSourceUnchanged,
     preparationController: preparation,
     hasUnsavedChanges: () => dirty.value,
     captureVersion: () => version.value,
@@ -104,6 +110,35 @@ test('dirty watcher notifications do not read or replace the source until approv
   expect(session.actions.externalFileChange.value).toBe(false)
   expect(session.dirty.value).toBe(true)
   expect(session.saves()).toBe(0)
+})
+
+test('a dirty native file prompts only when its saved contents cannot be confirmed unchanged', async () => {
+  const path = '/design/existing.pen'
+  const saved = await externalFile('Saved version').arrayBuffer()
+  const originalHash = await hashNativeSource(saved)
+  let diskHash: string | undefined = originalHash
+  const native = createNativeSource(async () => diskHash)
+  native.associate(path, originalHash)
+  const session = owner(undefined, undefined, native.isUnchanged)
+  session.source.setFileHandle(null)
+  session.source.setFilePath(path)
+  session.dirty.value = true
+
+  await session.actions.reloadFromDisk()
+  expect(session.actions.externalFileChange.value).toBe(false)
+  expect(session.editor.graph).toBe(session.graph)
+  expect(session.dirty.value).toBe(true)
+
+  diskHash = await hashNativeSource(await externalFile().arrayBuffer())
+  await session.actions.reloadFromDisk()
+  expect(session.actions.externalFileChange.value).toBe(true)
+  expect(session.editor.graph).toBe(session.graph)
+  expect(session.saves()).toBe(0)
+
+  session.actions.ignoreExternalFileChange()
+  diskHash = undefined
+  await session.actions.reloadFromDisk()
+  expect(session.actions.externalFileChange.value).toBe(true)
 })
 
 test('clean files reload normally and explicit approval replaces a dirty version', async () => {

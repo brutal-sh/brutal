@@ -1,9 +1,10 @@
 import { handleToolMouseDown } from '#vue/canvas/tools/input'
+import { handlePathCutPress } from '#vue/shared/input/vector'
 
 import { setInputDrag, type CanvasInputState, type InputCoordinates } from './state'
 
 export function onDblClick(s: CanvasInputState, e: MouseEvent) {
-  if (s.options.editor.state.play) return
+  if (s.options.editor.state.play || s.options.editor.state.nodeEditCutMode) return
   const { cx, cy } = s.pointer.getCoords(e)
   if (!s.options.editor.state.readOnly && s.valueEdit.start(cx, cy)) {
     e.preventDefault()
@@ -48,6 +49,7 @@ export function onMouseDown(s: CanvasInputState, e: MouseEvent) {
   if (!preparePress(s, e)) return
   const { editor } = s.options
   const { sx, sy, cx, cy } = s.pointer.getCoords(e)
+  if (handlePathCutPress(editor, e.button, cx, cy)) return
   if (startGuide(s, e, { sx, sy, cx, cy })) return
   editor.setSelectedGuide(null)
   const selectedIdsBeforeMouseDown = new Set(editor.state.selectedIds)

@@ -13,6 +13,7 @@ export type TauriClipboardSnapshot = {
 
 export type TauriClipboardMock = {
   rejectHTMLWrites: () => void
+  setExternalClipboard: (html: string, text: string) => void
   snapshot: () => TauriClipboardSnapshot
 }
 
@@ -24,11 +25,13 @@ const IPC_BINDING = '__playwrightTauriIPC'
  */
 const APP_COMMAND_RESULTS: Record<string, unknown> = {
   list_system_fonts: [],
-  take_pending_open: [],
+  take_pending_open: { queued: [], interrupted: [] },
   take_pending_rooms: [],
+  take_pending_cloud_links: [],
   credential_status: 'missing',
   load_system_font: null,
   set_native_menu_checked: null,
+  'plugin:app|set_app_theme': null,
   'plugin:event|listen': null,
   'plugin:event|unlisten': null,
   'plugin:process|exit': null,
@@ -57,8 +60,10 @@ export async function installTauriClipboardMock(page: Page): Promise<TauriClipbo
         state.html = ''
         return null
       }
+      case 'read_clipboard_html':
+        return state.html || null
       case 'plugin:clipboard-manager|read_text':
-        return state.html || state.text
+        return state.text
       default:
         if (Object.hasOwn(APP_COMMAND_RESULTS, cmd)) return APP_COMMAND_RESULTS[cmd]
         throw new Error(`Unexpected Tauri command: ${cmd}`)
@@ -99,6 +104,10 @@ export async function installTauriClipboardMock(page: Page): Promise<TauriClipbo
   return {
     rejectHTMLWrites: () => {
       rejectHTMLWrites = true
+    },
+    setExternalClipboard: (html, text) => {
+      state.html = html
+      state.text = text
     },
     snapshot: () => structuredClone(state)
   }

@@ -8,7 +8,7 @@ import { createSharedEditorMenuActions } from '@/app/shell/menu/actions/editor'
 import { createExportMenuActions } from '@/app/shell/menu/actions/export'
 import { createSelectionMenuActions } from '@/app/shell/menu/actions/selection'
 import { watchNativeMenuFeatures } from '@/app/shell/menu/features'
-import { openFileDialog, openFileFromPath } from '@/app/shell/menu/files'
+import { openFileDialog, openFileFromPath, reopenClosedTab } from '@/app/shell/menu/files'
 import { importCanvasFileDialog } from '@/app/shell/menu/import'
 import { useNativeMenuEvents } from '@/app/shell/menu/native-events'
 import { OPEN_RECENT_EVENT_PREFIX, watchRecentFilesMenu } from '@/app/shell/menu/recent-files'
@@ -49,6 +49,7 @@ export function useEditorMenu() {
     close: () => {
       if (activeTab.value) void closeTab(activeTab.value.id)
     },
+    'reopen-closed-tab': () => void reopenClosedTab(),
     'previous-tab': () => switchAdjacentTab(-1),
     'next-tab': () => switchAdjacentTab(1),
     ...createSaveMenuActions(store),
@@ -70,7 +71,8 @@ export function useEditorMenu() {
       const index = Number(id.slice(OPEN_RECENT_EVENT_PREFIX.length))
       const path = Number.isInteger(index) ? recentLocalFileAt(index) : null
       if (path) {
-        void openFileFromPath(path).catch((error) => {
+        void openFileFromPath(path, { reselectIfDenied: true }).catch((error) => {
+          if (error instanceof DOMException && error.name === 'AbortError') return
           forgetRecentFile(path)
           console.warn('[Recent files] Failed to open file', error)
         })

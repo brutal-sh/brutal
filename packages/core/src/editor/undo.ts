@@ -217,7 +217,7 @@ export function createUndoActions(ctx: EditorContext) {
     assertNodeEditable(ctx.graph, nodeId)
     const node = ctx.graph.getNode(nodeId)
     if (!node) return
-    const restoredPrevious = { ...previous, ...textAutoResizeChanges(node, previous) }
+    const restoredPrevious = { ...previous, ...textAutoResizeChanges(node, previous, ctx.graph) }
     const current = pick(
       node,
       Object.keys(restoredPrevious) as (keyof SceneNode)[]

@@ -1,3 +1,4 @@
+import { documentAssetReader } from '@/app/document/io/assets'
 import { downloadBlob } from '@/app/document/io/browser'
 import { DEFAULT_DOCUMENT_EXTENSION } from '@/app/document/io/names'
 import { IS_TAURI } from '@/constants'
@@ -25,9 +26,22 @@ async function saveWritableDocument(
   const filePath = context.getFilePath()
   const fileHandle = context.getFileHandle()
   const storageBinding = context.getStorageBinding()
-  const { data, version } = await buildVersionedFile(context, format)
+  const path = filePath ?? undefined
+  const readExistingLinkedImage = format === 'pen' ? documentAssetReader(path) : undefined
+  const { data, assets, version } = await buildVersionedFile(
+    context,
+    format,
+    path,
+    readExistingLinkedImage
+  )
   beforeWrite?.()
-  const wrote = await context.writeFile(data, version, format)
+  if (
+    context.getFilePath() !== filePath ||
+    context.getFileHandle() !== fileHandle ||
+    context.getStorageBinding() !== storageBinding
+  )
+    throw new Error('The save destination changed. Save again to use the new destination.')
+  const wrote = await context.writeFile(data, version, format, assets)
   if (
     wrote &&
     !storageBinding &&

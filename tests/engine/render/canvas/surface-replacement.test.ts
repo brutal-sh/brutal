@@ -7,7 +7,7 @@ import { SkiaRenderer } from '#core/canvas/renderer'
 import { asDouble, asRenderer } from './helpers'
 
 function surface() {
-  return asDouble<Surface>({ flush: mock(), delete: mock() })
+  return asDouble<Surface>({ flush: mock(), dispose: mock() })
 }
 
 describe('renderer surface replacement', () => {
@@ -16,7 +16,7 @@ describe('renderer surface replacement', () => {
     const next = surface()
     const teardown: string[] = []
     previous.flush = mock(() => teardown.push('flush'))
-    previous.delete = mock(() => teardown.push('surface'))
+    previous.dispose = mock(() => teardown.push('surface'))
     const renderer: Pick<
       SkiaRenderer,
       | 'surface'
@@ -39,10 +39,10 @@ describe('renderer surface replacement', () => {
     renderer.replaceSurface.call(asRenderer(renderer), next)
 
     expect(renderer.tiledScene.destroy).toHaveBeenCalledTimes(1)
-    expect(previous.delete).toHaveBeenCalledTimes(1)
+    expect(previous.dispose).toHaveBeenCalledTimes(1)
     expect(teardown).toEqual(['flush', 'tiled', 'surface'])
     expect(next.flush).not.toHaveBeenCalled()
-    expect(next.delete).not.toHaveBeenCalled()
+    expect(next.dispose).not.toHaveBeenCalled()
     expect(renderer.surface).toBe(next)
     expect(renderer.sceneBackingAllocationFailed).toBe(false)
     expect(renderer.invalidateScenePicture).toHaveBeenCalledTimes(1)

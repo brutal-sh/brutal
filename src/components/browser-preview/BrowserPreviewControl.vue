@@ -3,6 +3,13 @@ import { useIntervalFn } from '@vueuse/core'
 import { tv } from 'tailwind-variants'
 import { computed, nextTick, onMounted, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 
+import {
+  createCanvasBrowserSession,
+  placeCanvasBrowser,
+  supportsCanvasBrowsers,
+  type CanvasBrowserSession
+} from '@/app/browser-preview/canvas/layers'
+import type { CanvasBrowserSidebar } from '@/app/browser-preview/canvas/sessions'
 import type { BrowserCaptureScope } from '@/app/browser-preview/capture'
 import { confirmBrowserSiteClear } from '@/app/browser-preview/clear'
 import type { BrowserPreviewSession } from '@/app/browser-preview/context'
@@ -16,7 +23,10 @@ import {
 } from '@/app/browser-preview/native'
 import { browserCaptureTarget } from '@/app/browser-preview/placement'
 import { browserViewportPreferenceError } from '@/app/browser-preview/preferences'
-import { useEditorStore } from '@/app/editor/active-store'
+import type { PreviewSearchEngine } from '@/app/browser-preview/schema'
+import type { WorktreePreviewAttachment } from '@/app/browser-preview/worktrees/attach'
+import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
+import { appPreferences } from '@/app/settings/preferences/store'
 import { openExternalLink } from '@/app/shell/ui'
 import theme from '@/theme/browser-preview'
 
@@ -30,11 +40,17 @@ import { useBrowserFeedback } from './useBrowserFeedback'
 import { useBrowserHistory } from './useBrowserHistory'
 import { useBrowserSurface } from './useBrowserSurface'
 import { useBrowserViewport, useBrowserViewportSession } from './useBrowserViewport'
+import WorktreePreviewDialog from './worktrees/WorktreePreviewDialog.vue'
 
 const open = defineModel<boolean>('open', { default: false })
 const codingMode = defineModel<boolean>('codingMode', { default: false })
-const { session } = defineProps<{ session: BrowserPreviewSession }>()
+const { session, canvasBrowser, compact } = defineProps<{
+  session: BrowserPreviewSession
+  canvasBrowser?: CanvasBrowserSidebar
+  compact?: boolean
+}>()
 const store = useEditorStore()
+const activeStore = useActiveEditorStoreRef()
 const surfaceView = useTemplateRef<InstanceType<typeof BrowserPreviewSurface>>('surfaceView')
 const surface = computed(() => surfaceView.value?.element ?? null)
 const heightDragging = computed(() => surfaceView.value?.dragging ?? false)
@@ -45,26 +61,50 @@ const ui = tv(theme)()
 function focusAddress() {
   toolbar.value?.focusAddress()
 }
-async function navigate() {
+async function navigate(engine?: PreviewSearchEngine) {
   if (!address.value.trim()) return
-  await preview.navigate()
+  await preview.navigate(engine)
 }
 let disposed = false
 let clearingPage = false
 const zoom = ref(session.zoom)
 const allowedExport = (url: string) => (session.exportURLs.has(url) ? url : undefined)
+function documentSource() {
+  const source = store.getSourceIdentity()
+  return supportsCanvasBrowsers &&
+    open.value &&
+    activeStore.value === store &&
+    !store.getStorageBinding() &&
+    source.path === store.getDocumentFilePath()
+    ? source.path
+    : null
+}
 const bridge = createBrowserPreviewNative(
   () => (hasPreviewOverlay() || heightDragging.value ? null : viewport.surfaceViewport()),
   undefined,
-  allowedExport
+  allowedExport,
+  documentSource,
+  canvasBrowser
 )
+const sidebarIsCurrent = () => open.value && (canvasBrowser?.isCurrent() ?? true)
 const preview = createBrowserPreviewController(
   bridge.native,
-  () => browserCaptureTarget(store),
-  () => browserImportTarget(store, () => open.value),
+  () => {
+    const target = browserCaptureTarget(store)
+    return { ...target, isCurrent: () => sidebarIsCurrent() && target.isCurrent() }
+  },
+  () => browserImportTarget(store, sidebarIsCurrent),
   allowedExport
 )
 const { address, preset, status, busy: actionBusy, error, notice } = preview
+watch(
+  [documentSource, store.canvasBrowsers.generation],
+  () => {
+    bridge.invalidateDocumentHTML()
+    if (preview.invalidateDocumentHTML() && !canvasBrowser) session.url = ''
+  },
+  { flush: 'sync' }
+)
 const viewport = useBrowserViewport({ surface, open, preset, zoom })
 const { selectedDevice, nextDevice, setZoom, cycleDevice } = viewport
 const {
@@ -92,6 +132,36 @@ const { openingHistory, openSuggestion } = useBrowserHistory({
   isCurrent: () => !disposed && open.value,
   busy: () => busy.value
 })
+const worktreeDialog = ref(false)
+const worktreeBusy = ref(false)
+const worktreeError = ref('')
+let preparingWorktree: CanvasBrowserSession | undefined
+
+function disposePreparedWorktree() {
+  const pending = preparingWorktree
+  preparingWorktree = undefined
+  worktreeBusy.value = false
+  void pending?.dispose().catch((reason: unknown) => console.warn('[Worktree preview]', reason))
+}
+
+function setWorktreeDialog(visible: boolean) {
+  if (visible && (disposed || !open.value || store.state.readOnly)) return
+  worktreeDialog.value = visible
+  worktreeError.value = ''
+  if (!visible) disposePreparedWorktree()
+}
+
+watch(
+  [
+    open,
+    store.canvasBrowsers.generation,
+    () => store.state.currentPageId,
+    () => store.state.readOnly
+  ],
+  () => setWorktreeDialog(false),
+  { flush: 'sync' }
+)
+
 const busy = computed(
   () =>
     actionBusy.value ||
@@ -115,7 +185,7 @@ defineExpose({
 const picker = provideBrowserPicker(
   bridge.picker,
   () => status.value?.url ?? '',
-  () => busy.value || !status.value || status.value.loading,
+  () => busy.value || !status.value || status.value.loading || !!status.value.documentRelative,
   (action) => {
     void (action === 'import' ? importPage() : capture())
   }
@@ -127,10 +197,11 @@ useBrowserFeedback({
     browserHistoryError.value ||
     browserViewportPreferenceError.value,
   notice,
-  captureAvailable: () => status.value?.captureAvailable
+  captureRequiresMacOS: () =>
+    status.value?.captureAvailable === false && !status.value.documentRelative
 })
 async function importPage() {
-  if (busy.value) return
+  if (busy.value || status.value?.documentRelative) return
   const limit =
     clipHeight.value !== null && preset.value === 'desktop'
       ? viewport.surfaceViewport()?.viewport.height
@@ -145,7 +216,7 @@ async function resetHeight() {
   syncSurface()
 }
 async function capture(scope?: BrowserCaptureScope) {
-  if (busy.value) return
+  if (busy.value || store.state.readOnly) return
   await preview.capture(scope ?? (picker.state.value?.pick ? 'selected' : 'visible'))
   if (notice.value && picker.state.value?.pick) await picker.stop()
 }
@@ -161,6 +232,47 @@ async function clearSiteData() {
     if (!disposed) error.value = reason instanceof Error ? reason.message : String(reason)
   }
 }
+function placeOnCanvas() {
+  if (canvasBrowser) {
+    open.value = false
+    return
+  }
+  const page = status.value
+  if (!page || busy.value || store.state.readOnly) return
+  placeCanvasBrowser(store, page.url, page.title)
+  open.value = false
+}
+async function attachWorktree({ root, url, script }: WorktreePreviewAttachment) {
+  if (
+    !supportsCanvasBrowsers ||
+    !open.value ||
+    !worktreeDialog.value ||
+    store.state.readOnly ||
+    preparingWorktree
+  ) {
+    return
+  }
+  const pending = createCanvasBrowserSession(url)
+  preparingWorktree = pending
+  worktreeBusy.value = true
+  worktreeError.value = ''
+  try {
+    await pending.attachWorktree(root, script)
+    if (pending !== preparingWorktree) return
+    const id = placeCanvasBrowser(store, url, `Worktree preview · ${new URL(url).host}`)
+    if (!id) throw new Error('Could not place the worktree preview on the canvas.')
+    store.canvasBrowsers.adopt(id, url, pending)
+    preparingWorktree = undefined
+    setWorktreeDialog(false)
+    open.value = false
+  } catch (reason) {
+    if (pending === preparingWorktree)
+      worktreeError.value = reason instanceof Error ? reason.message : String(reason)
+  } finally {
+    if (pending === preparingWorktree) disposePreparedWorktree()
+  }
+}
+
 async function openExternal(folder = false) {
   const url = status.value?.url
   if (!url) return
@@ -224,20 +336,32 @@ watch(
 onMounted(async () => {
   syncSurface()
   await session.closing
-  if (disposed || !session.url) return
+  if (disposed) return
+  if (canvasBrowser) {
+    await preview.refresh()
+    if (!disposed && codingMode.value && status.value) await preview.action('focus')
+    return
+  }
+  if (!session.url) return
   address.value = session.url
   await navigate()
   if (!disposed && codingMode.value && status.value) await preview.action('focus')
 })
 onScopeDispose(() => {
   disposed = true
+  setWorktreeDialog(false)
   disposeSurface()
   preview.dispose()
-  session.url = clearingPage ? '' : (status.value?.url ?? session.url)
+  if (canvasBrowser) {
+    void bridge.dispose()
+    return
+  }
+  session.url =
+    clearingPage || status.value?.documentRelative ? '' : (status.value?.url ?? session.url)
   session.closing = bridge
     .dispose()
     .then((snapshot) => {
-      if (snapshot) session.url = snapshot.url
+      if (snapshot && !snapshot.documentRelative) session.url = snapshot.url
       return undefined
     })
     .catch((reason: unknown) =>
@@ -258,18 +382,22 @@ onScopeDispose(() => {
       ref="toolbar"
       v-model:address="address"
       v-model:coding-mode="codingMode"
+      :compact="compact"
       :busy="busy"
       :status="status"
+      :attached="!!canvasBrowser"
       :device="selectedDevice"
       :next-device="nextDevice"
       :selected="!!picker.state.value?.pick"
       :read-only="store.state.readOnly"
       :zoom="zoom"
       :prepare="prepareBackdrop"
-      @navigate="navigate"
+      @navigate="navigate(appPreferences.browser.searchEngine)"
       @suggestion="openSuggestion"
       @action="preview.action"
       @external="openExternal"
+      @place="placeOnCanvas"
+      @worktree="setWorktreeDialog(true)"
       @cycle="cycleDevice"
       @clear-page="closePage"
       @import="importPage"
@@ -292,7 +420,7 @@ onScopeDispose(() => {
       @reset="resetHeight"
     >
       <BrowserPreviewLanding
-        v-if="!status"
+        v-if="!status && !canvasBrowser"
         :busy="busy"
         @navigate="openSuggestion"
         @focus-address="focusAddress"
@@ -302,5 +430,13 @@ onScopeDispose(() => {
       >{{ status.width }} × {{ status.height }}</span
     >
     <BrowserPreviewPickerStyles />
+    <WorktreePreviewDialog
+      v-if="supportsCanvasBrowsers && !canvasBrowser"
+      :open="worktreeDialog"
+      :busy="worktreeBusy"
+      :error="worktreeError"
+      @update:open="setWorktreeDialog"
+      @attach="attachWorktree"
+    />
   </section>
 </template>

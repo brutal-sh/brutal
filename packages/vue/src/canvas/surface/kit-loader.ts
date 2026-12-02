@@ -28,39 +28,54 @@ export function useCanvasKitLoader({
   onFailed
 }: CanvasKitLoaderOptions) {
   const isDestroyed = () => lifecycle.destroyed
+  let kit: CanvasKit | null = null
+  let started = false
 
-  async function init() {
-    const canvas = canvasRef.value
-    if (!canvas || isDestroyed()) return
-
-    setCanvasKit(await getCanvasKit())
+  function reportFailure(error: unknown) {
     if (isDestroyed()) return
+    if (!onFailed) throw error
+    onFailed(error)
+  }
 
-    await new Promise((resolve) => {
-      requestAnimationFrame(resolve)
-    })
-    if (isDestroyed()) return
-    if (!createSurface(canvas)) throw new Error('WebGL is unavailable, so the canvas cannot draw')
+  async function init(canvas: HTMLCanvasElement) {
+    if (!createSurface(canvas)) {
+      throw new Error('Could not create a WebGL or 2D drawing surface')
+    }
     await loadFonts()
     if (isDestroyed()) return
     renderNow()
     onReady?.()
   }
 
+  /** Until startup owns a sized canvas, the resize observer must leave surface creation here. */
+  function handleInitialSize(canvas: HTMLCanvasElement): boolean {
+    if (started) return false
+    if (kit && !isDestroyed() && canvas.clientWidth > 0 && canvas.clientHeight > 0) {
+      started = true
+      setCanvasKit(kit)
+      void init(canvas).catch(reportFailure)
+    }
+    return true
+  }
+
+  async function load() {
+    const loaded = await getCanvasKit()
+    const canvas = canvasRef.value
+    if (!canvas || isDestroyed()) return
+    kit = loaded
+    handleInitialSize(canvas)
+  }
+
   // Start once there is a canvas: a CanvasSurface child hands its element over after the
   // root has mounted, so waiting for mount alone would find none.
-  whenever(
-    canvasRef,
-    () =>
-      void init().catch((error: unknown) => {
-        if (isDestroyed()) return
-        if (!onFailed) throw error
-        onFailed(error)
-      }),
-    { once: true, flush: 'post', immediate: true }
-  )
+  whenever(canvasRef, () => void load().catch(reportFailure), {
+    once: true,
+    flush: 'post',
+    immediate: true
+  })
 
   onScopeDispose(() => {
     lifecycle.destroyed = true
   })
+  return { handleInitialSize }
 }

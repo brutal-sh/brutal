@@ -39,7 +39,7 @@ export default defineCommand({
     format: {
       type: 'string',
       alias: 'f',
-      description: 'Output format: fig (default: fig)',
+      description: 'Output document format, such as brut, fig, or pen (default: fig)',
       default: 'fig'
     },
     'font-policy': {

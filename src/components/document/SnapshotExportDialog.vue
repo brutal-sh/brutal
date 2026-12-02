@@ -5,6 +5,7 @@ import { computed, onScopeDispose, useId, watch } from 'vue'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import {
+  requestSnapshotExport,
   snapshotExport,
   snapshotExportBusy,
   snapshotExportOpen,
@@ -13,9 +14,10 @@ import {
 import { useEditorStore } from '@/app/editor/active-store'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import { AppDialog } from '@/components/ui/dialog'
+import AppAlert from '@/components/ui/feedback/AppAlert.vue'
 import { useHeldContent } from '@/components/ui/overlay/held'
 
-const { files, common, menu } = useI18n()
+const { files, common, menu, panels } = useI18n()
 const descriptionId = useId()
 const store = useEditorStore()
 onScopeDispose(() => {
@@ -31,10 +33,16 @@ watch(
     snapshotExportOpen.value = false
   }
 )
+const missing = useHeldContent(
+  computed(() => snapshotExport.value?.missingDependencies ?? []),
+  snapshotExportOpen
+)
 const groups = useHeldContent(
   computed(() =>
     [
       { kind: 'images', label: files.value.snapshotImages },
+      { kind: 'fonts', label: files.value.snapshotFonts },
+      { kind: 'libraries', label: () => panels.value.libraries },
       { kind: 'shaders', label: files.value.snapshotShaders },
       { kind: 'scripts', label: files.value.snapshotScripts }
     ]
@@ -67,10 +75,23 @@ const groups = useHeldContent(
       header: 'border-b-0 px-4 pt-[15px] pb-0',
       title: 'text-base leading-6',
       body: 'px-4 pt-1.5 pb-0',
-      footer: 'gap-4 border-t-0 px-4 pt-7 pb-[15px]'
+      footer: 'flex-wrap gap-2 border-t-0 px-4 pt-7 pb-[15px]'
     }"
   >
     <p :id="descriptionId" class="text-xs leading-4 text-muted">{{ files.snapshotDescription }}</p>
+    <AppAlert
+      v-if="missing.length"
+      class="mt-4"
+      tone="warning"
+      :heading="files.snapshotMissingTitle"
+      :description="files.snapshotMissingDescription"
+    >
+      <template #details>
+        <ul class="max-h-32 space-y-1 overflow-y-auto break-all">
+          <li v-for="item in missing" :key="item.kind + item.source">{{ item.source }}</li>
+        </ul>
+      </template>
+    </AppAlert>
     <div v-if="groups.length" class="mt-6 space-y-2">
       <h3 class="text-xxs font-medium uppercase tracking-wide text-muted">
         {{ files.snapshotDependencies }}
@@ -90,6 +111,16 @@ const groups = useHeldContent(
           />
           <icon-lucide-code
             v-else-if="group.kind === 'scripts'"
+            class="size-3.5 text-muted"
+            aria-hidden="true"
+          />
+          <icon-lucide-type
+            v-else-if="group.kind === 'fonts'"
+            class="size-3.5 text-muted"
+            aria-hidden="true"
+          />
+          <icon-lucide-library
+            v-else-if="group.kind === 'libraries'"
             class="size-3.5 text-muted"
             aria-hidden="true"
           />
@@ -118,12 +149,23 @@ const groups = useHeldContent(
         >{{ common.cancel }}</AppButton
       >
       <AppButton
+        v-if="missing.length"
+        size="md"
+        variant="outline"
+        class="rounded-lg bg-panel-secondary px-4 text-[13px]"
+        :disabled="snapshotExportBusy"
+        @click="requestSnapshotExport(store)"
+        >{{ files.snapshotRetry }}</AppButton
+      >
+      <AppButton
         variant="solid"
         size="md"
         class="rounded-lg bg-white px-4 text-[13px] text-black hover:bg-white/90"
         :loading="snapshotExportBusy"
-        @click="saveSnapshotExport"
-        >{{ menu.exportSnapshot.replace('…', '') }}</AppButton
+        @click="saveSnapshotExport(missing.length > 0)"
+        >{{
+          missing.length ? files.snapshotExportIncomplete : menu.exportSnapshot.replace('…', '')
+        }}</AppButton
       >
     </template>
   </AppDialog>

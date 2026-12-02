@@ -422,47 +422,43 @@ export function deleteVectorParts(
 // ---------------------------------------------------------------------------
 
 /**
- * Break the network at a vertex — duplicates the vertex so connected
- * segments are split into two groups. For closed paths this "opens" them.
+ * Duplicate the shared vertex to split the path without changing its curves.
+ * For closed paths this opens the loop.
  */
 export function breakAtVertex(network: VectorNetwork, vertexIndex: number): VectorNetwork {
   const { vertices, segments } = network
 
-  // Find connected segments and split them into "incoming" and "outgoing"
   const incoming: number[] = []
   const outgoing: number[] = []
-
-  for (let i = 0; i < segments.length; i++) {
-    const s = segments[i]
-    if (s.end === vertexIndex) incoming.push(i)
-    else if (s.start === vertexIndex) outgoing.push(i)
+  for (const [index, segment] of segments.entries()) {
+    if (segment.end === vertexIndex) incoming.push(index)
+    if (segment.start === vertexIndex) outgoing.push(index)
   }
 
-  // If vertex has connections in only one direction, nothing to break
-  if (incoming.length === 0 || outgoing.length === 0) return network
+  const mixedDirections = incoming.length > 0 && outgoing.length > 0
+  if (!mixedDirections && incoming.length + outgoing.length !== 2) return network
 
-  // Duplicate the vertex
-  const dupIndex = vertices.length
-  const newVertices = [...vertices, { ...vertices[vertexIndex] }]
+  const duplicate = vertices.length
+  const moveStarts = new Set(mixedDirections ? outgoing : outgoing.slice(1))
+  const moveEnd = mixedDirections ? undefined : incoming[1]
+  const nextSegments = segments.map((segment, index) => ({
+    ...segment,
+    start: moveStarts.has(index) ? duplicate : segment.start,
+    end: index === moveEnd ? duplicate : segment.end
+  }))
 
-  // Redirect all outgoing segments to the duplicate
-  const newSegments = segments.map((s, i) => {
-    if (outgoing.includes(i)) {
-      return { ...s, start: dupIndex }
-    }
-    return { ...s }
+  const regions = network.regions.flatMap((region) => {
+    const loops = region.loops.filter((loop) => {
+      const touches = (vertex: number) =>
+        loop.some((index) => {
+          const segment = nextSegments.at(index)
+          return segment?.start === vertex || segment?.end === vertex
+        })
+      return !touches(vertexIndex) || !touches(duplicate)
+    })
+    return loops.length > 0 ? [{ ...region, loops }] : []
   })
-
-  // Clear tangent handles at the break point
-  for (const i of incoming) {
-    newSegments[i] = { ...newSegments[i], tangentEnd: { x: 0, y: 0 } }
-  }
-  for (const i of outgoing) {
-    newSegments[i] = { ...newSegments[i], tangentStart: { x: 0, y: 0 } }
-  }
-
-  // Remove all regions (breaking always opens the path)
-  return { vertices: newVertices, segments: newSegments, regions: [] }
+  return { vertices: [...vertices, { ...vertices[vertexIndex] }], segments: nextSegments, regions }
 }
 
 // ---------------------------------------------------------------------------

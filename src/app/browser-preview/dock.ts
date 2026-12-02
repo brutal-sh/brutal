@@ -72,8 +72,9 @@ function fixedViewport(
 }
 
 /** Native views sit above HTML portals, so hide while the editor owns an open overlay. */
-export function hasPreviewOverlay(): boolean {
-  return !!document.querySelector('[data-dismissable-layer]:not([data-state="closed"])')
+export function hasPreviewOverlay(except?: 'browser-presentation'): boolean {
+  const selector = '[data-dismissable-layer]:not([data-state="closed"])'
+  return !!document.querySelector(except ? `${selector}:not([data-${except}])` : selector)
 }
 
 export function hasUnpreparedPreviewOverlay(): boolean {

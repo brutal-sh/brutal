@@ -189,59 +189,65 @@ export function addOpenSegmentsToPath(
   vertices: VectorVertex[],
   cornerRadius = 0
 ): void {
-  const visited = new Set<number>()
-  const chains = buildChains(segments)
+  if (segments.length === 0) return
+  const visited = new Uint8Array(segments.length)
+  const chains = buildChains(segments, vertices.length, visited)
 
   for (const chain of chains) {
-    if (chain.length === 0) continue
-    for (const segIdx of chain) visited.add(segIdx)
     addChainToPath(path, chain, segments, vertices, cornerRadius)
   }
 
   for (let i = 0; i < segments.length; i++) {
-    if (visited.has(i)) continue
+    if (visited[i]) continue
     const seg = segments[i]
     path.moveTo(vertices[seg.start].x, vertices[seg.start].y)
     addSegmentDirected(path, seg, vertices, true)
   }
 }
 
-export function buildChains(segments: VectorSegment[]): number[][] {
-  if (segments.length === 0) return []
-
-  const adj = new Map<number, number[]>()
+function buildChains(
+  segments: VectorSegment[],
+  vertexCount: number,
+  visited: Uint8Array
+): number[][] {
+  // Each segment adds two entries in source order. Zero denotes the end of a vertex's list.
+  const heads = new Uint32Array(vertexCount)
+  const tails = new Uint32Array(vertexCount)
+  const next = new Uint32Array(segments.length * 2 + 1)
+  const vertexOrder: number[] = []
+  const append = (vertex: number, entry: number) => {
+    const tail = tails[vertex]
+    if (tail) next[tail] = entry
+    else {
+      heads[vertex] = entry
+      vertexOrder.push(vertex)
+    }
+    tails[vertex] = entry
+  }
   for (let i = 0; i < segments.length; i++) {
-    const s = segments[i]
-    const startList = adj.get(s.start) ?? []
-    startList.push(i)
-    adj.set(s.start, startList)
-
-    const endList = adj.get(s.end) ?? []
-    endList.push(i)
-    adj.set(s.end, endList)
+    const segment = segments[i]
+    append(segment.start, 2 * i + 1)
+    append(segment.end, 2 * i + 2)
   }
 
-  const visited = new Set<number>()
   const chains: number[][] = []
-  const degree1 = [...adj.entries()].filter(([, segs]) => segs.length === 1).map(([v]) => v)
-  const startVertices = degree1.length > 0 ? degree1 : [segments[0].start]
+  const startVertices = vertexOrder.filter((vertex) => next[heads[vertex]] === 0)
+  if (startVertices.length === 0) startVertices.push(segments[0].start)
 
   for (const startVertex of startVertices) {
     let current = startVertex
     const chain: number[] = []
 
-    for (;;) {
-      const segs = adj.get(current)
-      if (!segs) break
+    while (heads[current]) {
+      const entry = heads[current]
+      heads[current] = next[entry]
+      const index = Math.floor((entry - 1) / 2)
+      if (visited[index]) continue
+      visited[index] = 1
+      chain.push(index)
 
-      const nextSeg = segs.find((s) => !visited.has(s))
-      if (nextSeg === undefined) break
-
-      visited.add(nextSeg)
-      chain.push(nextSeg)
-
-      const seg = segments[nextSeg]
-      current = seg.start === current ? seg.end : seg.start
+      const segment = segments[index]
+      current = segment.start === current ? segment.end : segment.start
     }
 
     if (chain.length > 0) chains.push(chain)

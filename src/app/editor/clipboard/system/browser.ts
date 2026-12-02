@@ -1,6 +1,7 @@
 import copy from 'copy-to-clipboard'
 
 import type { CopyOptions } from '@open-pencil/core'
+import { FigAuthoredInstanceChildrenError } from '@open-pencil/fig/node-change'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import type { EditorStore } from '@/app/editor/active-store'
@@ -17,6 +18,7 @@ import type {
   ClipboardPayload,
   SystemClipboard
 } from '@/app/editor/clipboard/system/types'
+import { toast } from '@/app/shell/ui'
 
 function populateLegacyClipboard(data: DataTransfer, payload: ClipboardPayload): void {
   if (payload.html) data.setData('text/html', payload.html)
@@ -93,7 +95,8 @@ async function copySelection(
 
     return written
   } catch (error) {
-    console.warn('Browser clipboard copy failed', error)
+    if (error instanceof FigAuthoredInstanceChildrenError) toast.error(error.message)
+    else console.warn('Browser clipboard copy failed', error)
     return false
   }
 }

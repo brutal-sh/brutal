@@ -3,7 +3,25 @@ use crate::network;
 macro_rules! app_commands {
     () => {
         tauri::generate_handler![
+            crate::network::browser::canvas::canvas_browser_attach_worktree,
+            crate::network::browser::canvas::canvas_browser_sync,
+            crate::network::browser::canvas::canvas_browser_frame,
+            crate::network::browser::canvas::canvas_browser_action,
+            crate::network::browser::canvas::canvas_browser_location,
+            crate::network::browser::canvas::canvas_browser_navigate,
+            crate::network::browser::canvas::canvas_browser_drag,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::worktrees::writeback::review_worktree_source_change,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::worktrees::writeback::finish_worktree_source_change,
             crate::network::browser::browser_preview_open,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::document_html::browser_preview_choose_document_html,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::document_html::browser_preview_open_document_html,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::document_html::browser_preview_discard_document_html,
+            crate::network::browser::popups::browser_popup_resolve,
             crate::network::browser::exports::authorize_browser_export,
             crate::network::browser::exports::browser_preview_open_export,
             crate::network::browser::browser_preview_status,
@@ -27,6 +45,12 @@ macro_rules! app_commands {
             crate::agents::lookup::agent_workspace,
             crate::files::fig::build_fig_file,
             #[cfg(target_os = "macos")]
+            crate::files::save::replace_document_file,
+            #[cfg(target_os = "macos")]
+            crate::files::save::write_pen_image,
+            #[cfg(target_os = "macos")]
+            crate::files::pen_assets::read_managed_pen_asset,
+            #[cfg(target_os = "macos")]
             crate::files::pdf::render_pdf_pages,
             #[cfg(target_os = "macos")]
             crate::files::photoshop::render_photoshop_image,
@@ -47,6 +71,7 @@ macro_rules! app_commands {
             #[cfg(feature = "native-test")]
             crate::launch::native_test_open_deep_link,
             crate::system::opener::open_external_url,
+            crate::system::clipboard::read_clipboard_html,
             #[cfg(feature = "native-test")]
             crate::system::opener::take_native_test_opened_urls,
             crate::launch::paths::path_matches_suffix,
@@ -57,10 +82,17 @@ macro_rules! app_commands {
             crate::network::http::proxy_http_request,
             crate::network::http::cancel_http_request,
             crate::files::recent::set_recent_files,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::worktrees::refs::worktree_local_branches,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::worktrees::refs::worktree_change_branch,
             crate::menu::set_native_menu_features,
             crate::menu::native_menu_checked,
             crate::menu::set_native_menu_checked,
             crate::launch::take_pending_open,
+            crate::launch::finish_pending_open,
+            #[cfg(target_os = "macos")]
+            crate::system::document_drop::claim_native_document_drop,
             crate::launch::take_pending_rooms,
             crate::system::env::sharing_disabled_by_env,
             #[cfg(target_os = "macos")]

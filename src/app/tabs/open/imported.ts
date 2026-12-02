@@ -6,9 +6,14 @@ import { readFigDocument } from '@/app/document/io/fig'
 import { applyImportedDocument } from '@/app/document/io/imported-document'
 import type { EditorPreparationHandle as DocumentLoadSession } from '@/app/editor/preparation/types'
 import type { EditorStore } from '@/app/editor/session'
+import type { DocumentView } from '@/app/tabs/closed'
 
-export async function readFigForTab(file: File, signal?: AbortSignal): Promise<SceneGraph> {
-  const imported = await readFigDocument(file, signal)
+export async function readFigForTab(
+  file: File,
+  signal?: AbortSignal,
+  recoveryLayerIds?: ReadonlyArray<readonly [string, string]>
+): Promise<SceneGraph> {
+  const imported = await readFigDocument(file, signal, recoveryLayerIds)
   const firstPageId = imported.getPages()[0]?.id
   const layOut = (pageId: string) =>
     imported.applyDerivedLayoutDuring(() => computeAllLayouts(imported, pageId))
@@ -25,19 +30,27 @@ export async function showImportedGraph(
   store: EditorStore,
   graph: SceneGraph,
   prepare?: () => void | Promise<void>,
-  load?: DocumentLoadSession
+  load?: DocumentLoadSession,
+  view?: DocumentView
 ): Promise<void> {
   load?.update({ phase: 'materializing', detail: store.state.documentName })
   await applyImportedDocument(store, graph, load)
   throwIfAborted(load)
   await prepare?.()
   throwIfAborted(load)
-  const pageId = store.graph.getPages()[0]?.id ?? store.graph.rootId
-  load?.update({ phase: 'populating-page', detail: store.graph.getNode(pageId)?.name ?? null })
-  await store.switchPage(pageId, { preparation: load })
+  const pages = store.graph.getPages()
+  const restoredPage = view
+    ? (pages.find((page) => page.id === view.pageId) ??
+      (view.singlePage && pages.length === 1 ? pages[0] : undefined))
+    : undefined
+  const page = restoredPage ?? pages.at(0)
+  load?.update({ phase: 'populating-page', detail: page?.name ?? null })
+  await store.switchPage(page?.id ?? store.graph.rootId, {
+    preparation: load,
+    fitToViewport: !restoredPage,
+    viewport: restoredPage ? view : undefined
+  })
   throwIfAborted(load)
-  load?.update({ phase: 'preparing-render', detail: store.state.documentName })
-  await store.fitCurrentPageToViewport()
 }
 
 function throwIfAborted(load?: DocumentLoadSession) {
@@ -58,7 +71,8 @@ export function figFile(bytes: Uint8Array, name: string): File {
 export function readFigBytes(
   bytes: Uint8Array,
   name: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  recoveryLayerIds?: ReadonlyArray<readonly [string, string]>
 ): Promise<SceneGraph> {
-  return readFigForTab(figFile(bytes, name), signal)
+  return readFigForTab(figFile(bytes, name), signal, recoveryLayerIds)
 }

@@ -38,6 +38,9 @@
   "settingsBrowserDescription": "Разрешите браузеру доступ к локальным шрифтам и управляйте онлайн-провайдерами шрифтов.",
   "providerEnabled": "{provider} включён.",
   "providerDisabled": "{provider} отключён.",
+  "fallbackPackInstalled": "Загружены",
+  "fallbackPackArabic": "Арабский",
+  "fallbackPacksMissing": "Не загружены: {packs}",
   "fallbackDownloaded": "Резервные шрифты загружены.",
   "fallbackDownloadFailed": "Не удалось загрузить резервные шрифты.",
   "clearCache": "Очистить кэш"

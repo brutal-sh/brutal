@@ -1,4 +1,5 @@
 - Brutal opens its live website and desktop guides, and Help jumps directly to the documentation.
+- Use Escape to deselect an unrelated canvas layer and clear a picked browser element when returning from another live browser.
 - Include the exact Brutal beta version in exported diagnostics and chat traces.
 - Open Brutal guides from coding-agent and MCP settings and keep the upstream Cloud waitlist out of the Mac beta.
 - Copy Brutal room links that open the shared design in a browser on brutal.sh.
@@ -13,3 +14,17 @@
 - The editor remembers sidebar width in pixels and keeps comment search visible while the comment tool is active.
 - Keep Settings navigation usable at narrow widths and provide more space for desktop settings.
 - Fit both text alignment groups on one row in the compact inspector and offer SVG in its export menu.
+- Keep in-progress file opens pending while the app is hidden and resume rendering when it returns to the foreground.
+- Opening a document from Finder brings a minimized Brutal window back into view on macOS.
+- Show the current reasoning effort with a full-width icon in both chat composers and every menu option.
+- Resolve SF Mono at its saved weight when opening designs on macOS.
+- Resolve web fonts concurrently and keep all downloaded faces available when several downloads finish together.
+- Reuse web-font stylesheet lookups across variable weights and try alternate formats only when needed.
+- Keep imported layer IDs and connector targets when recovering unsaved edits to local designs.
+- Fit imported designs to the canvas before displaying their first frame.
+- Keep browser resize diagnostics from covering the canvas with an error notification.
+- Start a five-browser presentation when more than five browsers are selected, and keep the full selection available when the presentation closes.
+- Keep compact browser controls visible when fitting a grid of small live previews to the canvas.
+- Allow switching to an existing local branch when Git can preserve pending worktree edits.
+- Restore the canvas browser’s controls when going back from a failed load to the last working page.
+- Keep live browser controls reachable beside the inspector and at the edge of the canvas.

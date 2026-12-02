@@ -1,3 +1,6 @@
+import { isEqual } from 'es-toolkit'
+import * as v from 'valibot'
+
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { colorToHex8 } from '@open-pencil/scene-graph/color'
 import { getNodeLocalMatrix } from '@open-pencil/scene-graph/coordinate'
@@ -7,13 +10,23 @@ import { authoredLayoutSizing, layoutJustification } from '@open-pencil/scene-gr
 import Matrix from '@open-pencil/scene-graph/matrix'
 import {
   OPEN_PENCIL_PLUGIN_DATA,
+  hasPluginData,
   readPluginData,
   withoutPluginData
 } from '@open-pencil/scene-graph/plugin-data'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { vectorNetworkPaths } from '@open-pencil/scene-graph/vector-network'
 
-import type { PenDocument, PenNode } from '../schema'
+import { writePenMetadata } from '../metadata'
+import {
+  PEN_PAGED_VERSION,
+  penNodeSchema,
+  penVariablesSchema,
+  type PenDocument,
+  type PenNode,
+  type PenVariable
+} from '../schema'
+import { hasCanvasBrowser, writeBrowser } from './browser'
 import {
   documentDiagnostics,
   nodeDiagnostics,
@@ -24,7 +37,7 @@ import { writeEffects } from './effects'
 import { iconForExport } from './icons'
 import { writeInstance } from './instances'
 import { finishNote } from './notes'
-import { writePaints } from './paints'
+import { writePaints, type ImageURL } from './paints'
 import { createSlotWriter } from './slots'
 import { writeText } from './text'
 import { writeVariables } from './variables'
@@ -64,19 +77,44 @@ function includesNote(node: PenNode): boolean {
   return node.children?.some(includesNote) ?? false
 }
 
+function canWriteHeldConditions(
+  definition: PenVariable,
+  themes: NonNullable<PenDocument['themes']>,
+  imports: PenDocument['imports']
+): boolean {
+  if (!Array.isArray(definition.value)) return true
+  return definition.value.every((entry) =>
+    Object.entries(entry.theme ?? {}).every(([axis, value]) => {
+      const delimiter = axis.indexOf(':')
+      return (
+        themes[axis]?.includes(value) ||
+        (delimiter > 0 && Object.hasOwn(imports ?? {}, axis.slice(0, delimiter)))
+      )
+    })
+  )
+}
+
 /**
  * A bounded editable .pen interchange document, not a native save replacement.
  * Throws structured diagnostics before returning any output if content is unsupported.
  */
-export function writePenDocument(graph: SceneGraph): PenDocument {
-  const diagnostics = documentDiagnostics(graph)
+export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDocument {
+  const rootData = graph.getNode(graph.rootId)?.pluginData
+  const pages = graph.getPages()
+  const paged =
+    pages.length > 1 ||
+    readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penSchemaVersion) === PEN_PAGED_VERSION ||
+    pages.some((page) => graph.getChildren(page.id).some(hasCanvasBrowser))
+  const diagnostics = documentDiagnostics(graph, paged)
+  const imports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports)
+  const missingImports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryImports)
   const slots = createSlotWriter(graph, diagnostics)
   const variableContext = writeVariables(graph, diagnostics)
   const add = (node: SceneNode, path: string, message: string) =>
     diagnostics.push({ nodeId: node.id, path, message })
 
   const paints = (node: SceneNode, fills: SceneNode['fills'], path: string) =>
-    writePaints(graph, fills, path, (at, message) => add(node, at, message), node)
+    writePaints(graph, fills, path, (at, message) => add(node, at, message), node, imageURL)
 
   function size(node: SceneNode, axis: 'HORIZONTAL' | 'VERTICAL'): number | string {
     const value = axis === 'HORIZONTAL' ? node.width : node.height
@@ -99,18 +137,21 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
       const first = node.strokes[0]
       const cap = first.cap ?? node.strokeCap
       const join = first.join ?? node.strokeJoin
+      const dashPattern = first.dashPattern ?? []
       if (!(cap in CAPS)) add(node, `${path}/strokeCap`, `Stroke cap ${cap} is not supported.`)
       for (const [index, stroke] of node.strokes.entries()) {
         if (
           stroke.weight !== first.weight ||
           stroke.align !== first.align ||
           (stroke.cap ?? node.strokeCap) !== cap ||
-          (stroke.join ?? node.strokeJoin) !== join
+          (stroke.join ?? node.strokeJoin) !== join ||
+          !isEqual(stroke.dashPattern ?? [], dashPattern)
         )
           add(node, `${path}/strokes/${index}`, 'All stroke paints must share the same geometry.')
-        if (stroke.dashPattern?.length)
-          add(node, `${path}/strokes/${index}/dashPattern`, 'Dashed strokes are not supported.')
       }
+      if (dashPattern.some((length) => length < 0))
+        add(node, `${path}/strokeDash`, 'Stroke dash and gap lengths must be nonnegative.')
+      if (dashPattern.length) result.strokeDash = [...dashPattern]
       result.stroke = paints(node, node.strokes, `${path}/strokes`)
       result.strokeWidth = node.independentStrokeWeights
         ? {
@@ -193,6 +234,7 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
       name: node.name,
       context: readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.nodeContext),
       type: type ?? 'frame',
+      metadata: writePenMetadata(node),
       x,
       y,
       width: size(node, 'HORIZONTAL'),
@@ -251,6 +293,26 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
     return finishNote(graph, node, result, diagnostics)
   }
 
+  function writeMissingReference(node: SceneNode, path: string): PenNode | undefined {
+    const missingField = OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryReference
+    if (hasPluginData(node.pluginData, missingField)) {
+      const missing = readPluginData(node.pluginData, missingField)
+      const raw = v.safeParse(penNodeSchema, missing?.reference)
+      if (
+        missing &&
+        raw.success &&
+        imports?.[missing.alias] === missing.source &&
+        node.childIds.length === 0 &&
+        (missing.dependency === 'layer-values'
+          ? missingImports?.[missing.alias] === missing.source
+          : raw.output.type === 'ref' && raw.output.ref?.startsWith(`${missing.alias}:`))
+      )
+        return { ...raw.output, id: node.id }
+      add(node, `${path}/ref`, 'The missing library reference must be reconnected before saving.')
+    }
+    return undefined
+  }
+
   function write(
     node: SceneNode,
     path: string,
@@ -259,6 +321,11 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
   ): PenNode {
     if (node.id.includes('/'))
       add(node, `${path}/id`, 'IDs containing / cannot be written as .pen node IDs.')
+    if (paged && node.type === 'LINE')
+      add(node, `${path}/type`, 'Legacy line layers cannot be saved in a paged Pen document.')
+    if (hasCanvasBrowser(node)) return writeBrowser(node, path, topLevel, diagnostics)
+    const missingReference = writeMissingReference(node, path)
+    if (missingReference) return missingReference
     if (ownedSlotContent && node.type === 'COMPONENT')
       add(
         node,
@@ -277,14 +344,64 @@ export function writePenDocument(graph: SceneGraph): PenDocument {
     return result
   }
 
-  const page = graph.getPages().at(0)
-  const children = page
-    ? graph.getChildren(page.id).map((node, index) => write(node, `/children/${index}`, true))
-    : []
+  const writePageChildren = (page: SceneNode, path: string) =>
+    graph.getChildren(page.id).map((node, index) => write(node, `${path}/children/${index}`, true))
+  let children: PenNode[] = []
+  if (paged) {
+    children = pages.map((page, index) => {
+      const path = `/children/${index}`
+      if (!page.id || page.id.includes('/'))
+        add(page, `${path}/id`, 'Pen page IDs must be nonempty and cannot contain /.')
+      return {
+        type: 'page',
+        id: page.id,
+        name: page.name,
+        children: writePageChildren(page, path)
+      }
+    })
+  } else if (pages[0]) {
+    children = writePageChildren(pages[0], '')
+  }
+  const variables = variableContext.variables
+  const variableField = OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryVariables
+  if (hasPluginData(rootData, variableField)) {
+    const retained = v.safeParse(penVariablesSchema, readPluginData(rootData, variableField))
+    if (!retained.success || !missingImports) {
+      diagnostics.push({
+        path: '/variables',
+        message: 'Reconnect missing library variables before saving.'
+      })
+    } else {
+      for (const [name, definition] of Object.entries(retained.output)) {
+        if (Object.hasOwn(variables, name)) {
+          diagnostics.push({
+            path: '/variables',
+            message: `A new variable conflicts with the unavailable variable “${name}”.`
+          })
+          continue
+        }
+        if (!canWriteHeldConditions(definition, variableContext.themes, imports)) {
+          diagnostics.push({
+            path: '/variables',
+            message: `The unavailable variable “${name}” uses a theme mode that is missing from this document.`
+          })
+          continue
+        }
+        Object.defineProperty(variables, name, { value: definition, enumerable: true })
+      }
+    }
+  }
+  let version: PenDocument['version'] = '2.21'
+  if (paged) version = PEN_PAGED_VERSION
+  else if (children.some(includesNote)) version = '2.22'
+
   const document: PenDocument = {
-    version: children.some(includesNote) ? '2.22' : '2.21',
+    version,
+    fileToken: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penFileToken),
+    fonts: readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.documentFontDeclarations),
+    imports,
     themes: variableContext.themes,
-    variables: variableContext.variables,
+    variables,
     children
   }
   inspectNumbers(document, '', diagnostics)

@@ -68,6 +68,7 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
   let download: Download | null = null
   let attachedTo: Download | null = null
   let dismissing = false
+  let checkGeneration = 0
 
   async function release() {
     const update = pending
@@ -78,15 +79,25 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
   }
 
   async function check() {
+    if (dismissing) return
+    const generation = ++checkGeneration
     state.value = { status: 'checking' }
     try {
       await release()
-      pending = await backend.check()
+      if (generation !== checkGeneration) return
+      const update = await backend.check()
+      if (generation !== checkGeneration) {
+        await update?.close()
+        return
+      }
+      pending = update
       state.value = pending
         ? { status: 'available', release: releaseInfo(pending) }
         : { status: 'up-to-date' }
     } catch (error) {
-      state.value = { status: 'failed', step: 'check', error: errorMessage(error) }
+      if (generation === checkGeneration) {
+        state.value = { status: 'failed', step: 'check', error: errorMessage(error) }
+      }
     }
   }
 
@@ -218,6 +229,13 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
       state.value = { status: 'installed', release: current.release }
       return restart()
     }
+    if (current.step === 'download') {
+      await check()
+      const refreshed = state.value
+      if (refreshed.status === 'available' && refreshed.release.version === current.release.version)
+        return install()
+      return
+    }
     return install()
   }
 
@@ -228,6 +246,7 @@ export function createUpdaterSession(backend: UpdaterBackend): UpdaterSession {
     try {
       if (current.status === 'available' && (await backend.deferWindow?.(current.release.version)))
         return
+      checkGeneration++
       await release()
       await backend.closeWindow()
     } finally {

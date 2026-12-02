@@ -28,6 +28,25 @@ function effectiveTextStyles(node: SceneNode): { fontSize: number; fontWeight: n
   return covered < node.text.length || runs.length === 0 ? [base, ...runs] : runs
 }
 
+function simpleContrastPaint(node: SceneNode): boolean {
+  return (
+    node.opacity === 1 &&
+    (node.blendMode === 'NORMAL' || node.blendMode === 'PASS_THROUGH') &&
+    !node.isMask &&
+    node.cornerRadius === 0 &&
+    (!node.independentCorners ||
+      [
+        node.topLeftRadius,
+        node.topRightRadius,
+        node.bottomRightRadius,
+        node.bottomLeftRadius
+      ].every((radius) => radius === 0)) &&
+    !node.strokes.some((stroke) => stroke.visible && stroke.opacity > 0) &&
+    !node.effects.some((effect) => effect.visible) &&
+    !node.fills.some((fill) => fill.visible && fill.blendMode && fill.blendMode !== 'NORMAL')
+  )
+}
+
 export class Linter {
   private rules = new Map<string, Rule>()
   private ruleConfigs = new Map<string, { severity: Severity; options?: Record<string, unknown> }>()
@@ -139,6 +158,11 @@ export class Linter {
       fontSize: raw.fontSize,
       textStyles: raw.type === 'TEXT' ? effectiveTextStyles(raw) : undefined,
       styleRunCount: raw.styleRuns.length,
+      simpleContrastPaint: graph.documentColorSpace === 'srgb' && simpleContrastPaint(raw),
+      linkedTextPaint:
+        !!raw.fillStyleId ||
+        !!raw.textStyleId ||
+        Object.keys(raw.boundVariables).some((path) => path.startsWith('fills/')),
       boundVariables: raw.boundVariables,
       fills: raw.fills.map((f, index) => ({
         type: f.type,

@@ -4,8 +4,8 @@ import type { LanguageModel } from 'ai'
 
 import { SceneGraph } from '@open-pencil/scene-graph'
 
+import { boundedImageScale } from '@/app/ai/attachment/image/prepare'
 import {
-  boundedImageScale,
   inspectRenderedDesign,
   type VisualInspectionDependencies
 } from '@/app/ai/tools/vision/inspect'

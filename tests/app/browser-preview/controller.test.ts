@@ -246,6 +246,41 @@ describe('browser preview', () => {
     expect(previewURL('http://127.0.0.1:41234/test')).toBe('http://127.0.0.1:41234/test')
   })
 
+  test('only typed submissions search while URL and local HTML inputs keep their routes', async () => {
+    const local: string[] = []
+    const { preview, calls } = fixture({
+      openDocumentHTML: async (url) => {
+        local.push(url)
+        return null
+      }
+    })
+    preview.address.value = '  canvas & 布局  '
+    await preview.navigate()
+    expect(calls).toHaveLength(0)
+    await preview.navigate('google')
+    await preview.navigate('baidu')
+    for (const address of ['example.com:8443/path', '127.0.0.1:62832/2/a', '../local page.html']) {
+      preview.address.value = address
+      await preview.navigate('baidu')
+    }
+    for (const address of [
+      '  ',
+      'file:///design/unauthorized.html',
+      'https://tauri.localhost',
+      'https://u:p@example.test/'
+    ]) {
+      preview.address.value = address
+      await preview.navigate('baidu')
+    }
+    expect(calls).toEqual([
+      ['https://www.google.com/search?q=canvas+%26+%E5%B8%83%E5%B1%80', expect.anything()],
+      ['https://www.baidu.com/s?wd=canvas+%26+%E5%B8%83%E5%B1%80', expect.anything()],
+      ['https://example.com:8443/path', expect.anything()],
+      ['http://127.0.0.1:62832/2/a', expect.anything()]
+    ])
+    expect(local).toEqual(['../local page.html'])
+  })
+
   test('inserts a capture into the chosen document once and reports completion after placement', async () => {
     const { preview, placed } = fixture()
     await preview.capture()
