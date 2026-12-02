@@ -133,14 +133,13 @@ async function refresh(state: ControllerState) {
 
 async function navigate(state: ControllerState) {
   const address = state.address.value.trim()
-  if (address.startsWith('../'))
-    throw new Error('Enter an HTML path beginning with ./ in this document’s folder.')
-  const result = address.startsWith('./')
-    ? await state.native.openDocumentHTML?.(address)
-    : await state.native.open(
-        previewURL(state.address.value, state.exportURL?.(state.address.value)),
-        selectedPreset(state)
-      )
+  const result =
+    address.startsWith('./') || address.startsWith('../')
+      ? await state.native.openDocumentHTML?.(address)
+      : await state.native.open(
+          previewURL(state.address.value, state.exportURL?.(state.address.value)),
+          selectedPreset(state)
+        )
   if (result === undefined) throw new Error('Local HTML preview is unavailable.')
   if (isActive(state) && result) state.status.value = result
 }

@@ -41,6 +41,7 @@ struct Selections {
 struct Selection {
     id: String,
     entry: String,
+    address_prefix: String,
     route: Url,
     folder: PathBuf,
     relative_folder: PathBuf,
@@ -59,10 +60,29 @@ impl Selection {
             return Err(UNAVAILABLE.into());
         }
         let address = address.trim();
-        let relative = address
-            .strip_prefix("./")
-            .filter(|value| !value.is_empty() && value.len() <= 4096)
-            .ok_or("Enter an HTML path beginning with ./ in this document's folder.")?;
+        if address.len() > 4098 {
+            return Err("The local HTML address is too long.".into());
+        }
+        let mut base = document.parent().ok_or(UNAVAILABLE)?.to_owned();
+        let mut relative = address;
+        if let Some(tail) = relative.strip_prefix("./") {
+            relative = tail;
+        } else if relative.starts_with("../") {
+            // Resolve parent steps from the saved document itself. They never enter the
+            // virtual URL, where URL normalization could escape the request's namespace.
+            let saved = document
+                .canonicalize()
+                .map_err(|_| "Open the saved local document before previewing HTML.")?;
+            base = saved.parent().ok_or(UNAVAILABLE)?.to_owned();
+            while let Some(tail) = relative.strip_prefix("../") {
+                if !base.pop() {
+                    return Err("The local HTML address goes above the filesystem root.".into());
+                }
+                relative = tail;
+            }
+        } else {
+            return Err("Enter an HTML path beginning with ./ or ../.".into());
+        }
         // Validate segments before URL parsing can normalize parent components away.
         let path = relative.split(['?', '#']).next().unwrap_or_default();
         let relative_path = decode_path(path)?;
@@ -73,18 +93,35 @@ impl Selection {
             return Err("Choose an .html page.".into());
         }
         let relative_folder = relative_path.parent().ok_or(UNAVAILABLE)?.to_owned();
-        let folder = document.parent().ok_or(UNAVAILABLE)?.join(&relative_folder);
+        let folder = base.join(&relative_folder);
+        if folder.parent().is_none() {
+            return Err("Choose an HTML page in a folder below the filesystem root.".into());
+        }
         let route = Url::parse(&format!("{SCHEME}://localhost/{id}/document/{relative}"))
             .map_err(|_| "The local HTML address is invalid.")?;
         Ok(Self {
             id,
             entry: address.to_owned(),
+            address_prefix: address[..address.len() - relative.len()].to_owned(),
             route,
             folder,
             relative_folder,
             grant: DocumentReadGrant::default(),
             ready: AtomicBool::new(false),
         })
+    }
+
+    fn approve(
+        &self,
+        picked: &Path,
+        is_allowed: impl Fn(&Path) -> bool,
+    ) -> Result<(), &'static str> {
+        if picked != self.folder {
+            return Err("Choose the folder containing the requested HTML page.");
+        }
+        self.grant
+            .approve(picked, is_allowed)
+            .map_err(|_| "The local HTML folder is unavailable.")
     }
 
     fn resource(&self, url: &Url) -> Result<PathBuf, String> {
@@ -214,7 +251,11 @@ impl DocumentHtml {
         let active = self.active()?;
         active.resource(url).ok()?;
         let prefix = format!("/{}/document/", active.id);
-        Some(format!("./{}", url.as_str().split_once(&prefix)?.1))
+        Some(format!(
+            "{}{}",
+            active.address_prefix,
+            url.as_str().split_once(&prefix)?.1
+        ))
     }
 
     pub(super) fn approved_target(&self, address: &str) -> Result<Url, String> {
@@ -355,18 +396,12 @@ pub async fn browser_preview_choose_document_html(
             return Ok(false);
         };
         let picked = picked.into_path().map_err(|_| UNAVAILABLE)?;
-        if picked != selection.folder {
-            return Err("Choose the folder containing the requested HTML page.".into());
-        }
         let app = app.clone();
         let selected = selection.clone();
         tauri::async_runtime::spawn_blocking(move || {
             let scope = app.fs_scope();
             let allowed = |path: &Path| !scope.is_forbidden(path);
-            selected
-                .grant
-                .approve(&picked, allowed)
-                .map_err(|_| "The local HTML folder is unavailable.")?;
+            selected.approve(&picked, allowed)?;
             let resource = selected
                 .resource(&selected.route)
                 .map_err(|_| "The local HTML address is invalid.")?;

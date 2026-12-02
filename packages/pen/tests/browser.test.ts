@@ -87,7 +87,8 @@ test.each([
   ['https://user:pass@example.invalid', '/url'],
   ['http://tauri.localhost/', '/url'],
   ['brutal-document-html://localhost/session/document/site/local.html', '/url'],
-  ['../Shared%20Site/parent.html', '/url'],
+  ['../Shared%20Site/../parent.html', '/url'],
+  ['../Shared%20Site/%2e%2e/parent.html', '/url'],
   ['./site/%2e%2e/local.html', '/url'],
   [42, '/url']
 ])('rejects unsupported browser addresses %s', (url, suffix) => {
@@ -96,8 +97,11 @@ test.each([
   )
 })
 
-test('preserves only the relative Browser definition across Pen save and reopen', () => {
-  const url = './site/sub%20folder/local.html?view=sample#heading'
+test.each([
+  './site/sub%20folder/local.html?view=sample#heading',
+  '../Shared%20Site/parent.html?view=sample#heading',
+  '../../Shared%20Site/parent.html'
+])('preserves only the relative Browser definition across Pen save and reopen (%s)', (url) => {
   const graph = parsePenFile(JSON.stringify(document({ ...browser, url })))
   const saved = writePenFile(graph)
   const reopened = parsePenFile(saved)

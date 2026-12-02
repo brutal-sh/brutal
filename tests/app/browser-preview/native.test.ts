@@ -10,13 +10,12 @@ import { createDeferred } from '@/app/runtime/deferred'
 import { extractedFixture } from '#tests/helpers/browser-preview/extracted-page'
 import { testPath } from '#tests/helpers/paths'
 
-test('a document HTML address waits for consent and discards a late selection on switch', async () => {
+async function assertDocumentHTMLConsent(address: string) {
   const chooser = createDeferred<boolean>()
   const commands: Array<{ command: string; args: Parameters<typeof invoke>[1] }> = []
   const chooserRequests: string[] = []
   let document: string | null = '/owned/Relative HTML QA.pen'
   let selected = chooser.promise
-  const address = './site/local.html'
   const status = {
     url: address,
     title: 'Local HTML',
@@ -112,7 +111,12 @@ test('a document HTML address waits for consent and discards a late selection on
   } finally {
     if (!disposed) await bridge.dispose()
   }
-})
+}
+
+test.each(['./site/local.html', '../Shared%20Site/parent.html'])(
+  'a document HTML address waits for consent and discards a late selection on switch (%s)',
+  assertDocumentHTMLConsent
+)
 
 test('the native bridge retains exact authorized file identity for imports and picker replies', async () => {
   const url = 'file:///design/owned-export.html'
