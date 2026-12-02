@@ -1,4 +1,5 @@
 import { arrowCapOverflow } from './arrow-caps'
+import Matrix, { type Mat3 } from './matrix'
 import type { Rect, Vector } from './primitives'
 import { textLinesOverflow } from './text/overflow'
 import type { Effect, Stroke, StrokeCap, StrokeJoin, VectorNetwork } from './types'
@@ -454,29 +455,55 @@ export function textDecorationOverflow(node: VisualBoundsNode): number {
   return underlineOffset + thickness + fontSize * 0.35
 }
 
+function worldRect(local: VisualBounds, matrix: Mat3): VisualBounds {
+  const { minX, minY, maxX, maxY } = local
+  const [ax, ay, bx, by, cx, cy, dx, dy] = Matrix.mapPoints(matrix, [
+    minX,
+    minY,
+    maxX,
+    minY,
+    maxX,
+    maxY,
+    minX,
+    maxY
+  ])
+  return {
+    minX: Math.min(ax, bx, cx, dx),
+    minY: Math.min(ay, by, cy, dy),
+    maxX: Math.max(ax, bx, cx, dx),
+    maxY: Math.max(ay, by, cy, dy)
+  }
+}
+
 function collectDescendantVisualBounds(
   nodeId: string,
   getNode: (id: string) => VisualBoundsNode | undefined,
-  getAbsolutePosition: (id: string) => Vector,
+  getPlacement: (id: string) => Vector | Mat3,
   clip: VisualBounds | null = null
 ): VisualBounds | null {
   const node = getNode(nodeId)
   if (!node?.visible) return null
 
-  const own = nodeVisualBounds(node, getAbsolutePosition)
+  const placement = getPlacement(nodeId)
+  const matrix = Array.isArray(placement) ? placement : undefined
+  const origin = Array.isArray(placement) ? { x: 0, y: 0 } : placement
+  // A matrix already includes this layer's orientation and every ancestor transform.
+  const local = matrix ? { ...node, rotation: 0, flipX: false, flipY: false } : node
+  const extent = nodeVisualBounds(local, () => origin)
+  const own = matrix ? worldRect(extent, matrix) : extent
   let bounds = clip ? intersectVisualBounds(own, clip) : own
 
   const isClippableContainer =
     node.type === 'FRAME' || node.type === 'COMPONENT' || node.type === 'INSTANCE'
   let childClip = clip
   if (isClippableContainer && node.clipsContent) {
-    const abs = getAbsolutePosition(node.id)
-    const nodeClip = {
-      minX: abs.x,
-      minY: abs.y,
-      maxX: abs.x + node.width,
-      maxY: abs.y + node.height
+    const frame = {
+      minX: origin.x,
+      minY: origin.y,
+      maxX: origin.x + node.width,
+      maxY: origin.y + node.height
     }
+    const nodeClip = matrix ? worldRect(frame, matrix) : frame
     childClip = childClip ? intersectVisualBounds(childClip, nodeClip) : nodeClip
     if (!childClip) return bounds
   }
@@ -484,24 +511,22 @@ function collectDescendantVisualBounds(
   for (const childId of node.childIds ?? []) {
     bounds = unionVisualBounds(
       bounds,
-      collectDescendantVisualBounds(childId, getNode, getAbsolutePosition, childClip)
+      collectDescendantVisualBounds(childId, getNode, getPlacement, childClip)
     )
   }
 
   return bounds
 }
 
+/** A world matrix maps local visual bounds once; a position uses the node's own orientation. */
 export function computeDescendantVisualBounds(
   nodeIds: string[],
   getNode: (id: string) => VisualBoundsNode | undefined,
-  getAbsolutePosition: (id: string) => Vector
+  getPlacement: (id: string) => Vector | Mat3
 ): VisualBounds | null {
   let bounds: VisualBounds | null = null
   for (const nodeId of nodeIds) {
-    bounds = unionVisualBounds(
-      bounds,
-      collectDescendantVisualBounds(nodeId, getNode, getAbsolutePosition)
-    )
+    bounds = unionVisualBounds(bounds, collectDescendantVisualBounds(nodeId, getNode, getPlacement))
   }
   return bounds
 }
