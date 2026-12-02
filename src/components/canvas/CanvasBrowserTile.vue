@@ -364,7 +364,10 @@ function finishAddressEdit() {
   canvas.focus({ preventScroll: true })
 }
 
-async function submitBrowserAddress() {
+async function submitBrowserAddress(event: KeyboardEvent) {
+  if (event.isComposing || event.repeat) return
+  event.preventDefault()
+  event.stopPropagation()
   const address = String(addressDraft.value).trim()
   if (!address) {
     finishAddressEdit()
@@ -379,7 +382,7 @@ async function submitBrowserAddress() {
     await session.navigate(target)
   } catch (reason) {
     if (!disposed && lease.isCurrent()) {
-      error.value = reason instanceof Error ? reason.message : String(reason)
+      toast.error(reason instanceof Error ? reason.message : String(reason))
     }
   }
 }
@@ -482,11 +485,10 @@ onScopeDispose(() => {
       :data-compact="compact"
       :style="{ height: `${CANVAS_BROWSER_HEADER_HEIGHT}px` }"
     >
-      <form
+      <div
         v-if="editingAddress"
         class="min-w-0 flex-1"
         data-editor-input-surface
-        @submit.prevent="submitBrowserAddress"
         @keydown.esc.stop.prevent="finishAddressEdit"
       >
         <AppInput
@@ -497,8 +499,9 @@ onScopeDispose(() => {
           autocapitalize="off"
           spellcheck="false"
           @blur="editingAddress = false"
+          @enter="submitBrowserAddress"
         />
-      </form>
+      </div>
       <template v-else>
         <Tip :label="compact ? `${browser.name} (${browser.url})` : browser.url">
           <span class="min-w-0 flex-1 truncate text-xs" @dblclick="presentBrowser">{{
