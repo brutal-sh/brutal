@@ -162,19 +162,22 @@ impl<'a> WorktreeGit<'a> {
                 "This repository uses Git file filters. Change branches in your Git client.".into(),
             );
         }
-        let status = self.read(
-            &[
-                "status",
-                "--porcelain=v1",
-                "-z",
-                "--untracked-files=normal",
-                "--ignore-submodules=dirty",
-            ],
-            "Could not check for uncommitted changes.",
-        )?;
-        if !status.is_empty() {
-            return Err(DIRTY.into());
+        if input.create {
+            let status = self.read(
+                &[
+                    "status",
+                    "--porcelain=v1",
+                    "-z",
+                    "--untracked-files=normal",
+                    "--ignore-submodules=dirty",
+                ],
+                "Could not check for uncommitted changes.",
+            )?;
+            if !status.is_empty() {
+                return Err(DIRTY.into());
+            }
         }
+        // A regular switch carries non-conflicting edits and refuses writes that would overwrite them.
         let mut command = self.command();
         command.args([
             "switch",
@@ -359,9 +362,10 @@ mod tests {
     }
 
     #[test]
-    fn preserves_dirty_files_and_index_and_rejects_non_worktree_root() {
+    fn switches_without_overwriting_local_files_and_rejects_non_worktree_root() {
         let fixture = Fixture::new();
         git(&fixture.orchid, &["branch", "qa/switch-target"]);
+        git(&fixture.orchid, &["branch", "qa/conflicting", "citrus"]);
         let before = fixture.branches(&fixture.orchid);
         let path = fixture.orchid.join("index.html");
         fs::write(&path, "Staged content\n").unwrap();
@@ -370,10 +374,15 @@ mod tests {
         let untracked = fixture.orchid.join("notes.txt");
         fs::write(&untracked, "Local notes\n").unwrap();
         assert_eq!(fixture.change(&before, "qa/dirty", true), Err(DIRTY.into()));
-        assert_eq!(
-            fixture.change(&before, "qa/switch-target", false),
-            Err(DIRTY.into())
-        );
+        fixture.change(&before, "qa/switch-target", false).unwrap();
+        let switched = fixture.branches(&fixture.orchid);
+        assert_eq!(switched.current.as_deref(), Some("qa/switch-target"));
+        assert_eq!(switched.head, before.head);
+        assert!(fixture.change(&switched, "qa/conflicting", false).is_err());
+        let after_conflict = fixture.branches(&fixture.orchid);
+        assert_eq!(after_conflict.current, switched.current);
+        assert_eq!(after_conflict.head, switched.head);
+        fixture.change(&after_conflict, "orchid", false).unwrap();
         let after = fixture.branches(&fixture.orchid);
         assert_eq!(after.current, before.current);
         assert!(!after

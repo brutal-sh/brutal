@@ -25,3 +25,4 @@
 - Keep browser resize diagnostics from covering the canvas with an error notification.
 - Start a five-browser presentation when more than five browsers are selected, and keep the full selection available when the presentation closes.
 - Keep compact browser controls visible when fitting a grid of small live previews to the canvas.
+- Allow switching to an existing local branch when Git can preserve pending worktree edits.
