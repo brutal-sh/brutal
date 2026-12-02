@@ -14,9 +14,10 @@ import { ref } from 'vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import { useMenuUI } from '@/components/ui/menu/menu'
 
-const { name, placed, failed, picking, pickerDisabled } = defineProps<{
+const { name, placed, canReveal, failed, picking, pickerDisabled } = defineProps<{
   name: string
   placed: boolean
+  canReveal: boolean
   failed: boolean
   picking: boolean
   pickerDisabled: boolean
@@ -33,6 +34,7 @@ const emit = defineEmits<{
 const open = ref(false)
 const wasPlaced = ref(false)
 const wasPicking = ref(false)
+const couldReveal = ref(false)
 const menu = useMenuUI({ label: 'max-w-60 wrap-anywhere' })
 
 function setOpen(value: boolean) {
@@ -40,6 +42,7 @@ function setOpen(value: boolean) {
   if (value) {
     wasPlaced.value = placed
     wasPicking.value = picking
+    couldReveal.value = canReveal
   }
   open.value = value
 }
@@ -83,7 +86,11 @@ function setOpen(value: boolean) {
             {{ failed ? 'Retry failed browser page' : 'Reload browser' }}
           </DropdownMenuItem>
         </template>
-        <DropdownMenuItem v-else :class="menu.item" @select="emit('reveal')">
+        <DropdownMenuItem
+          v-if="!wasPlaced || couldReveal"
+          :class="menu.item"
+          @select="emit('reveal')"
+        >
           Bring browser into view
         </DropdownMenuItem>
       </DropdownMenuContent>

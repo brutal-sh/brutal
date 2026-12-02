@@ -1,13 +1,26 @@
 <script setup lang="ts">
 import { useElementBounding, useTimeoutFn } from '@vueuse/core'
-import { computed, inject, nextTick, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  inject,
+  nextTick,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch
+} from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import { isDocumentRelativeBrowserAddress } from '@open-pencil/scene-graph/plugin-data'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 
-import { canvasBrowserPlacement, placeLiveCanvasBrowser } from '@/app/browser-preview/canvas/layers'
+import {
+  canvasBrowserPlacement,
+  placeLiveCanvasBrowser,
+  type CanvasBrowserPlacement
+} from '@/app/browser-preview/canvas/layers'
 import { presentBrowsers } from '@/app/browser-preview/canvas/presentation'
 import {
   CANVAS_BROWSER_HEADER_HEIGHT,
@@ -69,7 +82,8 @@ const ownsPlacement = () => lease.isCurrent() && !docked.value
 const canOpenSidebar = computed(() => !!openSidebar && !isMobile.value && !docked.value)
 const error = ref('')
 const failed = computed(() => status.value === 'failed')
-const placed = ref(false)
+const appliedPlacement = shallowRef<CanvasBrowserPlacement | null>(null)
+const placed = computed(() => appliedPlacement.value !== null)
 const attachingStill = ref(false)
 const canAttachStill = computed(
   () =>
@@ -105,10 +119,15 @@ watch(
 )
 const canvasBounds = useElementBounding(() => canvas)
 const browserBounds = useElementBounding(body)
-const canReveal = computed(() => !docked.value && live.value && !placed.value && !suspended)
-const revealFromLeadingEdge = computed(
-  () => browserBounds.right.value > Math.min(canvasBounds.right.value, window.innerWidth)
+const canReveal = computed(
+  () =>
+    !docked.value && live.value && (!placed.value || !!appliedPlacement.value?.clip) && !suspended
 )
+const revealFromLeadingEdge = computed(() => {
+  const clip = appliedPlacement.value?.clip
+  const right = clip ? clip.x + clip.width : Math.min(canvasBounds.right.value, window.innerWidth)
+  return browserBounds.right.value > right
+})
 const style = computed(() => ({
   left: `${browser.x * view.zoom + view.panX}px`,
   top: `${browser.y * view.zoom + view.panY}px`,
@@ -117,7 +136,7 @@ const style = computed(() => ({
 }))
 function placementAfterReveal() {
   if (docked.value) {
-    placed.value = false
+    appliedPlacement.value = null
     return undefined
   }
   if (presentationTarget) {
@@ -227,7 +246,7 @@ function scheduleSync() {
       await session.sync(placement)
       if (ownsPlacement() && revision === requested) {
         const wasPlaced = placed.value
-        placed.value = placement !== null
+        appliedPlacement.value = placement
         error.value = ''
         if (wasPlaced && !placement) refreshParkedStill()
         if (pickerAfterMenu && !presentationTarget && !suspended && !hasPreviewOverlay()) {
@@ -238,7 +257,7 @@ function scheduleSync() {
     } catch (reason) {
       if (!disposed) {
         pickerAfterMenu = false
-        placed.value = false
+        appliedPlacement.value = null
         error.value = String(reason)
       }
     } finally {
@@ -504,6 +523,7 @@ onScopeDispose(() => {
           v-if="compact && !docked && (live || canOpenSidebar)"
           :name="browser.name"
           :placed="placed"
+          :can-reveal="canReveal"
           :sidebar-available="canOpenSidebar"
           :address-editable="!local"
           @open-sidebar="openBrowserInSidebar"

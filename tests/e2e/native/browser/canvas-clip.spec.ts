@@ -81,6 +81,11 @@ it('keeps an exposed canvas browser animating at its original viewport size', as
     })
     assert.equal(viewport, '360,148')
     assert.equal(loads, 1)
+
+    const reveal = $('button[aria-label="Bring browser into view"]')
+    await reveal.click()
+    await reveal.waitForDisplayed({ reverse: true })
+    assert.equal(loads, 1)
   } finally {
     server.close()
   }
