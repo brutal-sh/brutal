@@ -27,6 +27,8 @@
   "models": "Modelli",
   "imageServices": "Servizi per immagini",
   "languageDescription": "Scegli la lingua dell’interfaccia dell’app.",
+  "browserSection": "Navigazione web",
+  "browserSearchEngine": "Motore di ricerca",
   "editing": "Modifica",
   "snappingDescription": "Controlla l’allineamento durante la modifica dei tracciati e lo spostamento o ridimensionamento dei livelli.",
   "temporaryDisableSnappingHint": "Tieni premuto Control durante il trascinamento per disattivare temporaneamente l’aggancio.",

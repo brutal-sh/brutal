@@ -27,6 +27,8 @@
   "models": "Modele",
   "imageServices": "Usługi obrazów",
   "languageDescription": "Wybierz język interfejsu aplikacji.",
+  "browserSection": "Przeglądarka",
+  "browserSearchEngine": "Wyszukiwarka",
   "editing": "Edycja",
   "snappingDescription": "Określ wyrównywanie podczas edycji ścieżek oraz przesuwania i zmiany rozmiaru warstw.",
   "temporaryDisableSnappingHint": "Przytrzymaj Control podczas przeciągania, aby tymczasowo wyłączyć przyciąganie.",

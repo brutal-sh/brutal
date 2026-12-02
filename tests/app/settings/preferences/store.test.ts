@@ -22,6 +22,15 @@ describe('parseAppPreferences', () => {
     }
   })
 
+  test('keeps the saved browser engine and defaults an unknown choice', () => {
+    expect(parseAppPreferences({ browser: { searchEngine: 'baidu' } }).browser.searchEngine).toBe(
+      'baidu'
+    )
+    expect(parseAppPreferences({ browser: { searchEngine: 'unknown' } }).browser.searchEngine).toBe(
+      'google'
+    )
+  })
+
   test('keeps a valid recent files limit and defaults missing or invalid limits to ten', () => {
     expect(parseAppPreferences({}).files.recentLimit).toBe(10)
     expect(parseAppPreferences({ files: { recentLimit: 25 } }).files.recentLimit).toBe(25)

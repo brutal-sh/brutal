@@ -27,6 +27,8 @@
   "models": "モデル",
   "imageServices": "画像サービス",
   "languageDescription": "アプリのインターフェースで使用する言語を選択します。",
+  "browserSection": "ブラウザー",
+  "browserSearchEngine": "検索エンジン",
   "editing": "編集",
   "snappingDescription": "パス編集、レイヤーの移動、サイズ変更時の整列方法を設定します。",
   "temporaryDisableSnappingHint": "ドラッグ中にControlキーを押すと、スナップを一時的に無効にできます。",

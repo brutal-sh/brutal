@@ -23,8 +23,10 @@ import {
 } from '@/app/browser-preview/native'
 import { browserCaptureTarget } from '@/app/browser-preview/placement'
 import { browserViewportPreferenceError } from '@/app/browser-preview/preferences'
+import type { PreviewSearchEngine } from '@/app/browser-preview/schema'
 import type { WorktreePreviewAttachment } from '@/app/browser-preview/worktrees/attach'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
+import { appPreferences } from '@/app/settings/preferences/store'
 import { openExternalLink } from '@/app/shell/ui'
 import theme from '@/theme/browser-preview'
 
@@ -59,9 +61,9 @@ const ui = tv(theme)()
 function focusAddress() {
   toolbar.value?.focusAddress()
 }
-async function navigate() {
+async function navigate(engine?: PreviewSearchEngine) {
   if (!address.value.trim()) return
-  await preview.navigate()
+  await preview.navigate(engine)
 }
 let disposed = false
 let clearingPage = false
@@ -390,7 +392,7 @@ onScopeDispose(() => {
       :read-only="store.state.readOnly"
       :zoom="zoom"
       :prepare="prepareBackdrop"
-      @navigate="navigate"
+      @navigate="navigate(appPreferences.browser.searchEngine)"
       @suggestion="openSuggestion"
       @action="preview.action"
       @external="openExternal"

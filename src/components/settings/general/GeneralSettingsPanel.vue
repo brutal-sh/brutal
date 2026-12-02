@@ -13,6 +13,7 @@ import {
   DEFAULT_APP_PREFERENCES,
   setShowUpdateWindow,
   updateAccentPreference,
+  updateBrowserSearchEngine,
   updatePointerStyle,
   type PointerStyle
 } from '@/app/settings/preferences/store'
@@ -31,6 +32,7 @@ import SettingsSection from '@/components/settings/layout/SettingsSection.vue'
 import PresetNumberField from '@/components/ui/input/PresetNumberField.vue'
 import AppSelect from '@/components/ui/select/AppSelect.vue'
 import AppSwitch from '@/components/ui/toggle/AppSwitch.vue'
+import { IS_TAURI } from '@/constants'
 
 const { availableLocales, locale, localeLabels, menu, recovery, setLocale, settings, updates } =
   useI18n()
@@ -67,6 +69,11 @@ const defaultShowUpdateWindow = DEFAULT_APP_PREFERENCES.updates.showWindow
 const showUpdateWindow = computed({
   get: () => appPreferences.value.updates.showWindow,
   set: setShowUpdateWindow
+})
+const defaultSearchEngine = DEFAULT_APP_PREFERENCES.browser.searchEngine
+const searchEngine = computed({
+  get: () => appPreferences.value.browser.searchEngine,
+  set: updateBrowserSearchEngine
 })
 const accentModified = computed(
   () => !isEqual(appPreferences.value.appearance.accent, DEFAULT_ACCENT)
@@ -155,6 +162,28 @@ const preserveUnsavedWork = computed({
             :options="[
               { value: 'system', label: settings.animationsSystem },
               { value: 'off', label: settings.animationsOff }
+            ]"
+            :ui="selectUI"
+          />
+        </SettingsRow>
+      </SettingsGroup>
+    </SettingsSection>
+
+    <SettingsSection v-if="IS_TAURI">
+      <template #title>{{ settings.browserSection }}</template>
+      <SettingsGroup>
+        <SettingsRow
+          as="label"
+          :label="settings.browserSearchEngine"
+          :modified="searchEngine !== defaultSearchEngine"
+          @reset="searchEngine = defaultSearchEngine"
+        >
+          <AppSelect
+            v-model="searchEngine"
+            :label="settings.browserSearchEngine"
+            :options="[
+              { value: 'google', label: 'Google' },
+              { value: 'baidu', label: 'Baidu' }
             ]"
             :ui="selectUI"
           />

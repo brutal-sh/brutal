@@ -4,8 +4,8 @@ import type { BrowserCapture, BrowserCaptureScope } from './capture'
 import { clipBrowserPage } from './clip'
 import type { BrowserImportTarget } from './dom/placement'
 import type { BrowserPreviewNative } from './native'
-import { PREVIEW_PRESETS, previewURL } from './schema'
-import type { PreviewAction, PreviewStatus } from './schema'
+import { PREVIEW_PRESETS, previewInputURL, previewURL } from './schema'
+import type { PreviewAction, PreviewSearchEngine, PreviewStatus } from './schema'
 
 export interface CaptureTarget {
   /** Bound to the selected document and page; false after switching, replacing or closing it. */
@@ -48,7 +48,7 @@ export function createBrowserPreviewController(
         await native.clearSiteData(url)
         if (isActive(state)) state.status.value = await native.status()
       }),
-    navigate: () => run(state, () => navigate(state)),
+    navigate: (engine?: PreviewSearchEngine) => run(state, () => navigate(state, engine)),
     clearPage: () => run(state, () => clearPage(state)),
     action: (action: PreviewAction) =>
       run(state, async () => {
@@ -131,13 +131,17 @@ async function refresh(state: ControllerState) {
   }
 }
 
-async function navigate(state: ControllerState) {
+async function navigate(state: ControllerState, engine?: PreviewSearchEngine) {
   const address = state.address.value.trim()
+  if (!address) return
+  const authorizedExport = state.exportURL?.(state.address.value)
   const result =
     address.startsWith('./') || address.startsWith('../')
       ? await state.native.openDocumentHTML?.(address)
       : await state.native.open(
-          previewURL(state.address.value, state.exportURL?.(state.address.value)),
+          engine
+            ? previewInputURL(state.address.value, engine, authorizedExport)
+            : previewURL(state.address.value, authorizedExport),
           selectedPreset(state)
         )
   if (result === undefined) throw new Error('Local HTML preview is unavailable.')

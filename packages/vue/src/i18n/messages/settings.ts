@@ -51,6 +51,8 @@ export const settingsMessageDefaults = {
   recentFilesLimitCustom: 'Custom…',
   recentFilesLimitRange: params('Enter a whole number from {min} to {max}.'),
   languageDescription: 'Choose the language used by the app interface.',
+  browserSection: 'Browser',
+  browserSearchEngine: 'Search engine',
   editing: 'Editing',
   snappingDescription: 'Control alignment while editing paths, moving, and resizing layers.',
   snapToGeometry: 'Snap to geometry',

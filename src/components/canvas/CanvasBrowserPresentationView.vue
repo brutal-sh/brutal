@@ -5,7 +5,8 @@ import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 import { isDocumentRelativeBrowserAddress } from '@open-pencil/scene-graph/plugin-data'
 
 import type { CanvasBrowserSession, CanvasBrowserStatus } from '@/app/browser-preview/canvas/layers'
-import { PREVIEW_PRESETS, previewURL, type PreviewPreset } from '@/app/browser-preview/schema'
+import { PREVIEW_PRESETS, previewInputURL, type PreviewPreset } from '@/app/browser-preview/schema'
+import { appPreferences } from '@/app/settings/preferences/store'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
 
@@ -81,10 +82,11 @@ function cycleDevice() {
 }
 
 async function submitAddress() {
-  if (local.value || !placed) return
+  const address = String(edit.value).trim()
+  if (local.value || !placed || !address) return
   failure.value = ''
   try {
-    const target = previewURL(String(edit.value))
+    const target = previewInputURL(address, appPreferences.value.browser.searchEngine)
     await session.navigate(target)
     if (disposed) return
     input.value?.blur()

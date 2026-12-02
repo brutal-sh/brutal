@@ -38,6 +38,14 @@ export const browserViewportPreferencesSchema = v.pipe(
 export type BrowserViewportPreferences = v.InferOutput<typeof browserViewportPreferencesSchema>
 export type PreviewAction = 'back' | 'forward' | 'reload' | 'focus' | 'close'
 
+export const PREVIEW_SEARCH_ENGINES = ['google', 'baidu'] as const
+export type PreviewSearchEngine = (typeof PREVIEW_SEARCH_ENGINES)[number]
+
+const SEARCH_DESTINATIONS = {
+  google: { url: 'https://www.google.com/search', parameter: 'q' },
+  baidu: { url: 'https://www.baidu.com/s', parameter: 'wd' }
+} satisfies Record<PreviewSearchEngine, { url: string; parameter: string }>
+
 function isLocalAddress(value: string): boolean {
   return /^(?:localhost(?:[:/?#]|$)|(?:\d{1,3}\.){3}\d{1,3}(?:[:/?#]|$)|\[[:.\da-f]+\](?:[:/?#]|$))/i.test(
     value
@@ -74,6 +82,29 @@ export function previewURL(input: string, authorizedExportURL?: string): string 
   if (url.username || url.password) throw new Error('Remove credentials from the address.')
   if (url.hostname === 'tauri.localhost')
     throw new Error('The editor cannot be opened as a preview.')
+  return url.href
+}
+
+/** Resolve only a typed submission. Saved addresses and link navigation use previewURL. */
+export function previewInputURL(
+  input: string,
+  engine: PreviewSearchEngine,
+  authorizedExportURL?: string
+): string {
+  const value = input.trim()
+  const host = value.split(/[/?#]/, 1)[0] ?? ''
+  if (
+    !value ||
+    /^[./\\[]|^[a-z][a-z\d+.-]*:/i.test(value) ||
+    isLocalAddress(value) ||
+    host.includes('@') ||
+    (!/\s/.test(host) && (host.includes('.') || host !== value))
+  ) {
+    return previewURL(input, authorizedExportURL)
+  }
+  const destination = SEARCH_DESTINATIONS[engine]
+  const url = new URL(destination.url)
+  url.searchParams.set(destination.parameter, value)
   return url.href
 }
 

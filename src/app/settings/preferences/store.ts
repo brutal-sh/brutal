@@ -6,6 +6,7 @@ import { DEFAULT_SNAPPING_PREFERENCES, type SnappingPreferences } from '@open-pe
 import { COMMENT_SORTS, type CommentSort } from '@open-pencil/scene-graph/comments'
 
 import { DEFAULT_AGENT_STEPS, resolveAgentStepLimit } from '@/app/ai/reply/step-limit'
+import { PREVIEW_SEARCH_ENGINES, type PreviewSearchEngine } from '@/app/browser-preview/schema'
 import {
   DEFAULT_TOOLBAR_LAYOUT,
   normalizeToolbarLayout,
@@ -82,6 +83,7 @@ export type AISetupState = (typeof AI_SETUP_STATES)[number]
 
 export interface AppPreferences {
   appearance: { animations: AnimationPreference; accent: AccentPreference; pointer: PointerStyle }
+  browser: { searchEngine: PreviewSearchEngine }
   chat: {
     textSize: ChatTextSize
     reasoningDisplay: ReasoningDisplay
@@ -116,6 +118,7 @@ export interface AppPreferences {
 
 export const DEFAULT_APP_PREFERENCES: Readonly<AppPreferences> = {
   appearance: { animations: 'system', accent: { ...DEFAULT_ACCENT }, pointer: 'system' },
+  browser: { searchEngine: 'google' },
   chat: {
     textSize: 'small',
     reasoningDisplay: 'collapsed',
@@ -162,6 +165,9 @@ const appPreferencesSchema = section({
     animations: v.fallback(v.picklist(ANIMATION_PREFERENCES), defaults.appearance.animations),
     accent: v.fallback(accentPreferenceSchema, () => ({ ...DEFAULT_ACCENT })),
     pointer: v.fallback(v.picklist(POINTER_STYLES), defaults.appearance.pointer)
+  }),
+  browser: section({
+    searchEngine: v.fallback(v.picklist(PREVIEW_SEARCH_ENGINES), defaults.browser.searchEngine)
   }),
   chat: section({
     textSize: v.fallback(v.picklist(CHAT_TEXT_SIZES), defaults.chat.textSize),
@@ -261,6 +267,10 @@ export function updatePointerStyle(pointer: PointerStyle): void {
     ...appPreferences.value,
     appearance: { ...appPreferences.value.appearance, pointer }
   }
+}
+
+export function updateBrowserSearchEngine(searchEngine: PreviewSearchEngine): void {
+  appPreferences.value = { ...appPreferences.value, browser: { searchEngine } }
 }
 
 export function setShowUpdateWindow(showWindow: boolean): void {

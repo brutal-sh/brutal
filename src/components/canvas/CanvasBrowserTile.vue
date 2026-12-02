@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useElementBounding, useTimeoutFn } from '@vueuse/core'
-import { computed, inject, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
+import { computed, inject, nextTick, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 
 import type { ViewportTransform } from '@open-pencil/core/geometry'
 import { isDocumentRelativeBrowserAddress } from '@open-pencil/scene-graph/plugin-data'
@@ -16,12 +16,18 @@ import {
 } from '@/app/browser-preview/canvas/viewport'
 import { openCanvasBrowserSidebarKey } from '@/app/browser-preview/context'
 import { hasPreviewOverlay, previewDockViewport } from '@/app/browser-preview/dock'
-import type { CanvasBrowserEscape, PreviewPreset } from '@/app/browser-preview/schema'
+import {
+  previewInputURL,
+  type CanvasBrowserEscape,
+  type PreviewPreset
+} from '@/app/browser-preview/schema'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { canvasOverlayObstacles } from '@/app/editor/canvas/obstacles'
+import { appPreferences } from '@/app/settings/preferences/store'
 import { toast } from '@/app/shell/ui'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
+import AppInput from '@/components/ui/input/AppInput.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 import CanvasBrowserPresentationView from './CanvasBrowserPresentationView.vue'
@@ -83,6 +89,9 @@ const presentationBody = useTemplateRef<HTMLElement>('presentationBody')
 const presentationBounds = useElementBounding(presentationBody)
 const preset = ref<PreviewPreset['value']>('desktop')
 const local = computed(() => isDocumentRelativeBrowserAddress(browser.url))
+const addressDraft = ref<string | number>(browser.url)
+const editingAddress = ref(false)
+const addressField = useTemplateRef<InstanceType<typeof AppInput>>('addressField')
 let openedLocalForPresentation = false
 watch(
   () => presentationTarget,
@@ -332,6 +341,49 @@ function navigate(action: 'back' | 'forward' | 'reload') {
   })
 }
 
+async function editBrowserAddress() {
+  if (local.value || docked.value || !live.value || disposed) return
+  pickerAfterMenu = false
+  drag.stop(browser.id)
+  let url = browser.url
+  try {
+    url = (await session.location()) ?? url
+  } catch (reason) {
+    if (!disposed) console.warn('[Canvas browser] Could not read the address', reason)
+  }
+  if (disposed || docked.value || !lease.isCurrent()) return
+  addressDraft.value = url
+  editingAddress.value = true
+  await nextTick()
+  addressField.value?.focus({ preventScroll: true })
+  addressField.value?.select()
+}
+
+function finishAddressEdit() {
+  editingAddress.value = false
+  canvas.focus({ preventScroll: true })
+}
+
+async function submitBrowserAddress() {
+  const address = String(addressDraft.value).trim()
+  if (!address) {
+    finishAddressEdit()
+    return
+  }
+  try {
+    const target = previewInputURL(address, appPreferences.value.browser.searchEngine)
+    if (disposed || docked.value || !lease.isCurrent()) return
+    stillRevision++
+    finishAddressEdit()
+    error.value = ''
+    await session.navigate(target)
+  } catch (reason) {
+    if (!disposed && lease.isCurrent()) {
+      error.value = reason instanceof Error ? reason.message : String(reason)
+    }
+  }
+}
+
 function bringBrowserIntoView() {
   const box = canvas.getBoundingClientRect()
   const x = Math.max(0, -box.left)
@@ -430,98 +482,127 @@ onScopeDispose(() => {
       :data-compact="compact"
       :style="{ height: `${CANVAS_BROWSER_HEADER_HEIGHT}px` }"
     >
-      <Tip :label="compact ? `${browser.name} (${browser.url})` : browser.url">
-        <span class="min-w-0 flex-1 truncate text-xs" @dblclick="presentBrowser">{{
-          browser.name
-        }}</span>
-      </Tip>
-      <CanvasBrowserTileMenu
-        v-if="compact && !docked && (live || canOpenSidebar)"
-        :name="browser.name"
-        :placed="placed"
-        :sidebar-available="canOpenSidebar"
-        @open-sidebar="openBrowserInSidebar"
-        :failed="failed"
-        :picking="drag.activeId.value === browser.id"
-        :picker-disabled="readOnly || failed"
-        @reveal="bringBrowserIntoView"
-        @navigate="navigate"
-        @picker="setPickerFromMenu"
-      />
-      <IconButton
-        v-if="canReveal && (!compact || revealFromLeadingEdge)"
-        label="Bring browser into view"
-        size="sm"
-        :class="{ '-order-1': revealFromLeadingEdge }"
-        @click="revealFromHeader"
+      <form
+        v-if="editingAddress"
+        class="min-w-0 flex-1"
+        data-editor-input-surface
+        @submit.prevent="submitBrowserAddress"
+        @keydown.esc.stop.prevent="finishAddressEdit"
       >
-        <icon-lucide-scan class="size-3.5" />
-      </IconButton>
-      <template v-if="!compact && !docked && live && placed">
+        <AppInput
+          ref="addressField"
+          v-model="addressDraft"
+          :aria-label="`Address for ${browser.name}`"
+          class="w-full"
+          autocapitalize="off"
+          spellcheck="false"
+          @blur="editingAddress = false"
+        />
+      </form>
+      <template v-else>
+        <Tip :label="compact ? `${browser.name} (${browser.url})` : browser.url">
+          <span class="min-w-0 flex-1 truncate text-xs" @dblclick="presentBrowser">{{
+            browser.name
+          }}</span>
+        </Tip>
+        <CanvasBrowserTileMenu
+          v-if="compact && !docked && (live || canOpenSidebar)"
+          :name="browser.name"
+          :placed="placed"
+          :sidebar-available="canOpenSidebar"
+          :address-editable="!local"
+          @open-sidebar="openBrowserInSidebar"
+          @edit-address="editBrowserAddress"
+          :failed="failed"
+          :picking="drag.activeId.value === browser.id"
+          :picker-disabled="readOnly || failed"
+          @reveal="bringBrowserIntoView"
+          @navigate="navigate"
+          @picker="setPickerFromMenu"
+        />
         <IconButton
-          label="Drag an element to the canvas"
+          v-if="canReveal && (!compact || revealFromLeadingEdge)"
+          label="Bring browser into view"
           size="sm"
-          toggle
-          :active="drag.activeId.value === browser.id"
-          :disabled="readOnly || failed"
-          @click="togglePicker"
+          :class="{ '-order-1': revealFromLeadingEdge }"
+          @click="revealFromHeader"
         >
-          <icon-lucide-mouse-pointer-square-dashed class="size-3.5" />
+          <icon-lucide-scan class="size-3.5" />
         </IconButton>
-        <IconButton label="Go back" size="sm" @click="navigate('back')">
-          <icon-lucide-arrow-left class="size-3.5" />
+        <template v-if="!compact && !docked && live && placed">
+          <IconButton
+            v-if="!local"
+            label="Edit browser address"
+            size="sm"
+            @click="editBrowserAddress"
+          >
+            <icon-lucide-search class="size-3.5" />
+          </IconButton>
+          <IconButton
+            label="Drag an element to the canvas"
+            size="sm"
+            toggle
+            :active="drag.activeId.value === browser.id"
+            :disabled="readOnly || failed"
+            @click="togglePicker"
+          >
+            <icon-lucide-mouse-pointer-square-dashed class="size-3.5" />
+          </IconButton>
+          <IconButton label="Go back" size="sm" @click="navigate('back')">
+            <icon-lucide-arrow-left class="size-3.5" />
+          </IconButton>
+          <IconButton label="Go forward" size="sm" @click="navigate('forward')">
+            <icon-lucide-arrow-right class="size-3.5" />
+          </IconButton>
+          <button
+            v-if="failed"
+            type="button"
+            class="shrink-0 rounded px-2 py-0.5 text-xs text-error hover:bg-accent"
+            aria-label="Retry failed browser page"
+            @click="navigate('reload')"
+          >
+            Retry
+          </button>
+          <IconButton v-else label="Reload browser" size="sm" @click="navigate('reload')">
+            <icon-lucide-rotate-cw class="size-3.5" />
+          </IconButton>
+        </template>
+        <IconButton
+          v-if="!compact && canOpenSidebar"
+          label="Open in sidebar"
+          size="sm"
+          @click="openBrowserInSidebar"
+        >
+          <icon-lucide-panel-right-open class="size-3.5" />
         </IconButton>
-        <IconButton label="Go forward" size="sm" @click="navigate('forward')">
-          <icon-lucide-arrow-right class="size-3.5" />
+        <span v-if="docked" class="shrink-0 text-xs text-muted">In sidebar</span>
+        <IconButton
+          v-if="canAttachStill"
+          label="Attach browser still to Chat"
+          size="sm"
+          :disabled="attachingStill"
+          @click="attachBrowserStill"
+        >
+          <icon-lucide-image-plus class="size-3.5" />
+        </IconButton>
+        <IconButton
+          v-if="compact && !docked"
+          :label="live ? 'Pause' : 'Open browser'"
+          class="shrink-0"
+          @click="toggleBrowser"
+        >
+          <icon-lucide-pause v-if="live" class="size-3.5" />
+          <icon-lucide-play v-else class="size-3.5" />
         </IconButton>
         <button
-          v-if="failed"
+          v-else-if="!docked"
           type="button"
-          class="shrink-0 rounded px-2 py-0.5 text-xs text-error hover:bg-accent"
-          aria-label="Retry failed browser page"
-          @click="navigate('reload')"
+          class="shrink-0 rounded px-2 py-0.5 text-xs hover:bg-accent"
+          @click="toggleBrowser"
         >
-          Retry
+          {{ live ? 'Pause' : 'Open browser' }}
         </button>
-        <IconButton v-else label="Reload browser" size="sm" @click="navigate('reload')">
-          <icon-lucide-rotate-cw class="size-3.5" />
-        </IconButton>
       </template>
-      <IconButton
-        v-if="!compact && canOpenSidebar"
-        label="Open in sidebar"
-        size="sm"
-        @click="openBrowserInSidebar"
-      >
-        <icon-lucide-panel-right-open class="size-3.5" />
-      </IconButton>
-      <span v-if="docked" class="shrink-0 text-xs text-muted">In sidebar</span>
-      <IconButton
-        v-if="canAttachStill"
-        label="Attach browser still to Chat"
-        size="sm"
-        :disabled="attachingStill"
-        @click="attachBrowserStill"
-      >
-        <icon-lucide-image-plus class="size-3.5" />
-      </IconButton>
-      <IconButton
-        v-if="compact && !docked"
-        :label="live ? 'Pause' : 'Open browser'"
-        class="shrink-0"
-        @click="toggleBrowser"
-      >
-        <icon-lucide-pause v-if="live" class="size-3.5" />
-        <icon-lucide-play v-else class="size-3.5" />
-      </IconButton>
-      <button
-        v-else-if="!docked"
-        type="button"
-        class="shrink-0 rounded px-2 py-0.5 text-xs hover:bg-accent"
-        @click="toggleBrowser"
-      >
-        {{ live ? 'Pause' : 'Open browser' }}
-      </button>
     </div>
     <div
       ref="body"

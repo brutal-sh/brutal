@@ -27,6 +27,8 @@
   "models": "Modèles",
   "imageServices": "Services d’image",
   "languageDescription": "Choisissez la langue de l’interface de l’application.",
+  "browserSection": "Navigateur",
+  "browserSearchEngine": "Moteur de recherche",
   "editing": "Édition",
   "snappingDescription": "Contrôlez l’alignement lors de la modification des tracés et du déplacement ou redimensionnement des calques.",
   "temporaryDisableSnappingHint": "Maintenez la touche Contrôle pendant le déplacement pour désactiver temporairement l’alignement.",

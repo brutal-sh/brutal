@@ -21,10 +21,12 @@ const { name, placed, failed, picking, pickerDisabled } = defineProps<{
   picking: boolean
   pickerDisabled: boolean
   sidebarAvailable: boolean
+  addressEditable: boolean
 }>()
 const emit = defineEmits<{
   reveal: []
   openSidebar: []
+  editAddress: []
   navigate: [action: 'back' | 'forward' | 'reload']
   picker: [armed: boolean]
 }>()
@@ -73,6 +75,9 @@ function setOpen(value: boolean) {
           </DropdownMenuItem>
           <DropdownMenuItem :class="menu.item" @select="emit('navigate', 'forward')">
             Go forward
+          </DropdownMenuItem>
+          <DropdownMenuItem v-if="addressEditable" :class="menu.item" @select="emit('editAddress')">
+            Edit browser address
           </DropdownMenuItem>
           <DropdownMenuItem :class="menu.item" @select="emit('navigate', 'reload')">
             {{ failed ? 'Retry failed browser page' : 'Reload browser' }}

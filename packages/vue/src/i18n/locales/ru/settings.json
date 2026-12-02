@@ -27,6 +27,8 @@
   "models": "Модели",
   "imageServices": "Сервисы изображений",
   "languageDescription": "Выберите язык интерфейса приложения.",
+  "browserSection": "Браузер",
+  "browserSearchEngine": "Поисковая система",
   "editing": "Редактирование",
   "snappingDescription": "Настройте выравнивание при редактировании контуров, перемещении и изменении размеров слоёв.",
   "temporaryDisableSnappingHint": "Удерживайте Control при перетаскивании, чтобы временно отключить привязку.",
