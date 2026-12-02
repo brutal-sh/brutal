@@ -29,6 +29,8 @@
   "languageDescription": "选择应用界面使用的语言。",
   "browserSection": "浏览器",
   "browserSearchEngine": "搜索引擎",
+  "browserAutoFrame": "自动调整画布视图以显示浏览器",
+  "browserAutoFrameDescription": "在画布上打开浏览器时，根据需要平移或缩放画布。",
   "editing": "编辑",
   "snappingDescription": "控制编辑路径以及移动或调整图层大小时的对齐方式。",
   "temporaryDisableSnappingHint": "拖动时按住 Control 可暂时禁用吸附。",

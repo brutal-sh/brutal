@@ -22,13 +22,14 @@ describe('parseAppPreferences', () => {
     }
   })
 
-  test('keeps the saved browser engine and defaults an unknown choice', () => {
-    expect(parseAppPreferences({ browser: { searchEngine: 'baidu' } }).browser.searchEngine).toBe(
-      'baidu'
-    )
-    expect(parseAppPreferences({ browser: { searchEngine: 'unknown' } }).browser.searchEngine).toBe(
-      'google'
-    )
+  test('keeps independent browser preferences and defaults missing or invalid values', () => {
+    expect(parseAppPreferences({ browser: { searchEngine: 'baidu' } }).browser).toEqual({
+      searchEngine: 'baidu',
+      autoFrameOnOpen: true
+    })
+    expect(
+      parseAppPreferences({ browser: { searchEngine: 'unknown', autoFrameOnOpen: false } }).browser
+    ).toEqual({ searchEngine: 'google', autoFrameOnOpen: false })
   })
 
   test('keeps a valid recent files limit and defaults missing or invalid limits to ten', () => {

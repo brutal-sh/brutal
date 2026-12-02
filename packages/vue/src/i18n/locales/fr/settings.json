@@ -29,6 +29,8 @@
   "languageDescription": "Choisissez la langue de l’interface de l’application.",
   "browserSection": "Navigateur",
   "browserSearchEngine": "Moteur de recherche",
+  "browserAutoFrame": "Cadrer automatiquement les navigateurs du canevas",
+  "browserAutoFrameDescription": "Déplacer ou zoomer le canevas au besoin à l’ouverture d’un navigateur.",
   "editing": "Édition",
   "snappingDescription": "Contrôlez l’alignement lors de la modification des tracés et du déplacement ou redimensionnement des calques.",
   "temporaryDisableSnappingHint": "Maintenez la touche Contrôle pendant le déplacement pour désactiver temporairement l’alignement.",

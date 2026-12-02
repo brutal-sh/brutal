@@ -13,7 +13,7 @@ import {
   DEFAULT_APP_PREFERENCES,
   setShowUpdateWindow,
   updateAccentPreference,
-  updateBrowserSearchEngine,
+  updateBrowserPreferences,
   updatePointerStyle,
   type PointerStyle
 } from '@/app/settings/preferences/store'
@@ -70,10 +70,15 @@ const showUpdateWindow = computed({
   get: () => appPreferences.value.updates.showWindow,
   set: setShowUpdateWindow
 })
-const defaultSearchEngine = DEFAULT_APP_PREFERENCES.browser.searchEngine
+const { searchEngine: defaultSearchEngine, autoFrameOnOpen: defaultAutoFrameOnOpen } =
+  DEFAULT_APP_PREFERENCES.browser
 const searchEngine = computed({
   get: () => appPreferences.value.browser.searchEngine,
-  set: updateBrowserSearchEngine
+  set: (searchEngine) => updateBrowserPreferences({ searchEngine })
+})
+const autoFrameOnOpen = computed({
+  get: () => appPreferences.value.browser.autoFrameOnOpen,
+  set: (autoFrameOnOpen: boolean) => updateBrowserPreferences({ autoFrameOnOpen })
 })
 const accentModified = computed(
   () => !isEqual(appPreferences.value.appearance.accent, DEFAULT_ACCENT)
@@ -187,6 +192,15 @@ const preserveUnsavedWork = computed({
             ]"
             :ui="selectUI"
           />
+        </SettingsRow>
+        <SettingsRow
+          as="label"
+          :label="settings.browserAutoFrame"
+          :description="settings.browserAutoFrameDescription"
+          :modified="autoFrameOnOpen !== defaultAutoFrameOnOpen"
+          @reset="autoFrameOnOpen = defaultAutoFrameOnOpen"
+        >
+          <AppSwitch v-model="autoFrameOnOpen" :label="settings.browserAutoFrame" />
         </SettingsRow>
       </SettingsGroup>
     </SettingsSection>

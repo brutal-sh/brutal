@@ -29,6 +29,8 @@
   "languageDescription": "Wybierz język interfejsu aplikacji.",
   "browserSection": "Przeglądarka",
   "browserSearchEngine": "Wyszukiwarka",
+  "browserAutoFrame": "Automatycznie dopasuj widok przeglądarek na płótnie",
+  "browserAutoFrameDescription": "Przesuń lub przeskaluj widok płótna w razie potrzeby przy otwieraniu przeglądarki.",
   "editing": "Edycja",
   "snappingDescription": "Określ wyrównywanie podczas edycji ścieżek oraz przesuwania i zmiany rozmiaru warstw.",
   "temporaryDisableSnappingHint": "Przytrzymaj Control podczas przeciągania, aby tymczasowo wyłączyć przyciąganie.",

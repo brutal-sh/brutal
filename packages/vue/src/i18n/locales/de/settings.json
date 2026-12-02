@@ -29,6 +29,8 @@
   "languageDescription": "Wähle die Sprache der App-Oberfläche.",
   "browserSection": "Webbrowser",
   "browserSearchEngine": "Suchmaschine",
+  "browserAutoFrame": "Canvas-Browser automatisch einpassen",
+  "browserAutoFrameDescription": "Beim Öffnen eines Browsers die Arbeitsfläche nach Bedarf verschieben oder zoomen.",
   "editing": "Bearbeitung",
   "snappingDescription": "Lege die Ausrichtung beim Bearbeiten von Pfaden sowie beim Verschieben und Skalieren von Ebenen fest.",
   "temporaryDisableSnappingHint": "Halte beim Ziehen die Strg-Taste gedrückt, um das Ausrichten vorübergehend zu deaktivieren.",

@@ -29,6 +29,8 @@
   "languageDescription": "Scegli la lingua dell’interfaccia dell’app.",
   "browserSection": "Navigazione web",
   "browserSearchEngine": "Motore di ricerca",
+  "browserAutoFrame": "Inquadra automaticamente i browser sull’area di lavoro",
+  "browserAutoFrameDescription": "Sposta o ingrandisci l’area di lavoro quando serve all’apertura di un browser.",
   "editing": "Modifica",
   "snappingDescription": "Controlla l’allineamento durante la modifica dei tracciati e lo spostamento o ridimensionamento dei livelli.",
   "temporaryDisableSnappingHint": "Tieni premuto Control durante il trascinamento per disattivare temporaneamente l’aggancio.",

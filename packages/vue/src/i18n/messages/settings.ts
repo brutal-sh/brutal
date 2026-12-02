@@ -53,6 +53,8 @@ export const settingsMessageDefaults = {
   languageDescription: 'Choose the language used by the app interface.',
   browserSection: 'Browser',
   browserSearchEngine: 'Search engine',
+  browserAutoFrame: 'Auto-frame canvas browsers',
+  browserAutoFrameDescription: 'Pan or zoom as needed when opening a browser on the canvas.',
   editing: 'Editing',
   snappingDescription: 'Control alignment while editing paths, moving, and resizing layers.',
   snapToGeometry: 'Snap to geometry',

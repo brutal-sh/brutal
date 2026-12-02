@@ -229,6 +229,7 @@ function placementAfterReveal() {
     canvasBounds.width.value > 0 &&
     canvasBounds.height.value > 0 &&
     lease.takeInitialWorktreeReveal() &&
+    appPreferences.value.browser.autoFrameOnOpen &&
     (!placement || placement === 'offscreen') &&
     store.state.selectedIds.has(browser.id) &&
     bringBrowserIntoView()
@@ -533,7 +534,7 @@ function openBrowserInSidebar() {
 
 function toggleBrowser() {
   pickerAfterMenu = false
-  if (!live.value) bringBrowserIntoView()
+  if (!live.value && appPreferences.value.browser.autoFrameOnOpen) bringBrowserIntoView()
   lease.takeInitialWorktreeReveal()
   live.value = !live.value
 }

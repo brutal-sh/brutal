@@ -30,13 +30,18 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
         runCallback: () => null
       }
     })
+    Object.defineProperty(window, '__TAURI_EVENT_PLUGIN_INTERNALS__', {
+      value: { unregisterListener: () => null }
+    })
     Object.defineProperty(window, '__TAURI_OS_PLUGIN_INTERNALS__', {
       value: { platform: 'macos' }
     })
   })
   await page.goto('/')
   await page.getByRole('button', { name: 'New design', exact: true }).first().click()
-  await expect(page.getByTestId('canvas-element').and(page.locator('[data-ready="1"]'))).toBeVisible()
+  await expect(
+    page.getByTestId('canvas-element').and(page.locator('[data-ready="1"]'))
+  ).toBeVisible()
   await expect(page.locator('#loader')).toHaveCount(0)
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   const pageColor = await page.evaluate(() => window.openPencil?.getStore?.()?.state.pageColor)
@@ -75,7 +80,9 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
       const top = panel.top - bounds.top + 52
       store.centerOn(bounds.width / 2 - left, bounds.height / 2 - top, 1)
     }, exposedWidth)
+  const more = page.getByRole('button', { name: 'More browser actions', exact: true })
   await panUnderInspector(152)
+  await expect(more).toBeVisible()
   const hit = async () =>
     page.getByRole('button', { name: /open browser/i, exact: true }).evaluate((button) => {
       const rect = button.getBoundingClientRect()
@@ -85,9 +92,10 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
     })
   await expect.poll(hit, { timeout: 1500 }).toBe(true)
   await page.getByRole('button', { name: /open browser/i, exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  const pause = page.getByRole('button', { name: 'Pause', exact: true })
+  await expect(pause).toBeVisible()
+  await expect(more).toBeHidden()
   await panUnderInspector(152)
-  const more = page.getByRole('button', { name: 'More browser actions', exact: true })
   await expect(more).toBeVisible()
   await expect
     .poll(() => actions)
@@ -115,4 +123,25 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   const reveal = page.getByRole('button', { name: 'Bring browser into view', exact: true })
   await reveal.click()
   await expect(page.getByRole('button', { name: 'Reload browser', exact: true })).toBeVisible()
+
+  await pause.click()
+  await page.keyboard.press('ControlOrMeta+,')
+  await page.getByTestId('settings-section-general').click()
+  const autoFrame = page.getByRole('switch', { name: 'Auto-frame canvas browsers' })
+  await expect(autoFrame).toBeChecked()
+  await autoFrame.click()
+  await expect(autoFrame).not.toBeChecked()
+  await page.getByTestId('app-settings-done').click()
+
+  await panUnderInspector(152)
+  await expect(more).toBeVisible()
+  const clippedMenu = await more.boundingBox()
+  const open = page.getByRole('button', { name: 'Open browser', exact: true })
+  await open.click()
+  await expect(pause).toBeVisible()
+  await expect(more).toBeVisible()
+  expect(await more.boundingBox()).toEqual(clippedMenu)
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Bring browser into view', exact: true }).click()
+  await expect(more).toBeHidden()
 })

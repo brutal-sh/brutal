@@ -8,3 +8,4 @@
 - Enter custom sequences of dash and gap lengths in Stroke settings and save them in .pen documents.
 - Search from the Browser dock and live canvas browser address fields using Google or Baidu.
 - Select multiple pages to duplicate or delete them together, with one Undo step per action.
+- Choose whether opening a live canvas browser automatically pans or zooms the canvas.
