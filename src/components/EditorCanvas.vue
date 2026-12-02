@@ -86,8 +86,9 @@ const getRenderState = paneId ? () => store.getPaneRenderState(paneId) : undefin
 /** This pane's view: its pan, zoom, page, and whether it previews. */
 const paneView = computed(() => (paneId ? store.getPaneRenderState(paneId) : store.state))
 const onViewportResize = (width: number, height: number) => {
-  if (paneId) store.resizePane(paneId, width, height)
+  if (width <= 0 || height <= 0) return
   if (isActivePane.value) store.setViewportSize(width, height)
+  store.resizePane(paneId ?? store.activePaneId.value, width, height, store.pan)
 }
 
 const { updateCursor } = useCanvasCollaborationAwareness(store)

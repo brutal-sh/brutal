@@ -111,11 +111,24 @@ export function createCanvasPaneRegistry(
     return true
   }
 
-  function resizePane(paneId: string, width: number, height: number): void {
+  function resizePane(paneId: string, width: number, height: number, panActiveView: Editor['pan']) {
     const pane = getPane(paneId)
     if (!pane) return
+    const { viewportWidth, viewportHeight } = pane
     pane.viewportWidth = width
     pane.viewportHeight = height
+
+    // Keep the same world point at the center when the pane changes size.
+    if (viewportWidth <= 0 || viewportHeight <= 0) return
+    const dx = (width - viewportWidth) / 2
+    const dy = (height - viewportHeight) / 2
+    if (dx === 0 && dy === 0) return
+    if (paneId === activePaneId.value) {
+      panActiveView(dx, dy)
+    } else {
+      pane.panX += dx
+      pane.panY += dy
+    }
   }
 
   function setSplitSizes(splitId: string, sizes: number[]): void {
