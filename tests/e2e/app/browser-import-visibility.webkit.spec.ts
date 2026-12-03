@@ -390,7 +390,7 @@ test('imports overlapping positioned siblings in their CSS paint order', async (
   const image = createCanvasKitRasterCodec(await initCanvasKit()).decode(bytes)
   if (!image) throw new Error('The imported stacking fixture PNG could not be decoded')
   const offset = (50 * image.width + 50) * 4
-  expect([...image.data.slice(offset, offset + 4)]).toEqual([212, 50, 32, 255])
+  expect(Array.from(image.data.subarray(offset, offset + 4))).toEqual([212, 50, 32, 255])
 })
 
 test('refuses sticky stacking through unsupported ancestor and top-layer contexts', async ({
