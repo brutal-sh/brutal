@@ -366,6 +366,33 @@ test('retains sticky overlay order and captures its position at the current scro
   }
 })
 
+test('imports overlapping positioned siblings in their CSS paint order', async ({ page }) => {
+  const capture = await readFixture(
+    page,
+    `<style>
+      body { margin:0; width:160px; height:120px; position:relative }
+      main, aside { position:absolute; width:80px; height:80px }
+      main { left:10px; top:10px; z-index:4; background:#d43220 }
+      aside { left:30px; top:30px; z-index:2; background:#165cbe }
+    </style><main></main><aside></aside>`
+  )
+  expect(await page.evaluate(() => document.elementFromPoint(50, 50)?.localName)).toBe('main')
+
+  const { graph } = extractedPageToGraph(capture)
+  const body = [...graph.getAllNodes()].find((node) => node.name === 'body')
+  if (!body) throw new Error('The imported body layer is missing')
+  expect(graph.getChildren(body.id).map((layer) => layer.name)).toEqual(['aside', 'main'])
+  const bytes = await headlessRenderNodes(graph, graph.getPages()[0].id, [body.id], {
+    format: 'PNG',
+    scale: 1
+  })
+  if (!bytes) throw new Error('The imported stacking fixture produced no PNG')
+  const image = createCanvasKitRasterCodec(await initCanvasKit()).decode(bytes)
+  if (!image) throw new Error('The imported stacking fixture PNG could not be decoded')
+  const offset = (50 * image.width + 50) * 4
+  expect([...image.data.slice(offset, offset + 4)]).toEqual([212, 50, 32, 255])
+})
+
 test('refuses sticky stacking through unsupported ancestor and top-layer contexts', async ({
   page
 }) => {
