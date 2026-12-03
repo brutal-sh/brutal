@@ -2,7 +2,7 @@ import type { CanvasKit } from 'canvaskit-wasm'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { RenderColorSpace } from '@open-pencil/scene-graph/color'
-import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
+import { getNodeLocalMatrix, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import { computeDescendantVisualBounds, type VisualBounds } from '@open-pencil/scene-graph/geometry'
 import type { Mat3 } from '@open-pencil/scene-graph/matrix'
 import { assertScriptOutputs } from '@open-pencil/scene-graph/scripts'
@@ -45,7 +45,10 @@ export function computeContentBounds(graph: SceneGraph, nodeIds: string[]) {
   return computeDescendantVisualBounds(
     nodeIds,
     (id) => graph.getNode(id),
-    (id) => graph.getAbsolutePosition(id)
+    (id) => {
+      const node = graph.getNode(id)
+      return node ? getWorldMatrix(node, graph) : { x: 0, y: 0 }
+    }
   )
 }
 
@@ -75,20 +78,12 @@ function applyWorldTransform(node: SceneNode, matrix: Mat3): void {
   const determinant = matrix[0] * matrix[4] - matrix[1] * matrix[3]
   const flipX = determinant < 0
   const rotation = Math.atan2(matrix[3], flipX ? matrix[4] : matrix[0])
-  const cos = Math.cos(rotation)
-  const sin = Math.sin(rotation)
-  const centerX = node.width / 2
-  const centerY = node.height / 2
-  const m00 = flipX ? -cos : cos
-  const m01 = flipX ? sin : -sin
-  const m10 = sin
-  const m11 = cos
-
-  node.x = matrix[2] - centerX + m00 * centerX + m01 * centerY
-  node.y = matrix[5] - centerY + m10 * centerX + m11 * centerY
   node.rotation = rotation * (180 / Math.PI)
   node.flipX = flipX
   node.flipY = false
+  const orientation = getNodeLocalMatrix(node, { x: 0, y: 0 })
+  node.x = matrix[2] - orientation[2]
+  node.y = matrix[5] - orientation[5]
 }
 
 function renderSelection(graph: SceneGraph, pageId: string, nodeIds: string[]) {
