@@ -1,0 +1,1 @@
+- Editable web import preserves the paint order of overlapping absolutely positioned layers in the page’s root stacking context.

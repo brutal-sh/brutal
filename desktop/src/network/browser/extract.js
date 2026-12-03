@@ -12,7 +12,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   const diagnostics = []
   const nodes = []
   const nodesById = new Map()
-  const stickyStackLevels = new Map()
+  const rootStackLevels = new Map()
   const hiddenStackPaths = []
   let textLength = 0
   let imageLength = 0
@@ -579,9 +579,10 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       }
     }
   }
-  function rootStickyStackLevel(node, style, rect) {
+  function rootPositionedStackLevel(node, style, rect) {
     const level = Number(style.zIndex)
-    if (style.position !== 'sticky' || !Number.isInteger(level) || level <= 0 ||
+    if ((style.position !== 'sticky' && style.position !== 'absolute') ||
+      !Number.isInteger(level) || level <= 0 ||
       node.parentElement !== document.body || !rect.width || !rect.height ||
       document.scrollingElement !== document.documentElement ||
       document.body.getClientRects().length !== 1) return 0
@@ -597,7 +598,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     return level
   }
   function paintOrderedNodes() {
-    if (!stickyStackLevels.size) return nodes
+    if (!rootStackLevels.size) return nodes
     for (const path of hiddenStackPaths)
       issue(path, 'Unsupported stacking order for visible children of a hidden stacking context.')
     const layersByParent = new Map()
@@ -612,8 +613,8 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       if (!siblings) return
       // Positive root contexts paint above ordinary children and generated decorations.
       // The stable sort preserves tree order at equal stack levels.
-      if (siblings.some(({ id }) => stickyStackLevels.has(id)))
-        siblings.sort((a, b) => (stickyStackLevels.get(a.id) ?? 0) - (stickyStackLevels.get(b.id) ?? 0))
+      if (siblings.some(({ id }) => rootStackLevels.has(id)))
+        siblings.sort((a, b) => (rootStackLevels.get(a.id) ?? 0) - (rootStackLevels.get(b.id) ?? 0))
       for (const layer of siblings) {
         ordered.push(layer)
         visit(layer.id)
@@ -683,9 +684,9 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       if (value && value !== 'none') issue(path, `Unsupported ${property}: ${value.slice(0, 100)}.`)
     }
     const hasStackLevel = style.zIndex !== 'auto' && style.zIndex !== '0'
-    const stickyStackLevel = hasStackLevel ? rootStickyStackLevel(node, style, rect) : 0
+    const stackLevel = hasStackLevel ? rootPositionedStackLevel(node, style, rect) : 0
     if (style.mixBlendMode !== 'normal' || style.writingMode !== 'horizontal-tb' ||
-      (!background && hasStackLevel && !stickyStackLevel)) issue(path, 'Unsupported blending, writing mode or stacking order.')
+      (!background && hasStackLevel && !stackLevel)) issue(path, 'Unsupported blending, writing mode or stacking order.')
     if (!supportedBorders(style))
       issue(path, 'Mixed border paints or unsupported border styles cannot be preserved yet.')
     if (!background && corners.some((corner) =>
@@ -711,7 +712,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       }
       const layer = { id, parentId, type: 'element', path, tag, box, style: measuredStyle }
       add(layer)
-      if (stickyStackLevel) stickyStackLevels.set(id, stickyStackLevel)
+      if (stackLevel) rootStackLevels.set(id, stackLevel)
       if ((tag === 'img' || tag === 'video') && !contentsHidden) imageSlots.push({ node, style, path, box, layer })
       const clipMargin = style.getPropertyValue('overflow-clip-margin')
       if (!contentsHidden && ['clip', 'hidden'].includes(style.overflow) &&
