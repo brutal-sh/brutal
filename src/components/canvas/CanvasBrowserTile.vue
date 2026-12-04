@@ -81,7 +81,7 @@ const emit = defineEmits<{ stopPresentation: [] }>()
 const store = useEditorStore()
 const activeStore = useActiveEditorStoreRef()
 const lease = store.canvasBrowsers.acquire(browser.id, browser.url)
-const { live, status, session, backdrop } = lease
+const { live, status, session, backdrop, permissionError } = lease
 const { focusedId } = store.canvasBrowsers
 const openSidebar = inject(openCanvasBrowserSidebarKey, undefined)
 const { isMobile } = useViewportKind()
@@ -580,7 +580,7 @@ onScopeDispose(() => {
       :session="session"
       :status="status"
       :placed="placed"
-      :error="error"
+      :error="permissionError || error"
       @navigate="navigate"
     >
       <div
@@ -768,7 +768,9 @@ onScopeDispose(() => {
           Resume browser
         </span>
       </button>
-      <p v-if="error" role="status" class="m-2 text-xs text-muted">{{ error }}</p>
+      <p v-if="permissionError || error" role="status" class="m-2 text-xs text-muted">
+        {{ permissionError || error }}
+      </p>
     </div>
   </div>
 </template>

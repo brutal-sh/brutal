@@ -7,7 +7,7 @@ import { mockOfficialCloudDiscovery } from '#tests/helpers/cloud/discovery'
 const address = 'http://127.0.0.1:62832/2/view-02.html'
 const siblingAddress = new URL('/view-03.html', address).href
 
-async function openBrowserFixture(page: Page) {
+async function openBrowserFixture(page: Page, confirmLocalHTML?: () => boolean) {
   await page.setViewportSize({ width: 1024, height: 640 })
   await page.clock.install()
   await mockOfficialCloudDiscovery(page)
@@ -21,6 +21,7 @@ async function openBrowserFixture(page: Page) {
     if (command === 'credential_status') return 'missing'
     if (command === 'plugin:event|listen') return 1
     if (command === 'canvas_browser_frame') throw new Error('Capture unavailable')
+    if (command === 'browser_preview_choose_document_html') return confirmLocalHTML?.()
     if (command === 'canvas_browser_sync') return !holdInitialLoad
     return null
   })
@@ -503,4 +504,55 @@ test('keeps sidebar viewport choices with the browser that owns them', async ({ 
   await page.getByRole('button', { name: 'Browser preview', exact: true }).press('Enter')
   await expect(desktop).toBeVisible()
   await expectZoom('50%')
+})
+
+test('can retry local HTML directly after wrong document confirmation', async ({ page }) => {
+  const confirmationError = 'Choose the document already open in Brutal.'
+  let attempts = 0
+  const { actions, finishInitialLoad } = await openBrowserFixture(page, () => {
+    if (++attempts === 1) throw new Error(confirmationError)
+    return true
+  })
+  finishInitialLoad()
+  const relativeAddress = './site/local.html'
+  await page.evaluate(
+    (entry) => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('Editor unavailable')
+      store.setDocumentSource('Design.pen', 'pen', undefined, '/owned/Design.pen')
+      store.graph.createNode('FRAME', store.state.currentPageId, {
+        name: 'Local HTML',
+        width: 340,
+        height: 150,
+        fills: [],
+        pluginData: [entry]
+      })
+      store.requestRender()
+    },
+    pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl, relativeAddress)
+  )
+
+  const open = page.getByRole('button', { name: 'Open browser', exact: true })
+  await open.click()
+  await expect(page.getByRole('status').filter({ hasText: confirmationError })).toBeVisible()
+  await expect(open).toBeVisible()
+  const placements = () =>
+    actions.filter(
+      ({ command, args }) =>
+        command === 'canvas_browser_sync' &&
+        !!args &&
+        typeof args === 'object' &&
+        'placement' in args &&
+        !!args.placement
+    )
+  expect(placements()).toHaveLength(0)
+
+  await open.click()
+  await expect(page.getByRole('status').filter({ hasText: confirmationError })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await expect.poll(placements).toContainEqual({
+    command: 'canvas_browser_sync',
+    args: expect.objectContaining({ url: relativeAddress, documentRequestId: expect.any(String) })
+  })
+  expect(attempts).toBe(2)
 })

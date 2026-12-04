@@ -148,3 +148,48 @@ test('a restored local canvas tile requires explicit consent on each open', asyn
   lease.release()
   pool.dispose()
 })
+
+test('a rejected local document confirmation leaves the tile ready for a fresh attempt', async () => {
+  const choices: string[] = []
+  const opened: string[] = []
+  const wrongDocument = 'Choose the document already open in Brutal.'
+  const callNative: typeof invoke = async <T>(
+    command: string,
+    args?: Parameters<typeof invoke>[1]
+  ): Promise<T> => {
+    if (command === 'browser_preview_choose_document_html') {
+      if (!args || !('requestId' in args) || typeof args.requestId !== 'string')
+        throw new Error('Missing canvas authorization identity')
+      choices.push(args.requestId)
+      if (choices.length === 1) throw new Error(wrongDocument)
+      return true as T
+    }
+    if (command === 'canvas_browser_sync' && args && 'documentRequestId' in args) {
+      if (typeof args.documentRequestId === 'string') opened.push(args.documentRequestId)
+    }
+    return undefined as T
+  }
+  const pool = createCanvasBrowserPool(asDouble<Editor>({}))
+  const stop = pool.registerDocumentSource(() => '/owned/Design.pen')
+  pool.adopt('tile', address, createCanvasBrowserSession(address, callNative))
+  const lease = pool.acquire('tile', address)
+  try {
+    lease.live.value = true
+    await lease.session.sync(placement)
+    expect(lease.permissionError.value).toBe(wrongDocument)
+    expect(lease.live.value).toBe(false)
+    expect(opened).toEqual([])
+
+    lease.live.value = true
+    expect(lease.permissionError.value).toBe('')
+    await lease.session.sync(placement)
+    expect(lease.live.value).toBe(true)
+    expect(choices).toHaveLength(2)
+    expect(choices[0]).not.toBe(choices[1])
+    expect(opened).toEqual([choices[1]])
+  } finally {
+    stop()
+    lease.release()
+    pool.dispose()
+  }
+})

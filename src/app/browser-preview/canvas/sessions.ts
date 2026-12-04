@@ -61,6 +61,7 @@ function createEntry(
   let listening: ReturnType<typeof native.listen> | undefined
   let handlers: { input: InputHandler; openLink: LinkHandler } | undefined
   let permission: Promise<boolean> | undefined
+  const permissionError = ref('')
   let permissionRevision = 0
   let sidebarViewport: SidebarViewport | undefined
   const live = local
@@ -71,6 +72,7 @@ function createEntry(
           permissionRevision++
           enabled.value = opened
           if (opened) {
+            permissionError.value = ''
             status.value = 'loading'
           } else {
             permission = undefined
@@ -97,11 +99,17 @@ function createEntry(
             permissionRevision === revision &&
             documentSource() === document
           if (!current()) return
-          if (!permission) {
-            if (!document) throw new Error('Open a saved local document before previewing HTML.')
-            permission = native.authorizeDocumentHTML(document, current)
+          if (!document) {
+            permissionError.value = 'Open a saved local document before previewing HTML.'
+            live.value = false
+            return
           }
-          const permitted = await permission
+          permission ??= native.authorizeDocumentHTML(document, current)
+          const permitted = await permission.catch((reason: unknown) => {
+            if (current())
+              permissionError.value = reason instanceof Error ? reason.message : String(reason)
+            return false
+          })
           if (!current()) return
           if (permitted) await native.sync(placement)
           else live.value = false
@@ -132,6 +140,7 @@ function createEntry(
         session,
         live,
         status,
+        permissionError,
         backdrop,
         isCurrent: () => owner === token,
         takeInitialWorktreeReveal() {
