@@ -6,9 +6,11 @@ import { mockOfficialCloudDiscovery } from '#tests/helpers/cloud/discovery'
 
 test('keeps canvas browser actions clickable next to the inspector', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 640 })
+  await page.clock.install()
   await mockOfficialCloudDiscovery(page)
   const actions: { command: string; args: unknown }[] = []
   const address = 'http://127.0.0.1:62832/2/view-02.html'
+  const siblingAddress = new URL('/view-03.html', address).href
   await page.exposeBinding('ownedNativeBrowserCall', (_, command: string, args: unknown) => {
     actions.push({ command, args })
     if (command === 'take_pending_open') return { queued: [], interrupted: [] }
@@ -16,12 +18,21 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
       return []
     if (command === 'credential_status') return 'missing'
     if (command === 'plugin:event|listen') return 1
+    if (command === 'canvas_browser_frame') throw new Error('Capture unavailable')
     return null
   })
   await page.addInitScript(() => {
     let nextCallback = 1
-    const callbacks = new Map<number, (event: { payload: 'ready' }) => void>()
-    const statusCallbacks = new Map<string, number>()
+    type BrowserEvent = { payload: 'ready' | { kind: 'focused' } }
+    const callbacks = new Map<number, (event: BrowserEvent) => void>()
+    const eventCallbacks = new Map<string, number>()
+    const sessions = new Map<string, string>()
+    window.addEventListener('qa-focus-canvas-browser', (event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+      const session = sessions.get(event.detail)
+      const id = session && eventCallbacks.get(`canvas-browser-input:${session}`)
+      if (typeof id === 'number') callbacks.get(id)?.({ payload: { kind: 'focused' } })
+    })
     const record = Reflect.get(window, 'ownedNativeBrowserCall') as (
       command: string,
       args: unknown
@@ -32,19 +43,26 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
         convertFileSrc: (filePath: string) => filePath,
         async invoke(
           command: string,
-          args?: { event?: string; handler?: number; session?: string; placement?: unknown }
+          args?: {
+            event?: string
+            handler?: number
+            session?: string
+            placement?: unknown
+            url?: string
+          }
         ) {
           const result = await record(command, args)
           if (command === 'plugin:event|listen' && args?.event && args.handler !== undefined) {
-            statusCallbacks.set(args.event, args.handler)
+            eventCallbacks.set(args.event, args.handler)
           }
           if (command === 'canvas_browser_sync' && args?.session && args.placement) {
-            const id = statusCallbacks.get(`canvas-browser-status:${args.session}`)
+            if (args.url) sessions.set(args.url, args.session)
+            const id = eventCallbacks.get(`canvas-browser-status:${args.session}`)
             if (id !== undefined) callbacks.get(id)?.({ payload: 'ready' })
           }
           return result
         },
-        transformCallback(callback: (event: { payload: 'ready' }) => void) {
+        transformCallback(callback: (event: BrowserEvent) => void) {
           const id = nextCallback++
           callbacks.set(id, callback)
           return id
@@ -232,4 +250,73 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   await page.keyboard.press('Escape')
   await pause.click()
   await expect(open).toBeVisible()
+
+  await test.step('offers a visible resume action when a parked view has no captured frame', async () => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.evaluate(
+      (entry) => {
+        const store = window.openPencil?.getStore?.()
+        const id = store?.state.selectedIds.values().next().value
+        if (!store || !id) throw new Error('Missing selected browser')
+        store.graph.updateNode(id, { width: 220, height: 180 })
+        store.graph.createNode('FRAME', store.state.currentPageId, {
+          name: 'Sibling browser',
+          x: 260,
+          y: 0,
+          width: 220,
+          height: 180,
+          fills: [],
+          pluginData: [entry]
+        })
+        store.clearSelection()
+        store.centerOn(240, 90, 1)
+        store.requestRender()
+      },
+      pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl, siblingAddress)
+    )
+    await expect(open).toHaveCount(2)
+    await open.first().click()
+    await open.click()
+    await expect(pause).toHaveCount(2)
+    await expect
+      .poll(
+        () =>
+          actions.filter(
+            ({ command, args }) =>
+              command === 'canvas_browser_sync' &&
+              args &&
+              typeof args === 'object' &&
+              'placement' in args &&
+              !!args.placement &&
+              'url' in args &&
+              args.url === siblingAddress
+          ).length
+      )
+      .toBeGreaterThan(0)
+    await page.evaluate(
+      ([first, second]) => {
+        window.dispatchEvent(new CustomEvent('qa-focus-canvas-browser', { detail: first }))
+        window.dispatchEvent(new CustomEvent('qa-focus-canvas-browser', { detail: second }))
+      },
+      [address, siblingAddress]
+    )
+    await page.clock.fastForward(5_100)
+    const resume = page.getByRole('button', { name: 'Resume Covered browser' })
+    await expect(resume.getByText('Resume browser', { exact: true })).toBeVisible()
+    await expect
+      .poll(() => actions)
+      .toContainEqual({
+        command: 'canvas_browser_frame',
+        args: expect.objectContaining({ parked: true })
+      })
+    await resume.focus()
+    await resume.press('Enter')
+    await expect(resume).toHaveCount(0)
+    await expect
+      .poll(() => actions)
+      .toContainEqual({
+        command: 'canvas_browser_action',
+        args: expect.objectContaining({ action: 'focus' })
+      })
+  })
 })

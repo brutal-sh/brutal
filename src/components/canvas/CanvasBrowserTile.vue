@@ -754,12 +754,19 @@ onScopeDispose(() => {
       <button
         v-if="parkedAfterFocusSwitch && !placed && !suspended && !docked"
         type="button"
-        class="pointer-events-auto absolute inset-0 cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        class="pointer-events-auto absolute inset-0 grid cursor-pointer place-items-center overflow-hidden rounded-sm p-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         :aria-label="`Resume ${browser.name}`"
         data-editor-input-surface
         @pointerdown.stop
         @click.stop="wakeParkedBrowser"
-      />
+      >
+        <span
+          v-if="!backdrop.src.value"
+          class="max-w-full truncate rounded-md border border-island-border bg-panel px-2 py-1 text-xs text-panel-foreground"
+        >
+          Resume browser
+        </span>
+      </button>
       <p v-if="error" role="status" class="m-2 text-xs text-muted">{{ error }}</p>
     </div>
   </div>
