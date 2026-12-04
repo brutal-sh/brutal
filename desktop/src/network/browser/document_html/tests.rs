@@ -320,3 +320,37 @@ fn cancelled_selection_cannot_activate_after_another_document_opens() {
         assert!(Selection::new(FIRST.into(), Path::new("/first/file.pen"), input).is_err());
     }
 }
+
+#[test]
+fn recent_document_confirmation_only_continues_the_matching_live_request() {
+    let document = Path::new("/project/saved.pen");
+    let other = Path::new("/project/other.pen");
+    let state = DocumentHtml::default();
+    let pending = Arc::new(Selection::new(FIRST.into(), document, ADDRESS).unwrap());
+    state.begin(pending).unwrap();
+
+    assert!(!state
+        .accepts_document_choice(FIRST, document, None)
+        .unwrap());
+    assert!(state
+        .accepts_document_choice(FIRST, document, Some(other))
+        .is_err());
+    assert!(state
+        .accepts_document_choice(FIRST, document, Some(document))
+        .unwrap());
+    assert!(state.activate(FIRST).is_err());
+
+    state.discard(FIRST).unwrap();
+    let next = Arc::new(Selection::new(SECOND.into(), document, ADDRESS).unwrap());
+    state.begin(next).unwrap();
+    assert!(!state
+        .accepts_document_choice(FIRST, document, Some(document))
+        .unwrap());
+    assert!(state
+        .accepts_document_choice(SECOND, document, Some(document))
+        .unwrap());
+    state.shutdown();
+    assert!(!state
+        .accepts_document_choice(SECOND, document, Some(document))
+        .unwrap());
+}

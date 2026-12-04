@@ -186,6 +186,30 @@ impl DocumentHtml {
         Ok(())
     }
 
+    fn is_pending(&self, request_id: &str) -> Result<bool, String> {
+        let state = self.0.lock().map_err(|_| UNAVAILABLE)?;
+        Ok(state
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.id == request_id))
+    }
+
+    fn accepts_document_choice(
+        &self,
+        request_id: &str,
+        document: &Path,
+        picked: Option<&Path>,
+    ) -> Result<bool, String> {
+        if !self.is_pending(request_id)? {
+            return Ok(false);
+        }
+        match picked {
+            None => Ok(false),
+            Some(path) if path == document => Ok(true),
+            Some(_) => Err("Choose the document already open in Brutal.".into()),
+        }
+    }
+
     fn pending_is_ready(state: &Selections, request_id: &str) -> bool {
         state.pending.as_ref().is_some_and(|pending| {
             pending.id == request_id && pending.ready.load(Ordering::Acquire)
@@ -272,7 +296,7 @@ impl DocumentHtml {
             selection.id
         ))
         .map_err(|_| error)?;
-        let resource = selection.resource(&target)?;
+        let resource = selection.resource(&target).map_err(|_| error)?;
         if !resource
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
@@ -348,6 +372,28 @@ impl CanvasDocumentHtml {
     }
 }
 
+async fn choose_saved_document(
+    app: &AppHandle,
+    webview: &Webview,
+    document: &Path,
+) -> Result<Option<PathBuf>, String> {
+    let (result, completed) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Choose the open document to preview its local HTML")
+        .set_parent(&webview.window())
+        .set_directory(document.parent().ok_or(UNAVAILABLE)?)
+        .set_file_name(document.file_name().ok_or(UNAVAILABLE)?.to_string_lossy())
+        .pick_file(move |path| {
+            let _ = result.send(path);
+        });
+    completed
+        .await
+        .map_err(|_| UNAVAILABLE)?
+        .map(|path| path.into_path().map_err(|_| UNAVAILABLE.into()))
+        .transpose()
+}
+
 #[tauri::command]
 pub async fn browser_preview_choose_document_html(
     app: AppHandle,
@@ -358,11 +404,11 @@ pub async fn browser_preview_choose_document_html(
     canvas_session: Option<String>,
 ) -> Result<bool, String> {
     require_editor(webview.label())?;
-    if !document.is_absolute() || !app.fs_scope().is_allowed(&document) || !document.is_file() {
-        return Err(
-            "Open the saved local document with the file picker before previewing HTML.".into(),
-        );
+    let scope = app.fs_scope();
+    if !document.is_absolute() || scope.is_forbidden(&document) || !document.is_file() {
+        return Err("Open a saved local document before previewing HTML.".into());
     }
+    let needs_document_choice = !scope.is_allowed(&document);
     let selection = Arc::new(Selection::new(request_id, &document, &address)?);
     if app.fs_scope().is_forbidden(&selection.folder) {
         return Err("The local HTML folder is unavailable.".into());
@@ -381,17 +427,26 @@ pub async fn browser_preview_choose_document_html(
     if canvas.is_none() {
         state.begin(selection.clone())?;
     }
-    let (result, completed) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .set_title("Choose the folder containing this HTML page")
-        .set_parent(&webview.window())
-        .set_directory(&selection.folder)
-        .pick_folder(move |path| {
-            let _ = result.send(path);
-        });
-
     let result = async {
+        if needs_document_choice {
+            if !state.is_pending(&selection.id)? {
+                return Ok(false);
+            }
+            let picked = choose_saved_document(&app, &webview, &document).await?;
+            if !state.accepts_document_choice(&selection.id, &document, picked.as_deref())? {
+                return Ok(false);
+            }
+        }
+
+        let (result, completed) = tokio::sync::oneshot::channel();
+        app.dialog()
+            .file()
+            .set_title("Choose the folder containing this HTML page")
+            .set_parent(&webview.window())
+            .set_directory(&selection.folder)
+            .pick_folder(move |path| {
+                let _ = result.send(path);
+            });
         let Some(picked) = completed.await.map_err(|_| UNAVAILABLE)? else {
             return Ok(false);
         };
