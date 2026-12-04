@@ -65,6 +65,8 @@ test('imports what browsers paint when disclosure content and accessibility text
       .clipped { position:absolute; width:1px; height:1px; clip-path:inset(50%) }
       .collapsed-axis { clip-path:inset(75% 0px 40% 0px) }
       .nav::after { content:'Hidden generated text'; display:none }
+      .spacer::before { content:''; position:static; display:inline-block; width:24px;
+        height:12px; border:2px solid transparent; clip-path:none; transform:rotate(15deg) }
       h1::before { content:'Fully clipped generated text'; position:absolute; clip-path:inset(50%) }
       .forced::details-content { content-visibility:visible }
       .skipped { content-visibility:hidden; width:160px; height:60px; background:#14283c }
@@ -72,7 +74,7 @@ test('imports what browsers paint when disclosure content and accessibility text
     </style>
     <a class="clipped">Skip this painted result</a>
     <div class="collapsed-axis"><iframe src="about:blank"></iframe></div>
-    <h1>Editable heading</h1>
+    <h1 class="spacer">Editable heading</h1>
     <details>
       <summary class="nav">Closed menu</summary>
       <div style="position:absolute;z-index:8">
@@ -98,6 +100,10 @@ test('imports what browsers paint when disclosure content and accessibility text
     visibleText
   )
   expect(result.nodes.some((node) => node.tag === 'iframe')).toBe(false)
+  expect(result.nodes.some((node) => node.tag === '::before')).toBe(false)
+  const heading = result.nodes.find((node) => node.tag === 'h1')
+  const headingText = result.nodes.find((node) => node.text === 'Editable heading')
+  expect(heading && headingText && headingText.box.x - heading.box.x).toBe(28)
   const skippedBox = {
     box: { width: 160, height: 60 },
     style: { 'background-color': 'rgb(20, 40, 60)' }

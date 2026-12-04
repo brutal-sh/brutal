@@ -297,6 +297,19 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       style.display !== 'none' && style.visibility === 'visible' && Number(style.opacity) !== 0 &&
       !clipsEntireBox(style.clipPath)
   }
+  function unpaintedGeneratedBox(style) {
+    const transparent = 'rgba(0, 0, 0, 0)'
+    return style.content === '""' && !style.display.split(' ').includes('list-item') &&
+      style.backgroundColor === transparent && style.boxShadow === 'none' &&
+      style.outlineStyle === 'none' && style.appearance === 'none' &&
+      [style.overflowX, style.overflowY].every((value) => ['visible', 'hidden', 'clip'].includes(value)) &&
+      sides.every((side) => style.getPropertyValue(`border-${side}-width`) === '0px' ||
+        style.getPropertyValue(`border-${side}-color`) === transparent) &&
+      unsupportedEffects.every((property) => {
+        const value = style.getPropertyValue(property)
+        return !value || value === 'none'
+      })
+  }
   function horizontalRuleScale(style) {
     const scale = style.getPropertyValue('scale')
     if (['1', '1 1'].includes(scale)) return 1
@@ -560,7 +573,8 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     for (const pseudo of ['::before', '::after']) {
       if (gridCaptured && pseudo === '::before') continue
       const generated = getComputedStyle(node, pseudo)
-      if (!visibleGenerated(generated)) continue
+      // Measured text and child boxes already account for empty layout spacers.
+      if (!visibleGenerated(generated) || unpaintedGeneratedBox(generated)) continue
       const shape = id && node.getClientRects().length === 1 && pseudoShape(generated, owner, rect, node, pseudo)
       // Positioned ::before can paint on either side of DOM descendants depending on their own
       // stacking contexts. If they overlap, retain the refusal until their ordering is supported.
