@@ -349,7 +349,7 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
 })
 
 test('keeps sidebar viewport choices with the browser that owns them', async ({ page }) => {
-  const { finishInitialLoad } = await openBrowserFixture(page)
+  const { actions, finishInitialLoad } = await openBrowserFixture(page)
   finishInitialLoad()
   await page.setViewportSize({ width: 1440, height: 900 })
   const titles = ['First browser', 'Second browser']
@@ -380,11 +380,14 @@ test('keeps sidebar viewport choices with the browser that owns them', async ({ 
       )
     }))
   )
-  const dock = async (name: string) => {
+  const dock = async (name: string, compact = false) => {
     const header = page
       .locator('[data-compact]')
       .filter({ has: page.getByText(name, { exact: true }) })
-    await header.getByRole('button', { name: 'Open in sidebar' }).press('Enter')
+    if (compact) {
+      await header.getByRole('button', { name: 'More browser actions' }).press('Enter')
+      await page.getByRole('menuitem', { name: 'Open in sidebar', exact: true }).press('Enter')
+    } else await header.getByRole('button', { name: 'Open in sidebar' }).press('Enter')
   }
   const desktop = page.getByRole('button', { name: 'Viewport: Desktop. Switch to Phone' })
   const phone = page.getByRole('button', { name: 'Viewport: Phone. Switch to Tablet' })
@@ -397,14 +400,61 @@ test('keeps sidebar viewport choices with the browser that owns them', async ({ 
     await page.keyboard.press('Escape')
   }
 
+  const firstHeader = page.locator('[data-compact]').filter({
+    has: page.getByText('First browser', { exact: true })
+  })
+  await firstHeader.getByRole('button', { name: 'Open browser', exact: true }).press('Enter')
+  const picker = firstHeader.getByRole('button', { name: 'Drag an element to the canvas' })
+  await picker.press('Enter')
+  await expect(picker).toHaveAttribute('aria-pressed', 'true')
+  const pickerStarts = () =>
+    actions.filter(
+      ({ command, args }) =>
+        command === 'canvas_browser_drag' &&
+        !!args &&
+        typeof args === 'object' &&
+        'action' in args &&
+        args.action === 'start'
+    )
+  await expect.poll(pickerStarts).toHaveLength(1)
+  const start = pickerStarts()[0]?.args
+  if (!start || typeof start !== 'object' || !('session' in start) || !('token' in start))
+    throw new Error('Missing live canvas picker identity')
   await dock('First browser')
+  await expect
+    .poll(() => actions)
+    .toContainEqual({
+      command: 'canvas_browser_drag',
+      args: expect.objectContaining({ action: 'stop', session: start.session, token: start.token })
+    })
   await moreOptions.press('Enter')
   await page.getByRole('menuitem', { name: 'Reset Zoom to 100%' }).press('Enter')
   await desktop.press('Enter')
   await expect(phone).toBeVisible()
+  const beforeReturn = actions.length
   await returnToCanvas.press('Enter')
+  await expect(page.getByTestId('canvas-element')).toBeFocused()
+  await expect(picker).toHaveAttribute('aria-pressed', 'false')
+  await expect
+    .poll(() => actions.slice(beforeReturn))
+    .toContainEqual({
+      command: 'canvas_browser_sync',
+      args: expect.objectContaining({
+        session: start.session,
+        url: address,
+        placement: expect.any(Object)
+      })
+    })
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const store = window.openPencil?.getStore?.()
+        return [...(store?.state.selectedIds ?? [])].map((id) => store?.graph.getNode(id)?.name)
+      })
+    )
+    .toEqual(['First browser'])
 
-  await dock('Second browser')
+  await dock('Second browser', true)
   await expect(desktop).toBeVisible()
   await expectZoom('50%')
   await returnToCanvas.press('Enter')

@@ -24,6 +24,20 @@ export async function openBrowserFixture(
     if (command === 'canvas_browser_frame') throw new Error('Capture unavailable')
     if (command === 'browser_preview_choose_document_html') return confirmLocalHTML?.()
     if (command === 'canvas_browser_sync') return !holdInitialLoad
+    if (
+      command === 'canvas_browser_drag' &&
+      args &&
+      typeof args === 'object' &&
+      'requestId' in args
+    ) {
+      return {
+        requestId: args.requestId,
+        url: canvasBrowserFixtureAddress,
+        picking: !('action' in args && args.action === 'stop'),
+        pick: null,
+        action: null
+      }
+    }
     if (startAtHome && command === 'take_browser_preview_visits')
       throw new Error('Fixture history connection failed')
     if (startAtHome && ['browser_preview_open', 'browser_preview_status'].includes(command))
