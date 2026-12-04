@@ -647,6 +647,7 @@ onScopeDispose(() => {
           :sidebar-available="canOpenSidebar"
           :address-editable="!local"
           @open-sidebar="openBrowserInSidebar"
+          @present="presentBrowser"
           @edit-address="editBrowserAddress"
           :failed="failed"
           :picking="drag.activeId.value === browser.id"

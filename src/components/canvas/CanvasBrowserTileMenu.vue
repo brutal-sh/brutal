@@ -27,6 +27,7 @@ const { name, placed, canReveal, failed, picking, pickerDisabled } = defineProps
 const emit = defineEmits<{
   reveal: []
   openSidebar: []
+  present: []
   editAddress: []
   navigate: [action: 'back' | 'forward' | 'reload']
   picker: [armed: boolean]
@@ -60,6 +61,9 @@ function setOpen(value: boolean) {
         <DropdownMenuLabel :class="menu.label">{{ name }}</DropdownMenuLabel>
         <DropdownMenuItem v-if="sidebarAvailable" :class="menu.item" @select="emit('openSidebar')">
           Open in sidebar
+        </DropdownMenuItem>
+        <DropdownMenuItem :class="menu.item" @select="emit('present')">
+          Present browser
         </DropdownMenuItem>
         <template v-if="wasPlaced">
           <DropdownMenuCheckboxItem

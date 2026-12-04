@@ -9,6 +9,7 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   await page.clock.install()
   await mockOfficialCloudDiscovery(page)
   const actions: { command: string; args: unknown }[] = []
+  let holdInitialLoad = true
   const address = 'http://127.0.0.1:62832/2/view-02.html'
   const siblingAddress = new URL('/view-03.html', address).href
   await page.exposeBinding('ownedNativeBrowserCall', (_, command: string, args: unknown) => {
@@ -19,11 +20,12 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
     if (command === 'credential_status') return 'missing'
     if (command === 'plugin:event|listen') return 1
     if (command === 'canvas_browser_frame') throw new Error('Capture unavailable')
+    if (command === 'canvas_browser_sync') return !holdInitialLoad
     return null
   })
   await page.addInitScript(() => {
     let nextCallback = 1
-    type BrowserEvent = { payload: 'ready' | { kind: 'focused' } }
+    type BrowserEvent = { payload: 'loading' | 'ready' | { kind: 'focused' } }
     const callbacks = new Map<number, (event: BrowserEvent) => void>()
     const eventCallbacks = new Map<string, number>()
     const sessions = new Map<string, string>()
@@ -58,7 +60,7 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
           if (command === 'canvas_browser_sync' && args?.session && args.placement) {
             if (args.url) sessions.set(args.url, args.session)
             const id = eventCallbacks.get(`canvas-browser-status:${args.session}`)
-            if (id !== undefined) callbacks.get(id)?.({ payload: 'ready' })
+            if (id !== undefined) callbacks.get(id)?.({ payload: result ? 'ready' : 'loading' })
           }
           return result
         },
@@ -150,6 +152,36 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
         })
       })
     })
+  const presentation = page.getByRole('dialog', { name: 'Live browser presentation' })
+  const title = page.getByText('Covered browser', { exact: true })
+  await title.dblclick()
+  await expect(presentation).toBeVisible()
+  await expect(
+    presentation.getByRole('textbox', { name: 'Address for Covered browser' })
+  ).toHaveValue(address)
+  await expect(presentation.locator('[aria-busy="true"]')).toBeVisible()
+  await presentation.getByRole('button', { name: 'Stop presenting' }).click()
+  await expect(presentation).toBeHidden()
+
+  holdInitialLoad = false
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Present browser', exact: true }).click()
+  await expect(presentation).toBeVisible()
+  await presentation.getByRole('button', { name: 'Stop presenting' }).click()
+  await expect(presentation).toBeHidden()
+  await expect(inspector.getByRole('textbox', { name: 'Browser start URL' })).toHaveValue(address)
+  await expect(page.getByTestId('canvas-element')).toBeFocused()
+  const sessionsUsed = actions.flatMap(({ command, args }) =>
+    command === 'canvas_browser_sync' &&
+    args &&
+    typeof args === 'object' &&
+    'session' in args &&
+    typeof args.session === 'string'
+      ? [args.session]
+      : []
+  )
+  expect(new Set(sessionsUsed).size).toBe(1)
+
   await more.click()
   await page.getByRole('menuitem', { name: 'Reload browser', exact: true }).click()
   await expect
