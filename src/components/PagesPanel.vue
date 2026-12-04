@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { getReorderDestinationIndex } from '@atlaskit/pragmatic-drag-and-drop-hitbox/util/get-reorder-destination-index'
-import { templateRef, useEventListener } from '@vueuse/core'
+import { useEventListener } from '@vueuse/core'
 import {
   ContextMenuContent,
   ContextMenuItem,
@@ -40,7 +40,7 @@ interface PageDrop {
 interface PageDrag {
   pageId: string
   pointerId: number
-  grip: HTMLElement
+  handle: HTMLElement
   originY: number
 }
 
@@ -51,7 +51,6 @@ interface PageActions {
   move: (pageId: string, index: number) => void
 }
 
-const pageInput = templateRef<HTMLInputElement>('pageInput')
 const rename = useInlineRename((id, name) => pageActions.value?.rename(id, name))
 const panels = usePanelMessages()
 const pageMessages = usePageMessages()
@@ -105,6 +104,7 @@ function activatePage(
   event: MouseEvent,
   switchPage: (pageId: string) => void
 ) {
+  if (event.detail > 0 && suppressPagePointerClick) return
   if (event.metaKey || event.ctrlKey || event.shiftKey) {
     extendPageSelection(pg, currentPageId, event)
     return
@@ -144,6 +144,7 @@ const currentMovePage = shallowRef<PageActions['move'] | null>(null)
 const draggingPageId = ref<string | null>(null)
 const pageDrop = shallowRef<PageDrop | null>(null)
 let pageDrag: PageDrag | null = null
+let suppressPagePointerClick = false
 
 useEventListener('blur', cancelPageDrag)
 useEventListener('keydown', cancelPageDragOnEscape, { capture: true })
@@ -154,9 +155,9 @@ function setPageActions(renamePage: (pageId: string, name: string) => void) {
   pageActions.value = { rename: renamePage }
 }
 
-watch(pageInput, (input) => {
-  if (input) void rename.focusInput(input)
-})
+function focusPageInput(input: unknown) {
+  if (input instanceof HTMLInputElement) void rename.focusInput(input)
+}
 
 function startRename(pg: PageItem, renamePage: (pageId: string, name: string) => void) {
   setPageActions(renamePage)
@@ -216,13 +217,26 @@ function bindPageList(
   currentMovePage.value = movePage
 }
 
-function startPageDrag(pageId: string, event: PointerEvent) {
-  const grip = event.currentTarget
-  if (pageDrag || !event.isPrimary || event.button !== 0 || !(grip instanceof HTMLElement)) return
+function startPageDrag(pageId: string, event: PointerEvent, fromGrip = true) {
+  const handle = event.currentTarget
+  if (pageDrag || !event.isPrimary || event.button !== 0 || !(handle instanceof HTMLElement)) return
 
-  event.preventDefault()
-  grip.setPointerCapture(event.pointerId)
-  pageDrag = { pageId, pointerId: event.pointerId, grip, originY: event.clientY }
+  suppressPagePointerClick = false
+  if (
+    !fromGrip &&
+    (event.pointerType !== 'mouse' ||
+      event.altKey ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      store.state.readOnly ||
+      currentPages.value.length < 2)
+  )
+    return
+
+  if (fromGrip) event.preventDefault()
+  handle.setPointerCapture(event.pointerId)
+  pageDrag = { pageId, pointerId: event.pointerId, handle, originY: event.clientY }
 }
 
 function updatePageDrag(event: PointerEvent) {
@@ -230,6 +244,7 @@ function updatePageDrag(event: PointerEvent) {
   if (!draggingPageId.value && Math.abs(event.clientY - pageDrag.originY) < PAGE_DRAG_THRESHOLD)
     return
 
+  suppressPagePointerClick = true
   draggingPageId.value = pageDrag.pageId
   const viewport = event.currentTarget
   const row = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-page-id]')
@@ -272,11 +287,11 @@ function finishPageDrag(event: PointerEvent) {
 
 function cancelPageDrag() {
   if (!pageDrag) return
-  const { grip, pointerId } = pageDrag
+  const { handle, pointerId } = pageDrag
   pageDrag = null
   draggingPageId.value = null
   pageDrop.value = null
-  if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId)
+  if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId)
 }
 
 function cancelPagePointer(event: PointerEvent) {
@@ -362,7 +377,7 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
                 >
                   <icon-lucide-file :class="pageStyles(pg, currentPageId).icon()" />
                   <input
-                    ref="pageInput"
+                    :ref="focusPageInput"
                     data-test-id="pages-item-input"
                     :aria-label="pageMessages.pageNameLabel"
                     :class="pageStyles(pg, currentPageId).renameInput()"
@@ -398,8 +413,9 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
                     :aria-current="pg.id === currentPageId ? 'page' : undefined"
                     :aria-pressed="selectedPageIds.has(pg.id)"
                     :class="pageStyles(pg, currentPageId).item()"
+                    @pointerdown="startPageDrag(pg.id, $event, false)"
                     @click="activatePage(pg, currentPageId, $event, actions.switch)"
-                    @dblclick.exact="startRename(pg, actions.rename)"
+                    @dblclick.exact="!suppressPagePointerClick && startRename(pg, actions.rename)"
                     @keydown="onPageKeydown(pg, currentPageId, $event)"
                   >
                     <icon-lucide-file :class="pageStyles(pg, currentPageId).icon()" />

@@ -83,7 +83,7 @@ test('moves an inactive page through its keyboard menu and can undo the move', a
   await expect(rows.last()).toHaveAttribute('data-active', 'true')
 })
 
-test('a page grip cancels with Escape and reorders on release without switching pages', async () => {
+test('a page grip or label cancels with Escape and reorders without switching pages', async () => {
   const { page } = editor
   await page.getByRole('tab', { name: 'Layers', exact: true }).click()
   const rows = page.getByTestId('pages-row')
@@ -117,6 +117,33 @@ test('a page grip cancels with Escape and reorders on release without switching 
 
   await expect.poll(order).toEqual([current, last, first])
   await expect(rows.first()).toHaveAttribute('data-active', 'true')
+  await editor.canvas.undo()
+  await expect.poll(order).toEqual([first, current, last])
+
+  const item = rows.first().getByTestId('pages-item')
+  const label = await item.boundingBox()
+  if (!label) throw new Error('Expected the page label')
+  await page.mouse.move(label.x + 36, label.y + label.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(to.x + 36, to.y + 18, { steps: 4 })
+  await expect(rows.last()).toHaveAttribute('data-drop-position', 'after')
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect.poll(order).toEqual([first, current, last])
+  await expect(rows.nth(1)).toHaveAttribute('data-active', 'true')
+
+  await item.dragTo(rows.last(), {
+    sourcePosition: { x: 36, y: 12 },
+    targetPosition: { x: 36, y: 18 }
+  })
+  await expect.poll(order).toEqual([current, last, first])
+  await expect(rows.first()).toHaveAttribute('data-active', 'true')
+  const moved = rows.last().getByTestId('pages-item')
+  await moved.click()
+  await expect(rows.last()).toHaveAttribute('data-active', 'true')
+  await moved.dblclick({ position: { x: 36, y: 12 } })
+  await expect(rows.last().getByTestId('pages-item-input')).toBeFocused()
+  await page.keyboard.press('Escape')
   editor.canvas.assertNoErrors()
 })
 
