@@ -220,6 +220,60 @@ test('imports positioned decorations as editable shapes at their painted bounds'
   expect(shapes.some((node) => node.type === 'TEXT' && node.text === 'Editable note')).toBe(true)
 })
 
+test('imports a single inline SVG logo as an editable filled path between text siblings', async ({
+  page
+}) => {
+  const extracted = await readFixture(
+    page,
+    `<article><p>Before</p><svg width="48" height="32" viewBox="0 0 24 16">
+      <path d="M 2 3 H 22 V 13 H 2 Z" fill="#265ac4" />
+    </svg><p>After</p></article>`
+  )
+  const { graph } = extractedPageToGraph(extracted)
+  const article = [...graph.getAllNodes()].find((node) => node.name === 'article')
+  if (!article) throw new Error('Article is missing')
+  const [before, logo, after] = graph.getChildren(article.id)
+  expect([before?.name, logo?.name, after?.name]).toEqual(['p', 'svg', 'p'])
+  if (!before || !logo || !after) throw new Error('Logo or adjacent text is missing')
+  const textInside = (nodeId: string) =>
+    graph.getChildren(nodeId).flatMap((node) => graph.getChildren(node.id).map((text) => text.text))
+  expect(textInside(before.id)).toEqual(['Before'])
+  expect(textInside(after.id)).toEqual(['After'])
+  const measuredLogo = extracted.nodes.find((node) => node.tag === 'svg')
+  const measuredArticle = extracted.nodes.find((node) => node.tag === 'article')
+  if (!measuredLogo || !measuredArticle) throw new Error('Missing source geometry')
+  expect(logo).toMatchObject({
+    x: measuredLogo.box.x - measuredArticle.box.x,
+    y: measuredLogo.box.y - measuredArticle.box.y,
+    width: 48,
+    height: 32,
+    fills: []
+  })
+  const vector = graph.getChildren(logo.id)[0]
+  expect(vector).toMatchObject({
+    type: 'VECTOR',
+    x: 4,
+    y: 6,
+    width: 40,
+    height: 20,
+    fills: [{ type: 'SOLID', color: { r: 38 / 255, g: 90 / 255, b: 196 / 255, a: 1 } }]
+  })
+})
+
+test('refuses inline SVG that depends on a gradient definition', async ({ page }) => {
+  await expect(
+    readFixture(
+      page,
+      `<svg width="48" height="32" viewBox="0 0 24 16">
+        <defs><linearGradient id="logo-color">
+          <stop stop-color="#265ac4" />
+        </linearGradient></defs>
+        <path d="M 2 3 H 22 V 13 H 2 Z" fill="url(#logo-color)" />
+      </svg>`
+    )
+  ).rejects.toThrow('Unsupported visible content: svg.')
+})
+
 test('imports flex chevrons at the painted bounds of equivalent real elements', async ({
   page
 }) => {

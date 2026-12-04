@@ -30,7 +30,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left']
   const unsupportedEffects = ['filter', 'backdrop-filter', 'clip-path', 'mask-image',
     '-webkit-mask-image', 'background-image', 'border-image-source', 'perspective']
-  const unsupported = new Set(['svg', 'canvas', 'audio', 'iframe', 'object', 'embed',
+  const unsupported = new Set(['canvas', 'audio', 'iframe', 'object', 'embed',
     'input', 'textarea', 'select', 'math'])
   const ignored = new Set(['script', 'style', 'link', 'meta', 'head', 'template', 'noscript'])
   const issue = (path, message) => {
@@ -280,6 +280,35 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     if (![x, y, width, height].every(Number.isFinite)) return null
     if (y < 0 || width < 0 || height < 0 || y + height > rect.height + 1 / 64) return null
     return boxOf({ x: rect.x + x, y: rect.y + y, width, height })
+  }
+  function inlineSVG(element, style, rect) {
+    const path = element.firstElementChild
+    if (element.namespaceURI !== 'http://www.w3.org/2000/svg' ||
+      element.childElementCount !== 1 || path?.localName !== 'path' ||
+      path.namespaceURI !== element.namespaceURI || path.childElementCount ||
+      !element.hasAttribute('viewBox') || !emptyEdges(style) || !untransformedAncestors(element) ||
+      ![style.overflowX, style.overflowY].every((value) => ['visible', 'hidden', 'clip'].includes(value)) ||
+      !(rect.width > 0 && rect.height > 0)) return null
+    const aspectRatio = element.preserveAspectRatio.animVal
+    if (aspectRatio.align !== SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMIDYMID ||
+      aspectRatio.meetOrSlice !== SVGPreserveAspectRatio.SVG_MEETORSLICE_MEET) return null
+    const pathStyle = getComputedStyle(path)
+    if (!untransformed(pathStyle) || pathStyle.visibility !== 'visible' ||
+      pathStyle.display === 'none' || pathStyle.stroke !== 'none' ||
+      pathStyle.mixBlendMode !== 'normal' || pathStyle.opacity !== '1' ||
+      pathStyle.fillOpacity !== '1' ||
+      ['marker-start', 'marker-mid', 'marker-end', ...unsupportedEffects].some((property) => {
+        const value = pathStyle.getPropertyValue(property)
+        return value && value !== 'none'
+      })) return null
+    const data = pathStyle.getPropertyValue('d')
+    const d = data ? /^path\("([a-z\d+.,\s-]+)"\)$/i.exec(data)?.[1] : path.getAttribute('d')
+    const fill = pathStyle.fill
+    if (!d || d.length > 16384 || !/^[Mm][MmLlHhVvCcSsQqTtAaZzEe0-9+.,\s-]*$/.test(d) ||
+      !/^rgba?\([0-9.,%\s]+\)$/.test(fill)) return null
+    const { x, y, width, height } = element.viewBox.animVal
+    if (!(width > 0 && height > 0)) return null
+    return { d, fill, fillRule: pathStyle.fillRule, viewBox: { x, y, width, height } }
   }
   function intersects(a, b) {
     return a.x < b.x + b.width && a.x + a.width > b.x &&
@@ -690,6 +719,11 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       if (rect.width && rect.height) issue(path, `Unsupported visible content: ${tag}.`)
       return
     }
+    const svg = tag === 'svg' && !contentsHidden ? inlineSVG(node, style, rect) : null
+    if (tag === 'svg' && !svg && !contentsHidden) {
+      if (rect.width && rect.height) issue(path, 'Unsupported visible content: svg.')
+      return
+    }
     const videoScale = tag === 'video' ? measuredVideoScale(node, style, rect) : null
     const effects = tag === 'video' ? [...unsupportedEffects, 'translate', 'rotate', 'scale'] : unsupportedEffects
     for (const property of ['transform', ...effects]) {
@@ -724,7 +758,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
           if (Number.isFinite(length)) measuredStyle[radius] = `${length * videoScale}px`
         }
       }
-      const layer = { id, parentId, type: 'element', path, tag, box, style: measuredStyle }
+      const layer = { id, parentId, type: 'element', path, tag, box, style: measuredStyle, ...(svg && { svg }) }
       add(layer)
       if (stackLevel) rootStackLevels.set(id, stackLevel)
       if ((tag === 'img' || tag === 'video') && !contentsHidden) imageSlots.push({ node, style, path, box, layer })
@@ -739,7 +773,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
         add({ id: `node-${nodes.length}`, parentId: id, type: 'element', path: `${path}/${disc.tag}`, ...disc })
       return
     }
-    if (tag === 'img' || tag === 'video' || contentsHidden) return
+    if (tag === 'img' || tag === 'video' || svg || contentsHidden) return
     const gridCaptured = hasBox && captureWorkbenchGrid(node, style)
     if (gridCaptured) addRasterRegion(node, 'workbench-grid', box, id, `${path}/::before`, depth + 1)
     const firstChild = nodes.length
