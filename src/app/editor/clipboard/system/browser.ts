@@ -5,13 +5,12 @@ import { FigAuthoredInstanceChildrenError } from '@open-pencil/fig/node-change'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import type { EditorStore } from '@/app/editor/active-store'
-import { isDesignClipboardHTML } from '@/app/editor/clipboard/html'
 import {
   clearInMemoryClipboardHTML,
   getInMemoryClipboardHTML,
   setInMemoryClipboardPayload
 } from '@/app/editor/clipboard/memory'
-import { pasteClipboardHTML, pasteLayerText } from '@/app/editor/clipboard/paste/content'
+import { pasteDesignClipboardHTML, pasteLayerText } from '@/app/editor/clipboard/paste/content'
 import type {
   BrowserClipboardIO,
   BrowserClipboardReadResult,
@@ -108,20 +107,11 @@ async function pasteSelection(
 ): Promise<boolean> {
   const result = await io.read()
   if (result.available) {
-    if (result.html && isDesignClipboardHTML(result.html)) {
-      await pasteClipboardHTML(store, result.html, cursorPos)
-      return true
-    }
+    if (await pasteDesignClipboardHTML(store, result.html, cursorPos)) return true
     return result.text !== null && (await pasteLayerText(store, result.text, cursorPos))
   }
 
-  const memoryHTML = getInMemoryClipboardHTML()
-  if (memoryHTML && isDesignClipboardHTML(memoryHTML)) {
-    await pasteClipboardHTML(store, memoryHTML, cursorPos)
-    return true
-  }
-
-  return false
+  return pasteDesignClipboardHTML(store, getInMemoryClipboardHTML(), cursorPos)
 }
 
 export function createBrowserSystemClipboard(

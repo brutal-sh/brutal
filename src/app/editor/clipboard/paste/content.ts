@@ -9,6 +9,7 @@ import { filesMessages } from '@open-pencil/vue/i18n'
 import { getActiveEditorStoreOrNull } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 
+import { isDesignClipboardHTML } from '../html'
 import { matchingClipboardSnapshot } from '../memory'
 import { choosePenClipboardImages } from './pen-images'
 
@@ -53,6 +54,16 @@ export async function pasteClipboardHTML(
       toast.error(error.message)
     }
   }
+}
+
+export async function pasteDesignClipboardHTML(
+  editor: Editor,
+  html: string | null,
+  cursorPos?: Vector
+): Promise<boolean> {
+  if (!html || !isDesignClipboardHTML(html)) return false
+  await pasteClipboardHTML(editor, html, cursorPos)
+  return true
 }
 
 /** Where a paste without a copied position goes: the cursor, else the middle of the view. */

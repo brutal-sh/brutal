@@ -3,13 +3,12 @@ import { FigAuthoredInstanceChildrenError } from '@open-pencil/fig/node-change'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import type { EditorStore } from '@/app/editor/active-store'
-import { isDesignClipboardHTML } from '@/app/editor/clipboard/html'
 import {
   clearInMemoryClipboardHTML,
   getInMemoryClipboardHTML,
   setInMemoryClipboardPayload
 } from '@/app/editor/clipboard/memory'
-import { pasteClipboardHTML, pasteLayerText } from '@/app/editor/clipboard/paste/content'
+import { pasteDesignClipboardHTML, pasteLayerText } from '@/app/editor/clipboard/paste/content'
 import type { SystemClipboard } from '@/app/editor/clipboard/system/types'
 import { toast } from '@/app/shell/ui'
 import {
@@ -45,22 +44,12 @@ async function pasteSelection(store: EditorStore, cursorPos?: Vector): Promise<b
   if (!isTauri()) return false
   try {
     const html = await readTauriClipboardHTML()
-    if (html && isDesignClipboardHTML(html)) {
-      await pasteClipboardHTML(store, html, cursorPos)
-      return true
-    }
+    if (await pasteDesignClipboardHTML(store, html, cursorPos)) return true
     const text = await readTauriClipboardText()
-    if (text && isDesignClipboardHTML(text)) {
-      await pasteClipboardHTML(store, text, cursorPos)
-      return true
-    }
+    if (await pasteDesignClipboardHTML(store, text, cursorPos)) return true
     if (text && (await pasteLayerText(store, text, cursorPos))) return true
     const matchingMemoryHTML = getInMemoryClipboardHTML(text ?? '')
-    if (matchingMemoryHTML && isDesignClipboardHTML(matchingMemoryHTML)) {
-      await pasteClipboardHTML(store, matchingMemoryHTML, cursorPos)
-      return true
-    }
-    return false
+    return await pasteDesignClipboardHTML(store, matchingMemoryHTML, cursorPos)
   } catch (error) {
     console.warn('Tauri clipboard paste failed', error)
     return false

@@ -78,6 +78,10 @@ export async function installTauriClipboardMock(page: Page): Promise<TauriClipbo
 
     let callbackId = 1
     const callbacks = new Map<number, unknown>()
+    Object.defineProperty(window, '__TAURI_OS_PLUGIN_INTERNALS__', {
+      configurable: true,
+      value: { platform: 'macos' }
+    })
     Object.defineProperty(window, '__TAURI_INTERNALS__', {
       configurable: true,
       value: {
