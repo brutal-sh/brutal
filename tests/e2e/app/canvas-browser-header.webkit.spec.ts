@@ -280,6 +280,74 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   await more.click()
   await expect(page.getByRole('menuitem', { name: 'Reload browser', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
+
+  await test.step('submits searches from a compact browser without changing its saved address', async () => {
+    const field = page.getByRole('textbox', { name: 'Address for Covered browser' })
+    const editAddress = async () => {
+      await more.click()
+      await page.getByRole('menuitem', { name: 'Edit browser address' }).click()
+      await expect(field).toBeFocused()
+    }
+    const lastPlacement = actions.findLast(
+      ({ command, args }) =>
+        command === 'canvas_browser_sync' &&
+        args &&
+        typeof args === 'object' &&
+        'placement' in args &&
+        !!args.placement &&
+        'url' in args &&
+        args.url === address
+    )
+    const placementArgs = lastPlacement?.args
+    if (
+      !placementArgs ||
+      typeof placementArgs !== 'object' ||
+      !('session' in placementArgs) ||
+      typeof placementArgs.session !== 'string'
+    ) {
+      throw new Error('Missing canvas browser session')
+    }
+    const { session } = placementArgs
+    const navigations = () => actions.filter(({ command }) => command === 'canvas_browser_navigate')
+
+    await editAddress()
+    await field.fill('canvas & 布局')
+    await field.press('Enter')
+    await expect.poll(navigations).toEqual([
+      {
+        command: 'canvas_browser_navigate',
+        args: expect.objectContaining({
+          session,
+          url: 'https://www.google.com/search?q=canvas+%26+%E5%B8%83%E5%B1%80'
+        })
+      }
+    ])
+    await expect(field).toBeHidden()
+
+    await page.keyboard.press('ControlOrMeta+,')
+    await page.getByTestId('settings-section-general').click()
+    await page.getByRole('combobox', { name: 'Search engine' }).click()
+    await page.getByRole('option', { name: 'Baidu', exact: true }).click()
+    await page.getByTestId('app-settings-done').click()
+
+    await editAddress()
+    await field.fill('canvas & 布局')
+    await field.press('Enter')
+    await expect.poll(() => navigations().at(-1)).toEqual({
+      command: 'canvas_browser_navigate',
+      args: expect.objectContaining({
+        session,
+        url: 'https://www.baidu.com/s?wd=canvas+%26+%E5%B8%83%E5%B1%80'
+      })
+    })
+    await editAddress()
+    await field.fill('   ')
+    await field.press('Enter')
+    await expect(field).toBeHidden()
+    expect(navigations()).toHaveLength(2)
+    await expect(startURL).toHaveValue(address)
+  })
+
   await pause.click()
   await expect(open).toBeVisible()
 
