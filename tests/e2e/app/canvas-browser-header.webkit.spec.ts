@@ -1,17 +1,18 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import { OPEN_PENCIL_PLUGIN_DATA, pluginDataEntry } from '@open-pencil/scene-graph/plugin-data'
 
 import { mockOfficialCloudDiscovery } from '#tests/helpers/cloud/discovery'
 
-test('keeps canvas browser actions clickable next to the inspector', async ({ page }) => {
+const address = 'http://127.0.0.1:62832/2/view-02.html'
+const siblingAddress = new URL('/view-03.html', address).href
+
+async function openBrowserFixture(page: Page) {
   await page.setViewportSize({ width: 1024, height: 640 })
   await page.clock.install()
   await mockOfficialCloudDiscovery(page)
   const actions: { command: string; args: unknown }[] = []
   let holdInitialLoad = true
-  const address = 'http://127.0.0.1:62832/2/view-02.html'
-  const siblingAddress = new URL('/view-03.html', address).href
   await page.exposeBinding('ownedNativeBrowserCall', (_, command: string, args: unknown) => {
     actions.push({ command, args })
     if (command === 'take_pending_open') return { queued: [], interrupted: [] }
@@ -86,6 +87,16 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
     page.getByTestId('canvas-element').and(page.locator('[data-ready="1"]'))
   ).toBeVisible()
   await expect(page.locator('#loader')).toHaveCount(0)
+  return {
+    actions,
+    finishInitialLoad() {
+      holdInitialLoad = false
+    }
+  }
+}
+
+test('keeps canvas browser actions clickable next to the inspector', async ({ page }) => {
+  const { actions, finishInitialLoad } = await openBrowserFixture(page)
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   const pageColor = await page.evaluate(() => window.openPencil?.getStore?.()?.state.pageColor)
   expect(pageColor).toEqual({ r: 0x18 / 255, g: 0x18 / 255, b: 0x1b / 255, a: 1 })
@@ -163,7 +174,7 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   await presentation.getByRole('button', { name: 'Stop presenting' }).click()
   await expect(presentation).toBeHidden()
 
-  holdInitialLoad = false
+  finishInitialLoad()
   await more.click()
   await page.getByRole('menuitem', { name: 'Present browser', exact: true }).click()
   await expect(presentation).toBeVisible()
@@ -333,13 +344,15 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
     await editAddress()
     await field.fill('canvas & 布局')
     await field.press('Enter')
-    await expect.poll(() => navigations().at(-1)).toEqual({
-      command: 'canvas_browser_navigate',
-      args: expect.objectContaining({
-        session,
-        url: 'https://www.baidu.com/s?wd=canvas+%26+%E5%B8%83%E5%B1%80'
+    await expect
+      .poll(() => navigations().at(-1))
+      .toEqual({
+        command: 'canvas_browser_navigate',
+        args: expect.objectContaining({
+          session,
+          url: 'https://www.baidu.com/s?wd=canvas+%26+%E5%B8%83%E5%B1%80'
+        })
       })
-    })
     await editAddress()
     await field.fill('   ')
     await field.press('Enter')
@@ -419,4 +432,75 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
         args: expect.objectContaining({ action: 'focus' })
       })
   })
+})
+
+test('keeps sidebar viewport choices with the browser that owns them', async ({ page }) => {
+  const { finishInitialLoad } = await openBrowserFixture(page)
+  finishInitialLoad()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const titles = ['First browser', 'Second browser']
+  await page.evaluate(
+    (browsers) => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('Editor unavailable')
+      for (const [index, { name, entry }] of browsers.entries()) {
+        store.graph.createNode('FRAME', store.state.currentPageId, {
+          name,
+          x: 410 * index,
+          y: 0,
+          width: 380,
+          height: 180,
+          fills: [],
+          pluginData: [entry]
+        })
+      }
+      store.clearSelection()
+      store.centerOn(395, 90, 1)
+      store.requestRender()
+    },
+    titles.map((name, index) => ({
+      name,
+      entry: pluginDataEntry(
+        OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl,
+        index === 0 ? address : siblingAddress
+      )
+    }))
+  )
+  const dock = async (name: string) => {
+    const header = page
+      .locator('[data-compact]')
+      .filter({ has: page.getByText(name, { exact: true }) })
+    await header.getByRole('button', { name: 'Open in sidebar' }).press('Enter')
+  }
+  const desktop = page.getByRole('button', { name: 'Viewport: Desktop. Switch to Phone' })
+  const phone = page.getByRole('button', { name: 'Viewport: Phone. Switch to Tablet' })
+  const returnToCanvas = page.getByRole('button', { name: 'Return to canvas' })
+
+  const moreOptions = page.getByRole('button', { name: 'More options', exact: true })
+  const expectZoom = async (value: string) => {
+    await moreOptions.press('Enter')
+    await expect(page.getByRole('menuitem', { name: `Zoom: ${value}` })).toBeVisible()
+    await page.keyboard.press('Escape')
+  }
+
+  await dock('First browser')
+  await moreOptions.press('Enter')
+  await page.getByRole('menuitem', { name: 'Reset Zoom to 100%' }).press('Enter')
+  await desktop.press('Enter')
+  await expect(phone).toBeVisible()
+  await returnToCanvas.press('Enter')
+
+  await dock('Second browser')
+  await expect(desktop).toBeVisible()
+  await expectZoom('50%')
+  await returnToCanvas.press('Enter')
+
+  await dock('First browser')
+  await phone.press('Enter')
+  await page.getByRole('button', { name: 'Viewport: Tablet. Switch to Desktop' }).press('Enter')
+  await expectZoom('100%')
+  await returnToCanvas.press('Enter')
+  await page.getByRole('button', { name: 'Browser preview', exact: true }).press('Enter')
+  await expect(desktop).toBeVisible()
+  await expectZoom('50%')
 })

@@ -55,7 +55,8 @@ const surfaceView = useTemplateRef<InstanceType<typeof BrowserPreviewSurface>>('
 const surface = computed(() => surfaceView.value?.element ?? null)
 const heightDragging = computed(() => surfaceView.value?.dragging ?? false)
 const heightPreparing = computed(() => surfaceView.value?.preparing ?? false)
-const clipHeight = ref<number | null>(session.clipHeight ?? null)
+const viewportSession = canvasBrowser?.viewport ?? session
+const clipHeight = ref<number | null>(viewportSession.clipHeight ?? null)
 const toolbar = useTemplateRef<InstanceType<typeof BrowserPreviewToolbar>>('toolbar')
 const ui = tv(theme)()
 function focusAddress() {
@@ -67,7 +68,7 @@ async function navigate(engine?: PreviewSearchEngine) {
 }
 let disposed = false
 let clearingPage = false
-const zoom = ref(session.zoom)
+const zoom = ref(viewportSession.zoom)
 const allowedExport = (url: string) => (session.exportURLs.has(url) ? url : undefined)
 function documentSource() {
   const source = store.getSourceIdentity()
@@ -105,7 +106,13 @@ watch(
   },
   { flush: 'sync' }
 )
-const viewport = useBrowserViewport({ surface, open, preset, zoom })
+const viewport = useBrowserViewport({
+  surface,
+  open,
+  preset,
+  zoom,
+  sidebar: canvasBrowser?.viewport
+})
 const { selectedDevice, nextDevice, setZoom, cycleDevice } = viewport
 const {
   backdrop,
@@ -171,7 +178,7 @@ const busy = computed(
     heightDragging.value
 )
 watch([clipHeight, heightDragging, heightPreparing], () => {
-  if (!heightDragging.value && !heightPreparing.value) session.clipHeight = clipHeight.value
+  if (!heightDragging.value && !heightPreparing.value) viewportSession.clipHeight = clipHeight.value
 })
 watch([clipHeight, heightDragging], syncSurface, { flush: 'post' })
 watch([open, codingMode], () => surfaceView.value?.cancel())
@@ -296,7 +303,7 @@ async function closePage() {
   if (!status.value && !error.value) session.url = ''
   clearingPage = false
 }
-useBrowserViewportSession(session, preset, zoom, () => {
+useBrowserViewportSession(viewportSession, preset, zoom, () => {
   backdrop.clear()
   syncSurface()
 })

@@ -9,8 +9,11 @@ import {
 } from '@open-pencil/scene-graph/plugin-data'
 
 import { createBrowserBackdrop } from '@/app/browser-preview/backdrop'
+import type { BrowserPreviewSession } from '@/app/browser-preview/context'
+import { browserViewportPreferences } from '@/app/browser-preview/preferences'
 import {
   previewInputURL,
+  type BrowserViewportPreferences,
   type CanvasBrowserInput,
   type PreviewSearchEngine
 } from '@/app/browser-preview/schema'
@@ -33,9 +36,12 @@ type TextImport = {
   before: string
 }
 
+type SidebarViewport = BrowserViewportPreferences & Pick<BrowserPreviewSession, 'clipHeight'>
+
 export interface CanvasBrowserSidebar {
   id: string
   session: CanvasBrowserSession
+  viewport: SidebarViewport
   isCurrent(): boolean
   sync(placement: CanvasBrowserPlacement | null): Promise<unknown>
 }
@@ -56,6 +62,7 @@ function createEntry(
   let handlers: { input: InputHandler; openLink: LinkHandler } | undefined
   let permission: Promise<boolean> | undefined
   let permissionRevision = 0
+  let sidebarViewport: SidebarViewport | undefined
   const live = local
     ? computed({
         get: () => enabled.value,
@@ -106,6 +113,10 @@ function createEntry(
     url,
     session,
     isOpen: () => live.value,
+    getSidebarViewport() {
+      sidebarViewport ??= { ...browserViewportPreferences.value }
+      return sidebarViewport
+    },
     open() {
       live.value = true
     },
@@ -206,6 +217,7 @@ export function createCanvasBrowserPool(editor: Editor) {
     const binding: CanvasBrowserSidebar = {
       id,
       session: entry.session,
+      viewport: entry.getSidebarViewport(),
       isCurrent: () => sidebar.value === binding,
       sync: (placement) => (binding.isCurrent() ? entry.session.sync(placement) : Promise.resolve())
     }

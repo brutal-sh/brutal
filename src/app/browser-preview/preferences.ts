@@ -37,12 +37,19 @@ export const browserViewportPreferences = useLocalStorage<BrowserViewportPrefere
   }
 )
 
-export function saveBrowserViewport(preset: PreviewPreset['value'], zoom: number) {
-  browserViewportPreferenceError.value = ''
-  browserViewportPreferences.value = v.parse(browserViewportPreferencesSchema, {
+export function saveBrowserViewport(
+  preset: PreviewPreset['value'],
+  zoom: number,
+  sidebar?: BrowserViewportPreferences
+) {
+  const current = sidebar ?? browserViewportPreferences.value
+  const next = v.parse(browserViewportPreferencesSchema, {
     preset,
     zoom,
-    responsiveZoom: preset === 'desktop' ? zoom : browserViewportPreferences.value.responsiveZoom
+    responsiveZoom: preset === 'desktop' ? zoom : current.responsiveZoom
   })
-  return browserViewportPreferences.value
+  if (sidebar) return Object.assign(sidebar, next)
+  browserViewportPreferenceError.value = ''
+  browserViewportPreferences.value = next
+  return next
 }
