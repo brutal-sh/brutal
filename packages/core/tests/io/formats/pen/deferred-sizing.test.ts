@@ -49,6 +49,35 @@ test('root Fill keeps its fallback, independent axes and Pen round trip without 
   expect(authoredLayoutSizing(reopened, item(reopened), 'VERTICAL')).toBe('FILL')
 })
 
+test('a linked root with bare Fill keeps its zero extent without changing sized instances', () => {
+  const graph = parsePenFile(
+    JSON.stringify({
+      version: '2.21',
+      children: [
+        { type: 'frame', id: 'component', reusable: true, width: 140, height: 40 },
+        { type: 'ref', id: 'bare', ref: 'component', width: 'fill_container' },
+        { type: 'ref', id: 'sized', ref: 'component', width: 'fill_container(600)' },
+        {
+          type: 'frame',
+          id: 'parent',
+          layout: 'vertical',
+          width: 320,
+          height: 80,
+          children: [{ type: 'ref', id: 'nested', ref: 'component', width: 'fill_container' }]
+        }
+      ]
+    })
+  )
+  computeLayout(graph, 'parent')
+  expect(graph.getNode('bare')).toMatchObject({ width: 0, componentId: 'component' })
+  expect(graph.getNode('sized')?.width).toBe(600)
+  expect(graph.getNode('nested')?.width).toBe(320)
+
+  const reopened = parsePenFile(JSON.stringify(writePenDocument(graph)))
+  expect(reopened.getNode('bare')).toMatchObject({ width: 0, componentId: 'component' })
+  expect(reopened.getNode('sized')?.width).toBe(600)
+})
+
 test.each(['HORIZONTAL', 'VERTICAL'] as const)(
   'deferred width fills a %s parent, follows direction changes and can be fixed',
   (layoutMode) => {
