@@ -191,6 +191,7 @@ export function setupWheelPanZoom(
     editor.setNavigationPhase('settling')
     settleTimer = setTimeout(() => {
       settleTimer = null
+      if (editor.state.navigation.phase !== 'settling') return
       editor.setNavigationPhase('idle')
       editor.requestRepaint()
     }, NAVIGATION_SETTLE_DELAY_MS)
