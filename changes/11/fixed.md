@@ -1,0 +1,1 @@
+- Linked Pen instances retain a zero-sized Fill axis when the file supplies no fallback and the parent supplies no layout size.

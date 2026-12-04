@@ -191,6 +191,11 @@ export function applyPenProperties(
   // An absolute layer leaves its parent's flow; fill sizing then falls back to its value.
   const absolute = pen.layoutPosition === 'absolute' && parentLayout !== 'NONE'
   const flowLayout = absolute ? 'NONE' : parentLayout
+  // A linked instance outside layout has no parent allocation for a bare Fill axis.
+  // Pen renders it at zero until a fallback is authored or the instance enters a flow.
+  const unallocatedInstance = node.type === 'INSTANCE' && flowLayout === 'NONE'
+  const width = unallocatedInstance && pen.width === 'fill_container' ? 0 : w.value
+  const height = unallocatedInstance && pen.height === 'fill_container' ? 0 : h.value
   const widthHugFallback =
     w.fitContentFallback ?? (layout === 'NONE' && w.sizing === 'HUG' ? w.value : undefined)
   const heightHugFallback =
@@ -203,8 +208,8 @@ export function applyPenProperties(
     rotation: 0,
     flipX: false,
     flipY: false,
-    width: w.value,
-    height: h.value,
+    width,
+    height,
     minWidth: null,
     minHeight: null,
     visible: resolveBoolean(pen.enabled, ctx),
