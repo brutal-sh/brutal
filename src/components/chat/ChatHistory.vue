@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { useFocus } from '@vueuse/core'
 import {
   PopoverRoot,
   PopoverTrigger,
@@ -13,7 +12,7 @@ import {
   DropdownMenuSeparator
 } from 'reka-ui'
 import { tv } from 'tailwind-variants'
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch, watchPostEffect } from 'vue'
 
 import { useI18n } from '@open-pencil/vue/i18n'
 
@@ -62,8 +61,9 @@ const query = ref('')
 const editing = ref(false)
 const confirming = ref(false)
 const title = ref('')
+const restoreActionsFor = ref<string>()
 const titleInput = ref<HTMLInputElement>()
-const { focused } = useFocus(titleInput)
+const actionsTrigger = useTemplateRef<InstanceType<typeof DropdownMenuTrigger>>('actionsTrigger')
 const historyTrigger = useTemplateRef<InstanceType<typeof PopoverTrigger>>('historyTrigger')
 let restoreRecentFocus = false
 const focusHistoryAfterMenu = ref(false)
@@ -76,8 +76,22 @@ watch(
   () => {
     editing.value = false
     confirming.value = false
+    restoreActionsFor.value = undefined
   }
 )
+watchPostEffect(() => {
+  if (
+    !restoreActionsFor.value ||
+    restoreActionsFor.value !== selectedId ||
+    disabled ||
+    editing.value
+  )
+    return
+  const trigger: unknown = actionsTrigger.value?.$el
+  if (!(trigger instanceof HTMLElement)) return
+  restoreActionsFor.value = undefined
+  if (document.activeElement === document.body) trigger.focus()
+})
 // A selected shortcut becomes the active chat and leaves the recent list.
 watch(
   () => [selectedId, disabled] as const,
@@ -97,13 +111,14 @@ function choose(id: string) {
   open.value = false
   emit('select', id)
 }
-async function rename() {
+function rename() {
   confirming.value = false
   title.value = selected.value?.title ?? ''
   editing.value = true
-  await nextTick()
-  focused.value = true
-  titleInput.value?.select()
+}
+function finishRename() {
+  restoreActionsFor.value = selectedId
+  editing.value = false
 }
 function confirmDelete() {
   editing.value = false
@@ -114,12 +129,21 @@ function remove() {
   confirming.value = false
 }
 function save() {
-  if (selectedId && title.value.trim()) emit('rename', selectedId, title.value)
-  editing.value = false
+  if (disabled || !selectedId || !title.value.trim()) return
+  emit('rename', selectedId, title.value)
+  finishRename()
 }
 function closeMenu(event: Event) {
-  if (editing.value || focusHistoryAfterMenu.value) event.preventDefault()
+  if (editing.value) {
+    event.preventDefault()
+    void nextTick(() => {
+      if (!editing.value) return
+      titleInput.value?.focus()
+      titleInput.value?.select()
+    })
+  }
   if (focusHistoryAfterMenu.value) {
+    event.preventDefault()
     focusHistoryAfterMenu.value = false
     open.value = true
   }
@@ -204,6 +228,7 @@ function closeMenu(event: Event) {
       <DropdownMenuRoot v-if="saved || floating">
         <Tip :label="ai.chatActions">
           <DropdownMenuTrigger
+            ref="actionsTrigger"
             :class="triggerClass"
             :aria-label="ai.chatActions"
             :disabled="disabled"
@@ -251,11 +276,11 @@ function closeMenu(event: Event) {
       v-if="editing"
       :class="styles.form()"
       @submit.prevent="save"
-      @keydown.esc.stop="editing = false"
+      @keydown.esc.stop.prevent="finishRename"
     >
       <input ref="titleInput" v-model="title" :aria-label="ai.chatTitle" :class="styles.input()" />
       <div :class="styles.actions()">
-        <AppButton size="xs" @click="editing = false">{{ ai.cancelChatAction }}</AppButton
+        <AppButton size="xs" @click="finishRename">{{ ai.cancelChatAction }}</AppButton
         ><AppButton size="xs" type="submit" :disabled="disabled || !title.trim()">{{
           ai.saveChatTitle
         }}</AppButton>
