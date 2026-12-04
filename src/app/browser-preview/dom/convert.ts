@@ -110,18 +110,24 @@ function retainMeasuredGeometry(graph: SceneGraph, sources: Map<string, Extracte
     node.name = source.rasterized ? rasterLabels[source.rasterized] : source.tag
     if (source.type === 'text') node.name = source.text?.trim().slice(0, 48) || 'Text'
     if (source.type === 'text') retainMeasuredText(graph.getChildren(node.id), source)
-    if (source.svg) {
-      const { d, fill, fillRule, viewBox } = source.svg
-      const { x, y, width, height } = viewBox
-      const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="${node.width}" height="${node.height}" viewBox="${x} ${y} ${width} ${height}"><path d="${d}" fill="${fill}" fill-rule="${fillRule}"/></svg>`
-      const frame = createSVGNodes(graph, node.id, markup)
-      const vector = frame && graph.getChildren(frame.id)[0]
-      if (!frame || vector?.type !== 'VECTOR')
-        throw new Error(`${source.path}: inline SVG path could not be converted.`)
-      graph.reparentNode(vector.id, node.id)
-      graph.deleteNode(frame.id)
-    }
+    if (source.svg) appendInlineSVG(graph, node, source.svg, source.path)
   }
+}
+
+function appendInlineSVG(
+  graph: SceneGraph,
+  node: SceneNode,
+  { d, fill, fillRule, viewBox }: NonNullable<ExtractedNode['svg']>,
+  path: string
+) {
+  const { x, y, width, height } = viewBox
+  const markup = `<svg xmlns="http://www.w3.org/2000/svg" width="${node.width}" height="${node.height}" viewBox="${x} ${y} ${width} ${height}"><path d="${d}" fill="${fill}" fill-rule="${fillRule}"/></svg>`
+  const frame = createSVGNodes(graph, node.id, markup)
+  const vector = frame && graph.getChildren(frame.id)[0]
+  if (!frame || vector?.type !== 'VECTOR')
+    throw new Error(`${path}: inline SVG path could not be converted.`)
+  graph.reparentNode(vector.id, node.id)
+  graph.deleteNode(frame.id)
 }
 
 function retainMeasuredText(children: SceneNode[], source: ExtractedNode) {

@@ -13,6 +13,7 @@ import type { RGBAImage } from '@open-pencil/core/io/formats/raster'
 import { getNodeWorldBounds } from '@open-pencil/scene-graph/coordinate'
 
 import { extractedPageToGraph } from '@/app/browser-preview/dom/convert'
+import type { browserImportTarget as placeBrowserImport } from '@/app/browser-preview/dom/placement'
 import { validateExtractedPage } from '@/app/browser-preview/dom/schema'
 
 import { expect, test } from '#tests/e2e/fixtures'
@@ -276,9 +277,9 @@ test('imports a single inline SVG logo as an editable filled path between text s
         width: 72,
         height: 36
       })
-      const { browserImportTarget } = (await import(
-        modulePath
-      )) as typeof import('@/app/browser-preview/dom/placement')
+      const { browserImportTarget } = (await import(modulePath)) as {
+        browserImportTarget: typeof placeBrowserImport
+      }
       await browserImportTarget(store).place(extracted, () => true)
     },
     { extracted, modulePath: '/src/app/browser-preview/dom/placement.ts' }

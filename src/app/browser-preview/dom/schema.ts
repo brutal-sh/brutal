@@ -7,7 +7,7 @@ const boundedNumberSchema = v.pipe(v.number(), v.finite(), v.minValue(-32768), v
 const dimensionSchema = v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(32768))
 const nodeIdSchema = v.pipe(v.string(), v.regex(/^node-\d+$/))
 const shortTextSchema = v.pipe(v.string(), v.maxLength(2048))
-const inlineSvgSchema = v.strictObject({
+const inlineSVGSchema = v.strictObject({
   d: v.pipe(v.string(), v.maxLength(16384), v.regex(/^[Mm][MmLlHhVvCcSsQqTtAaZzEe0-9+.,\s-]*$/)),
   fill: v.pipe(v.string(), v.maxLength(96), v.regex(/^rgba?\([0-9.,%\s]+\)$/)),
   fillRule: v.picklist(['nonzero', 'evenodd']),
@@ -30,7 +30,7 @@ const nodeSchema = v.strictObject({
     width: dimensionSchema,
     height: dimensionSchema
   }),
-  svg: v.optional(inlineSvgSchema),
+  svg: v.optional(inlineSVGSchema),
   rotation: v.optional(v.picklist([45, -135])),
   rasterized: v.optional(v.picklist(['workbench-grid', 'image-comparison'])),
   singleLine: v.optional(v.literal(true)),
@@ -96,20 +96,24 @@ function validateNodes(page: ExtractedPage) {
       throw new Error('The browser returned an invalid or excessive page hierarchy.')
     if (node.rotation !== undefined && (node.type !== 'element' || node.tag !== '::after'))
       throw new Error('The browser returned an invalid generated decoration.')
-    if (
-      !!node.svg !==
-        (node.type === 'element' &&
-          node.tag === 'svg' &&
-          node.style['content-visibility'] !== 'hidden') ||
-      (node.svg && (node.image || node.box.width <= 0 || node.box.height <= 0))
-    )
-      throw new Error(`${node.path}: invalid inline SVG geometry.`)
+    validateInlineSVG(node)
     depths.set(node.id, depth)
     textLength += node.text?.length ?? 0
     validateText(node, textLength)
     imageLength += node.image?.length ?? 0
     validateImage(node, imageLength)
   }
+}
+
+function validateInlineSVG(node: ExtractedNode) {
+  if (
+    !!node.svg !==
+      (node.type === 'element' &&
+        node.tag === 'svg' &&
+        node.style['content-visibility'] !== 'hidden') ||
+    (node.svg && (node.image || node.box.width <= 0 || node.box.height <= 0))
+  )
+    throw new Error(`${node.path}: invalid inline SVG geometry.`)
 }
 
 function validateText(node: ExtractedNode, textLength: number) {
