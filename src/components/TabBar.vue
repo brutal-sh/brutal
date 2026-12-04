@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { tv } from 'tailwind-variants'
-import { computed, normalizeClass, useTemplateRef, watch, type HTMLAttributes } from 'vue'
+import { computed, normalizeClass, ref, useTemplateRef, watch, type HTMLAttributes } from 'vue'
 
 import { IS_TAURI } from '@open-pencil/core/constants'
 import { shortcutPlatform } from '@open-pencil/vue/editor/commands'
@@ -12,6 +12,7 @@ import { animationsEnabled } from '@/app/shell/motion'
 import { useTabsStore, createTab } from '@/app/tabs'
 import WorkspaceMenu from '@/components/editor/WorkspaceMenu.vue'
 import PreparationIndicator from '@/components/preparation/tab/PreparationIndicator.vue'
+import { useTabReorder } from '@/components/tab-bar/useTabReorder'
 import { useScrollOverflow } from '@/components/ui/list/useScrollOverflow'
 import Tip from '@/components/ui/overlay/Tip.vue'
 import tabBarTheme from '@/theme/tab-bar'
@@ -20,15 +21,26 @@ const { files } = useI18n()
 const { isMobile } = useViewportKind()
 const { class: className } = defineProps<{ class?: HTMLAttributes['class'] }>()
 
-const { tabs, activeTabId, switchTab, closeTab } = useTabsStore()
+const { tabs, activeTabId, switchTab, moveDocumentTab, closeTab } = useTabsStore()
 const tabBarStyles = tv(tabBarTheme)
 const baseStyles = computed(() => tabBarStyles({ mobile: isMobile.value }))
 
 const scroller = useTemplateRef<HTMLElement>('scroller')
+const reorder = useTabReorder(scroller, moveDocumentTab)
+const { draggingId, dropTarget } = reorder
 const { overflowing, viewportWidth, overflowStart, overflowEnd, scrollTowardHidden } =
   useScrollOverflow(scroller, {
     smooth: animationsEnabled
   })
+const scrollButtonSideWhileDragging = ref<boolean | null>(null)
+watch(
+  draggingId,
+  (id) => {
+    // Moving the chevron would shift the scroll strip out from under a stationary pointer.
+    scrollButtonSideWhileDragging.value = id ? !overflowEnd.value : null
+  },
+  { flush: 'sync' }
+)
 
 // The active tab follows changes to the row width, even if the row was already overflowing.
 // Browsing the hidden tabs by scrolling alone keeps the user's scroll position.
@@ -85,12 +97,19 @@ function onClose(e: MouseEvent, tabId: string) {
       :class="baseStyles.scroller()"
       :data-overflow-start="overflowStart || undefined"
       :data-overflow-end="overflowEnd || undefined"
+      @pointermove="reorder.track"
+      @pointerup="reorder.finish"
+      @pointercancel="reorder.cancelPointer"
+      @lostpointercapture="reorder.cancelPointer"
     >
       <TabsList :class="baseStyles.list()">
         <div
           v-for="tab in tabs"
           :key="tab.id"
           data-slot="tab-item"
+          :data-document-tab-id="tab.isHome ? undefined : tab.id"
+          :data-tab-dragging="draggingId === tab.id || undefined"
+          :data-tab-drop="dropTarget?.tabId === tab.id ? dropTarget.position : undefined"
           :data-active="tab.isActive || undefined"
           :class="tabBarStyles({ active: tab.isActive, home: tab.isHome, mobile: isMobile }).item()"
           @mousedown="onMiddleClick($event, tab.id, tab.isHome)"
@@ -104,6 +123,7 @@ function onClose(e: MouseEvent, tabId: string) {
             :aria-label="tab.isHome ? files.home : undefined"
             :data-active="tab.isActive || undefined"
             :data-dirty="tab.isDirty || undefined"
+            @pointerdown="!tab.isHome && reorder.start($event, tab.id)"
           >
             <icon-lucide-house v-if="tab.isHome" :class="baseStyles.icon()" />
             <PreparationIndicator v-else-if="tab.isPreparing" :progress="tab.preparationProgress" />
@@ -138,7 +158,7 @@ function onClose(e: MouseEvent, tabId: string) {
       aria-hidden="true"
       data-test-id="tabbar-scroll"
       :class="baseStyles.scroll()"
-      :data-start="!overflowEnd || undefined"
+      :data-start="(scrollButtonSideWhileDragging ?? !overflowEnd) || undefined"
       @click="scrollTowardHidden"
     >
       <icon-lucide-chevron-right v-if="overflowEnd" :class="baseStyles.scrollIcon()" />

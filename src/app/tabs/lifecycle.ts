@@ -163,17 +163,31 @@ export function selectDocumentTab(index: number | 'last'): void {
   if (tab) activateTab(tab)
 }
 
-export function moveActiveTab(step: 1 | -1): void {
+export function moveDocumentTab(
+  tabId: string,
+  targetId: string,
+  position: 'before' | 'after'
+): void {
+  if (tabId === targetId) return
   const tabs = [...tabsRef.value]
-  const index = tabs.findIndex((tab) => tab.id === activeTabId.value)
-  const neighborIndex = index + step
-  if (index === -1 || neighborIndex < 0 || neighborIndex >= tabs.length) return
-  const tab = tabs[index]
-  const neighbor = tabs[neighborIndex]
-  if (tab.kind !== 'document' || neighbor.kind !== 'document') return
-  tabs[index] = neighbor
-  tabs[neighborIndex] = tab
+  const sourceIndex = tabs.findIndex((tab) => tab.id === tabId)
+  const targetIndex = tabs.findIndex((tab) => tab.id === targetId)
+  const source = tabs[sourceIndex]
+  if (source?.kind !== 'document' || tabs[targetIndex]?.kind !== 'document') return
+
+  const destination = targetIndex + Number(position === 'after') - Number(sourceIndex < targetIndex)
+  if (destination === sourceIndex) return
+  tabs.splice(sourceIndex, 1)
+  tabs.splice(destination, 0, source)
   tabsRef.value = tabs
+}
+
+export function moveActiveTab(step: 1 | -1): void {
+  const tabs = tabsRef.value
+  const index = tabs.findIndex((tab) => tab.id === activeTabId.value)
+  if (index === -1) return
+  const neighbor = tabs[index + step]
+  if (neighbor) moveDocumentTab(tabs[index].id, neighbor.id, step === 1 ? 'after' : 'before')
 }
 
 function disposeTabStore(store: EditorStore): void {
