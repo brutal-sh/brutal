@@ -334,6 +334,16 @@ test('the centered composer switches recent chats and reopens their transcript',
       height: dock.y + dock.height - options.y + 32
     }
   })
+  await page.getByRole('menuitem', { name: 'Rename' }).press('Enter')
+  const rename = composer.getByRole('textbox', { name: 'Conversation title' })
+  await expect(rename).toBeFocused()
+  await rename.fill('Homepage planning')
+  await rename.press('Enter')
+  await expect(history).toHaveText('Homepage planning')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  const actions = composer.getByRole('button', { name: 'Conversation actions' })
+  await expect(actions).toBeFocused()
+  await actions.press('Enter')
   await page.getByRole('menuitem', { name: 'Chat history' }).click()
   const search = page.getByRole('textbox', { name: 'Search conversations…' })
   await expect(search).toBeVisible()
@@ -346,6 +356,9 @@ test('the centered composer switches recent chats and reopens their transcript',
     })
     .click()
   await expect(history).toHaveText(secondChat)
+  await expect(
+    composer.getByRole('button', { name: 'Homepage planning', exact: true })
+  ).toBeVisible()
   await composer.getByRole('button', { name: 'Open conversation', exact: true }).click()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
   await expect(sidebar.getByTestId('chat-message-user').last()).toContainText(secondChat)
