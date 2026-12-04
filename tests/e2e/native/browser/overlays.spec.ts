@@ -331,9 +331,9 @@ function verifyStaleFrameFailure(reopen: boolean) {
               setTimeout(resolve, 50)
             })
             if (
-              [...document.querySelectorAll('[data-slot="toast"]')].some((node) =>
-                node.textContent?.includes('Stale frame fixture failure')
-              )
+              [
+                ...document.querySelectorAll('[data-test-id="browser-preview-dock"] [role="alert"]')
+              ].some((node) => node.textContent?.includes('Stale frame fixture failure'))
             )
               throw new Error('A dismissed menu published its stale frame failure')
           } catch (reason) {

@@ -27,6 +27,8 @@ export default {
     popupItem:
       'cursor-default rounded-sm font-medium leading-4 text-browser-menu-foreground data-[highlighted]:bg-browser-menu-highlight data-[disabled]:text-browser-menu-foreground data-[disabled]:opacity-50',
     popupSeparator: '-mx-1 my-1 h-px bg-browser-menu-separator',
+    feedback: 'mx-2 my-1 shrink-0 px-2 py-1',
+    feedbackText: 'wrap-anywhere',
     surface: 'relative min-h-0 flex-1 overflow-hidden bg-panel',
     clipRegion: 'flex min-h-0 flex-1 flex-col overflow-hidden',
     deviceRim: 'pointer-events-none absolute ring-1 ring-island-border',

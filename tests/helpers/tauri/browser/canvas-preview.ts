@@ -1,0 +1,110 @@
+import { expect, type Page } from '@playwright/test'
+
+import { mockOfficialCloudDiscovery } from '#tests/helpers/cloud/discovery'
+
+export const canvasBrowserFixtureAddress = 'http://127.0.0.1:62832/2/view-02.html'
+
+export async function openBrowserFixture(
+  page: Page,
+  confirmLocalHTML?: () => boolean,
+  startAtHome = false
+) {
+  await page.setViewportSize({ width: 1024, height: 640 })
+  await page.clock.install()
+  await mockOfficialCloudDiscovery(page)
+  const actions: { command: string; args: unknown }[] = []
+  let holdInitialLoad = true
+  await page.exposeBinding('ownedNativeBrowserCall', (_, command: string, args: unknown) => {
+    actions.push({ command, args })
+    if (command === 'take_pending_open') return { queued: [], interrupted: [] }
+    if (['list_system_fonts', 'take_pending_rooms', 'take_pending_cloud_links'].includes(command))
+      return []
+    if (command === 'credential_status') return 'missing'
+    if (command === 'plugin:event|listen') return 1
+    if (command === 'canvas_browser_frame') throw new Error('Capture unavailable')
+    if (command === 'browser_preview_choose_document_html') return confirmLocalHTML?.()
+    if (command === 'canvas_browser_sync') return !holdInitialLoad
+    if (startAtHome && command === 'take_browser_preview_visits')
+      throw new Error('Fixture history connection failed')
+    if (startAtHome && ['browser_preview_open', 'browser_preview_status'].includes(command))
+      return {
+        url: canvasBrowserFixtureAddress,
+        title: 'Local dock fixture',
+        width: 360,
+        height: 330,
+        captureAvailable: true
+      }
+    return null
+  })
+  await page.addInitScript(() => {
+    let nextCallback = 1
+    type BrowserEvent = { payload: 'loading' | 'ready' | { kind: 'focused' } }
+    const callbacks = new Map<number, (event: BrowserEvent) => void>()
+    const eventCallbacks = new Map<string, number>()
+    const sessions = new Map<string, string>()
+    window.addEventListener('qa-focus-canvas-browser', (event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+      const session = sessions.get(event.detail)
+      const id = session && eventCallbacks.get(`canvas-browser-input:${session}`)
+      if (typeof id === 'number') callbacks.get(id)?.({ payload: { kind: 'focused' } })
+    })
+    const record = Reflect.get(window, 'ownedNativeBrowserCall') as (
+      command: string,
+      args: unknown
+    ) => Promise<unknown>
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      value: {
+        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        convertFileSrc: (filePath: string) => filePath,
+        async invoke(
+          command: string,
+          args?: {
+            event?: string
+            handler?: number
+            session?: string
+            placement?: unknown
+            url?: string
+          }
+        ) {
+          const result = await record(command, args)
+          if (command === 'plugin:event|listen' && args?.event && args.handler !== undefined) {
+            eventCallbacks.set(args.event, args.handler)
+          }
+          if (command === 'canvas_browser_sync' && args?.session && args.placement) {
+            if (args.url) sessions.set(args.url, args.session)
+            const id = eventCallbacks.get(`canvas-browser-status:${args.session}`)
+            if (id !== undefined) callbacks.get(id)?.({ payload: result ? 'ready' : 'loading' })
+          }
+          return result
+        },
+        transformCallback(callback: (event: BrowserEvent) => void) {
+          const id = nextCallback++
+          callbacks.set(id, callback)
+          return id
+        },
+        unregisterCallback: (id: number) => callbacks.delete(id),
+        runCallback: () => null
+      }
+    })
+    Object.defineProperty(window, '__TAURI_EVENT_PLUGIN_INTERNALS__', {
+      value: { unregisterListener: () => null }
+    })
+    Object.defineProperty(window, '__TAURI_OS_PLUGIN_INTERNALS__', {
+      value: { platform: 'macos' }
+    })
+  })
+  await page.goto('/')
+  if (!startAtHome) {
+    await page.getByRole('button', { name: 'New design', exact: true }).first().click()
+    await expect(
+      page.getByTestId('canvas-element').and(page.locator('[data-ready="1"]'))
+    ).toBeVisible()
+    await expect(page.locator('#loader')).toHaveCount(0)
+  }
+  return {
+    actions,
+    finishInitialLoad() {
+      holdInitialLoad = false
+    }
+  }
+}

@@ -27,7 +27,8 @@ import type { PreviewSearchEngine } from '@/app/browser-preview/schema'
 import type { WorktreePreviewAttachment } from '@/app/browser-preview/worktrees/attach'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { appPreferences } from '@/app/settings/preferences/store'
-import { openExternalLink } from '@/app/shell/ui'
+import { openExternalLink, toast } from '@/app/shell/ui'
+import AppAlert from '@/components/ui/feedback/AppAlert.vue'
 import theme from '@/theme/browser-preview'
 
 import BrowserPreviewLanding from './BrowserPreviewLanding.vue'
@@ -36,7 +37,6 @@ import BrowserPreviewToolbar from './BrowserPreviewToolbar.vue'
 import BrowserPreviewPickerBreadcrumbs from './picker/BrowserPreviewPickerBreadcrumbs.vue'
 import BrowserPreviewPickerStyles from './picker/BrowserPreviewPickerStyles.vue'
 import { provideBrowserPicker } from './picker/use'
-import { useBrowserFeedback } from './useBrowserFeedback'
 import { useBrowserHistory } from './useBrowserHistory'
 import { useBrowserSurface } from './useBrowserSurface'
 import { useBrowserViewport, useBrowserViewportSession } from './useBrowserViewport'
@@ -197,15 +197,22 @@ const picker = provideBrowserPicker(
     void (action === 'import' ? importPage() : capture())
   }
 )
-useBrowserFeedback({
-  error: () =>
+const browserError = computed(
+  () =>
     error.value ||
     picker.error.value ||
     browserHistoryError.value ||
-    browserViewportPreferenceError.value,
-  notice,
-  captureRequiresMacOS: () =>
-    status.value?.captureAvailable === false && !status.value.documentRelative
+    browserViewportPreferenceError.value
+)
+const browserFeedback = computed(
+  () =>
+    browserError.value ||
+    (status.value?.captureAvailable === false && !status.value.documentRelative
+      ? 'Capture requires macOS.'
+      : '')
+)
+watch(notice, (message) => {
+  if (message) toast.info(message)
 })
 async function importPage() {
   if (busy.value || status.value?.documentRelative) return
@@ -412,6 +419,12 @@ onScopeDispose(() => {
       @zoom="setZoom"
       @clear="clearSiteData"
       @close="open = false"
+    />
+    <AppAlert
+      v-if="browserFeedback"
+      :heading="browserFeedback"
+      :tone="browserError ? 'error' : 'info'"
+      :ui="{ root: ui.feedback(), heading: ui.feedbackText() }"
     />
     <BrowserPreviewPickerBreadcrumbs />
     <BrowserPreviewSurface
