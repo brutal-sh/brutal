@@ -8,6 +8,8 @@ type Drag = {
   trigger: HTMLElement
   pointerId: number
   startX: number
+  scrollBounds: DOMRect
+  scrollDirection: number
   x: number
   y: number
 }
@@ -41,14 +43,12 @@ export function useTabReorder(
   const scroll = useRafFn(
     ({ delta }) => {
       const row = scroller.value
-      if (!row || !drag) return
-      const { left, right, top, bottom } = row.getBoundingClientRect()
-      if (drag.x < left || drag.x >= right || drag.y < top || drag.y >= bottom) return
-      const distance = Math.min(drag.x - left, right - drag.x)
-      if (distance >= SCROLL_EDGE) return
-      const direction = drag.x - left < right - drag.x ? -1 : 1
+      if (!row || !drag?.scrollDirection) return
       const previous = row.scrollLeft
-      row.scrollBy({ left: Math.min(delta, 32) * SCROLL_SPEED * direction, behavior: 'instant' })
+      row.scrollBy({
+        left: Math.min(delta, 32) * SCROLL_SPEED * drag.scrollDirection,
+        behavior: 'instant'
+      })
       if (row.scrollLeft !== previous) updateTarget(drag)
     },
     { immediate: false }
@@ -68,9 +68,20 @@ export function useTabReorder(
       !(trigger instanceof HTMLElement)
     )
       return
+    const scrollBounds = scroller.value?.getBoundingClientRect()
+    if (!scrollBounds) return
     const { pointerId, clientX, clientY } = event
     trigger.setPointerCapture(pointerId)
-    drag = { sourceId, trigger, pointerId, startX: clientX, x: clientX, y: clientY }
+    drag = {
+      sourceId,
+      trigger,
+      pointerId,
+      startX: clientX,
+      x: clientX,
+      y: clientY,
+      scrollBounds,
+      scrollDirection: 0
+    }
   }
 
   function track(event: PointerEvent) {
@@ -82,7 +93,14 @@ export function useTabReorder(
     }
     drag.x = event.clientX
     drag.y = event.clientY
+    drag.scrollDirection = edgeDirection(drag)
     updateTarget(drag)
+  }
+
+  function edgeDirection({ x, y, scrollBounds: { left, right, top, bottom } }: Drag) {
+    if (x < left || x >= right || y < top || y >= bottom) return 0
+    if (x - left < SCROLL_EDGE) return -1
+    return right - x < SCROLL_EDGE ? 1 : 0
   }
 
   function cancel() {
@@ -108,7 +126,7 @@ export function useTabReorder(
     if (target) move(sourceId, target.tabId, target.position)
   }
 
-  useEventListener(window, 'blur', cancel)
+  useEventListener(window, ['blur', 'resize'], cancel)
   useEventListener(
     window,
     'keydown',

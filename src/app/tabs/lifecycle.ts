@@ -172,8 +172,9 @@ export function moveDocumentTab(
   const tabs = [...tabsRef.value]
   const sourceIndex = tabs.findIndex((tab) => tab.id === tabId)
   const targetIndex = tabs.findIndex((tab) => tab.id === targetId)
+  if (sourceIndex === -1 || targetIndex === -1) return
   const source = tabs[sourceIndex]
-  if (source?.kind !== 'document' || tabs[targetIndex]?.kind !== 'document') return
+  if (source.kind !== 'document' || tabs[targetIndex].kind !== 'document') return
 
   const destination = targetIndex + Number(position === 'after') - Number(sourceIndex < targetIndex)
   if (destination === sourceIndex) return
@@ -185,9 +186,9 @@ export function moveDocumentTab(
 export function moveActiveTab(step: 1 | -1): void {
   const tabs = tabsRef.value
   const index = tabs.findIndex((tab) => tab.id === activeTabId.value)
-  if (index === -1) return
-  const neighbor = tabs[index + step]
-  if (neighbor) moveDocumentTab(tabs[index].id, neighbor.id, step === 1 ? 'after' : 'before')
+  const neighborIndex = index + step
+  if (index === -1 || neighborIndex < 0 || neighborIndex >= tabs.length) return
+  moveDocumentTab(tabs[index].id, tabs[neighborIndex].id, step === 1 ? 'after' : 'before')
 }
 
 function disposeTabStore(store: EditorStore): void {
