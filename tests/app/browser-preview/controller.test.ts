@@ -135,6 +135,40 @@ describe('browser preview', () => {
     expect(calls).toHaveLength(1)
     expect(preview.error.value).toContain('Only HTTP and HTTPS')
   })
+  test('a rejected local navigation keeps the address of the page still visible', async () => {
+    const activeURL = './site/local.html?fixture=1#heading'
+    let request = createDeferred<never>()
+    const { preview } = fixture({
+      openDocumentHTML: () => request.promise,
+      status: async () => ({
+        url: activeURL,
+        title: 'Local page',
+        width: 1280,
+        height: 800,
+        captureAvailable: false,
+        loading: false,
+        documentRelative: true
+      })
+    })
+    await preview.refresh()
+    preview.address.value = '../citrus/parent.html'
+    const rejected = preview.navigate()
+    request.reject(new Error('Choose an approved folder'))
+    await rejected
+    expect(preview.address.value).toBe(activeURL)
+    expect(preview.status.value?.url).toBe(activeURL)
+    expect(preview.error.value).not.toBe('')
+
+    request = createDeferred<never>()
+    preview.address.value = '../citrus/parent.html'
+    const pending = preview.navigate()
+    preview.address.value = './site/detail.html'
+    request.reject(new Error('Choose an approved folder'))
+    await pending
+    expect(preview.address.value).toBe('./site/detail.html')
+    expect(preview.status.value?.url).toBe(activeURL)
+  })
+
   test('address labels omit only the default scheme and an empty trailing slash', () => {
     expect(previewAddressLabel('https://example.com/')).toBe('example.com')
     expect(previewAddressLabel('https://example.com/path?q=1#section')).toBe(

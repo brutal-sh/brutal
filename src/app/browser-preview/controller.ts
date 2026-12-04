@@ -132,20 +132,35 @@ async function refresh(state: ControllerState) {
 }
 
 async function navigate(state: ControllerState, engine?: PreviewSearchEngine) {
-  const address = state.address.value.trim()
+  const input = state.address.value
+  const address = input.trim()
   if (!address) return
-  const authorizedExport = state.exportURL?.(state.address.value)
-  const result =
-    address.startsWith('./') || address.startsWith('../')
+  const local = address.startsWith('./') || address.startsWith('../')
+  const previous = state.status.value
+  const authorizedExport = state.exportURL?.(input)
+  try {
+    const result = local
       ? await state.native.openDocumentHTML?.(address)
       : await state.native.open(
           engine
-            ? previewInputURL(state.address.value, engine, authorizedExport)
-            : previewURL(state.address.value, authorizedExport),
+            ? previewInputURL(input, engine, authorizedExport)
+            : previewURL(input, authorizedExport),
           selectedPreset(state)
         )
-  if (result === undefined) throw new Error('Local HTML preview is unavailable.')
-  if (isActive(state) && result) state.status.value = result
+    if (result === undefined) throw new Error('Local HTML preview is unavailable.')
+    if (isActive(state) && result) state.status.value = result
+  } catch (reason) {
+    if (
+      local &&
+      previous?.documentRelative &&
+      isActive(state) &&
+      state.status.value === previous &&
+      state.address.value === input
+    ) {
+      state.address.value = previous.url
+    }
+    throw reason
+  }
 }
 
 async function clearPage(state: ControllerState) {
