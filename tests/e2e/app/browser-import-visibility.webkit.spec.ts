@@ -16,6 +16,8 @@ import { extractedPageToGraph } from '@/app/browser-preview/dom/convert'
 import { validateExtractedPage } from '@/app/browser-preview/dom/schema'
 
 import { expect, test } from '#tests/e2e/fixtures'
+import { CanvasHelper } from '#tests/helpers/canvas'
+import { mockOfficialCloudDiscovery } from '#tests/helpers/cloud/discovery'
 import { repoPath } from '#tests/helpers/paths'
 
 const extractor = await readFile(repoPath('desktop/src/network/browser/extract.js'), 'utf8')
@@ -225,7 +227,7 @@ test('imports a single inline SVG logo as an editable filled path between text s
 }) => {
   const extracted = await readFixture(
     page,
-    `<article><p>Before</p><svg width="48" height="32" viewBox="0 0 24 16">
+    `<article style="font-family:Inter"><p>Before</p><svg width="48" height="32" viewBox="0 0 24 16">
       <path d="M 2 3 H 22 V 13 H 2 Z" fill="#265ac4" />
     </svg><p>After</p></article>`
   )
@@ -258,6 +260,48 @@ test('imports a single inline SVG logo as an editable filled path between text s
     height: 20,
     fills: [{ type: 'SOLID', color: { r: 38 / 255, g: 90 / 255, b: 196 / 255, a: 1 } }]
   })
+
+  await mockOfficialCloudDiscovery(page)
+  await page.goto('/?test')
+  const canvas = new CanvasHelper(page)
+  await canvas.waitForInit()
+  await canvas.clearCanvas()
+
+  await page.evaluate(
+    async ({ extracted, modulePath }) => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('Editor unavailable')
+      store.graph.createNode('RECTANGLE', store.state.currentPageId, {
+        name: 'Existing rectangle',
+        width: 72,
+        height: 36
+      })
+      const { browserImportTarget } = (await import(
+        modulePath
+      )) as typeof import('@/app/browser-preview/dom/placement')
+      await browserImportTarget(store).place(extracted, () => true)
+    },
+    { extracted, modulePath: '/src/app/browser-preview/dom/placement.ts' }
+  )
+
+  const readCanvas = () =>
+    page.evaluate(() => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('Editor unavailable')
+      const layers = store.graph.getChildren(store.state.currentPageId)
+      return {
+        topLevel: layers.map((node) => node.name),
+        vectorCount: [...store.graph.getAllNodes()].filter((node) => node.type === 'VECTOR').length
+      }
+    })
+  const imported = { topLevel: ['Existing rectangle', 'Visibility fixture'], vectorCount: 1 }
+  await expect.poll(readCanvas).toEqual(imported)
+  await page.getByTestId('canvas-element').focus()
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(readCanvas).toEqual({ topLevel: ['Existing rectangle'], vectorCount: 0 })
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect.poll(readCanvas).toEqual(imported)
+  canvas.assertNoErrors()
 })
 
 test('refuses inline SVG that depends on a gradient definition', async ({ page }) => {
