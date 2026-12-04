@@ -270,6 +270,17 @@ fn parent_canvas_tile_grant_is_independent_of_the_dock_grant() {
         second.route
     );
     assert_ne!(first.route, second.route);
+    let attached = canvas.get("canvas-a").unwrap();
+    let same_folder = "../Shared%20Site/parent.html?fixture=2#heading";
+    let target = attached.approved_target(same_folder).unwrap();
+    assert_eq!(attached.address(&target).as_deref(), Some(same_folder));
+    assert_eq!(second.resource(&target).unwrap(), Path::new("parent.html"));
+    assert!(attached
+        .approved_target("./Shared%20Site/parent.html")
+        .is_err());
+    assert!(attached
+        .approved_target("../Unselected/parent.html")
+        .is_err());
     canvas.close("canvas-a");
 
     let file = Path::new("parent.html");
@@ -308,4 +319,38 @@ fn cancelled_selection_cannot_activate_after_another_document_opens() {
     for input in ["./site/%2e%2e/local.html", "./site/a%2fb.html"] {
         assert!(Selection::new(FIRST.into(), Path::new("/first/file.pen"), input).is_err());
     }
+}
+
+#[test]
+fn recent_document_confirmation_only_continues_the_matching_live_request() {
+    let document = Path::new("/project/saved.pen");
+    let other = Path::new("/project/other.pen");
+    let state = DocumentHtml::default();
+    let pending = Arc::new(Selection::new(FIRST.into(), document, ADDRESS).unwrap());
+    state.begin(pending).unwrap();
+
+    assert!(!state
+        .accepts_document_choice(FIRST, document, None)
+        .unwrap());
+    assert!(state
+        .accepts_document_choice(FIRST, document, Some(other))
+        .is_err());
+    assert!(state
+        .accepts_document_choice(FIRST, document, Some(document))
+        .unwrap());
+    assert!(state.activate(FIRST).is_err());
+
+    state.discard(FIRST).unwrap();
+    let next = Arc::new(Selection::new(SECOND.into(), document, ADDRESS).unwrap());
+    state.begin(next).unwrap();
+    assert!(!state
+        .accepts_document_choice(FIRST, document, Some(document))
+        .unwrap());
+    assert!(state
+        .accepts_document_choice(SECOND, document, Some(document))
+        .unwrap());
+    state.shutdown();
+    assert!(!state
+        .accepts_document_choice(SECOND, document, Some(document))
+        .unwrap());
 }

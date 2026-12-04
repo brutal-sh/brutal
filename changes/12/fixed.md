@@ -1,0 +1,1 @@
+- Reopen local HTML previews from Recents with document and folder confirmation, and keep the loaded page and its address visible when sidebar navigation is refused.
