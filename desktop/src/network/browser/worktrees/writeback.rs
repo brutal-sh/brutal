@@ -457,6 +457,7 @@ mod tests {
 
     use super::*;
 
+    const TEST_CHANGE_ID: &str = "00000000-0000-0000-0000-000000000000";
     const BEFORE: &str = "Orchid dashboard ready";
     const AFTER: &str = "Orchid dashboard reviewed";
     const ORIGINAL: &str = "<main>\n<h1>Orchid dashboard ready</h1>\n</main>\n";
@@ -521,7 +522,7 @@ mod tests {
         fn input(&self, path: PathBuf) -> SourceChangeInput {
             SourceChangeInput {
                 session: "test".into(),
-                token: "1d1ac4ef-9559-4f15-9e97-12f1bfca0a3f".into(),
+                token: TEST_CHANGE_ID.into(),
                 source_url: "http://127.0.0.1:62831/".into(),
                 path,
                 before: BEFORE.into(),

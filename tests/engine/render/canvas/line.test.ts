@@ -65,8 +65,11 @@ describe('line rendering', () => {
       const width = image.width()
       const alphaAt = (x: number, y: number) => pixels[(y * width + x) * 4 + 3]
 
-      expect(alphaAt(10, 36)).toBeGreaterThan(0)
-      expect(alphaAt(22, 36)).toBe(0)
+      expect(alphaAt(10, 8)).toBeGreaterThan(0)
+      expect(alphaAt(10, 31)).toBeGreaterThan(0)
+      expect(alphaAt(10, 7)).toBe(0)
+      expect(alphaAt(10, 32)).toBe(0)
+      expect(alphaAt(22, 20)).toBe(0)
 
       image.delete()
     } finally {

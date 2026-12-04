@@ -110,7 +110,7 @@ test.describe('Zoom and pan', () => {
       const pan = { deltaX: 20, deltaY: 10 }
       const pinch = { deltaY: -30, ctrlKey: true }
 
-      async function replay(events: WheelEventInit[], sameFrame: boolean) {
+      const replay = async (events: WheelEventInit[], sameFrame: boolean) => {
         store.setZoomAroundPoint(1, 0, 0)
         store.pan(-store.state.panX, -store.state.panY)
         for (const event of events) {

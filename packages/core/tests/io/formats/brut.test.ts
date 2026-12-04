@@ -149,7 +149,7 @@ test('preserves a root slot, nested edits, and separate color overrides across n
   expect(reopened.getChildren(root.id).map((child) => child.id)).toEqual(['custom-cell'])
   const cell = reopened.getNode('custom-cell')
   const accent = reopened.getNode('cell')?.boundVariables['fills/0/color']
-  expect(accent).toBeDefined()
+  if (!accent) throw new Error('Missing component fill binding')
   expect(cell?.componentId).toBe('cell')
   expect(cell?.boundVariables).toEqual({ 'strokes/0/color': accent })
   expect(reopened.getChildren('custom-cell')[0]?.text).toBe('Edited cell')

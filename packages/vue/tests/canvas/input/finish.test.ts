@@ -7,6 +7,7 @@ import { createEditor } from '@open-pencil/core'
 import { cancelPointerInteraction } from '#vue/canvas/input/finish'
 import { updateModifier } from '#vue/canvas/input/measurement'
 import type { CanvasInputState } from '#vue/canvas/input/state'
+import { createPanMomentum } from '#vue/shared/input/pan/momentum'
 import type { DragState } from '#vue/shared/input/types'
 
 import { asDouble } from '#tests/helpers/doubles'
@@ -18,6 +19,7 @@ test('clears a cancelled drag before a preview callback cancels again', () => {
   const cursorOverride = ref<string | null>('crosshair')
   const state = asDouble<CanvasInputState>({
     options: { editor },
+    panMomentum: createPanMomentum(editor, () => false),
     drag,
     cursorOverride,
     guideInput: { clearHoverAndPreview: () => undefined }

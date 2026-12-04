@@ -64,11 +64,19 @@ test('Save writes an imported .pen in place with the real Core writer and readab
   const handle = fileHandle('design.pen', written)
   try {
     store.setDocumentSource('design.pen', 'pen', handle)
-    store.graph.createNode('FRAME', store.state.currentPageId, {
+    const slide = store.graph.createNode('FRAME', store.state.currentPageId, {
       name: 'Saved slide',
       width: 640,
       height: 360
     })
+    store.graph.addPage('Empty page')
+    const notes = store.graph.addPage('Notes')
+    const swatch = store.graph.createNode('RECTANGLE', notes.id, {
+      name: 'Swatch',
+      width: 24,
+      height: 36
+    })
+    const pages = store.graph.getPages().map(({ id, name }) => ({ id, name }))
     expect(store.hasWritableSource()).toBe(true)
     expect(store.hasUnsavedChanges()).toBe(true)
     expect(await store.saveFigFile()).toBe(true)
@@ -78,7 +86,13 @@ test('Save writes an imported .pen in place with the real Core writer and readab
       data: written[0]
     })
     expect(imported.sourceFormat).toBe('pen')
-    expect(imported.graph.getChildren(imported.graph.getPages()[0].id)[0].name).toBe('Saved slide')
+    expect(imported.graph.getPages().map(({ id, name }) => ({ id, name }))).toEqual(pages)
+    expect(imported.graph.getNode(slide.id)).toMatchObject({
+      parentId: pages[0].id,
+      name: 'Saved slide'
+    })
+    expect(imported.graph.getChildren(pages[1].id)).toEqual([])
+    expect(imported.graph.getNode(swatch.id)).toMatchObject({ parentId: notes.id, name: 'Swatch' })
     expect(store.hasUnsavedChanges()).toBe(false)
     expect(store.getSourceIdentity().handle).toBe(handle)
   } finally {
@@ -144,7 +158,8 @@ test('a loss refusal leaves the .pen file untouched and the document dirty', asy
   const handle = fileHandle('design.pen', written)
   try {
     store.setDocumentSource('design.pen', 'pen', handle)
-    store.graph.addPage('Second page')
+    const page = store.graph.addPage('Second page')
+    store.graph.createNode('LINE', page.id, { name: 'Legacy line', width: 24, height: 0 })
     expect(await store.saveFigFile()).toBe(false)
     expect(written).toEqual([])
     expect(store.hasUnsavedChanges()).toBe(true)

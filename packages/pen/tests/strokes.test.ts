@@ -178,7 +178,8 @@ describe('.pen stroke dash round trips', () => {
   test.each([
     { source: 'signed Pen', pattern: [9, 3, 2, 5] },
     { source: 'odd with zero and fractions', pattern: [9.5, 0, 0.25, 2, 1] }
-  ])('keeps the strokeDash on every paint %j', ({ pattern }) => {
+  ])('keeps the strokeDash on every paint %j', ({ pattern: fixturePattern }) => {
+    const pattern = [...fixturePattern]
     const graph = parseDocument(
       [
         {
