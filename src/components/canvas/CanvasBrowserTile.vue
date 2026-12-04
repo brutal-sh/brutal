@@ -49,8 +49,10 @@ import CanvasBrowserTileMenu from './CanvasBrowserTileMenu.vue'
 import type { useCanvasBrowserDrag } from './useCanvasBrowserDrag'
 import { useCanvasBrowserFocusParking } from './useCanvasBrowserFocusParking'
 
-const COMPACT_HEADER_WIDTH = 256
+// Preserve full button targets when the expanded header exposes optional actions.
+const COMPACT_HEADER_WIDTH = 336
 const CONTEXT_ACTION_HEADER_WIDTH = 112
+const BOTH_CONTEXT_ACTIONS_HEADER_WIDTH = 132
 const TILE_BORDER_WIDTH = 1
 const REVEAL_BUTTON_WIDTH = 32
 
@@ -185,6 +187,14 @@ const revealFromLeadingEdge = computed(() => {
   const right = clip ? clip.x + clip.width : Math.min(canvasBounds.right.value, window.innerWidth)
   return browserBounds.right.value > right
 })
+const showInlineReveal = computed(
+  () =>
+    canReveal.value &&
+    roomForContextAction.value &&
+    (!compact.value ||
+      (revealFromLeadingEdge.value &&
+        (!canAttachStill.value || headerWidth.value >= BOTH_CONTEXT_ACTIONS_HEADER_WIDTH)))
+)
 const style = computed(() => ({
   left: `${tileBounds.value.x}px`,
   top: `${tileBounds.value.y}px`,
@@ -594,7 +604,7 @@ onScopeDispose(() => {
   >
     <div
       v-if="headerWidth >= REVEAL_BUTTON_WIDTH"
-      class="pointer-events-auto flex items-center gap-1 bg-panel px-2 data-[compact=true]:px-1"
+      class="pointer-events-auto flex items-center gap-1 bg-panel px-2 data-[compact=true]:px-1 [&_[data-slot=icon-button]]:shrink-0"
       :data-compact="compact"
       :style="headerStyle"
     >
@@ -646,7 +656,7 @@ onScopeDispose(() => {
           @picker="setPickerFromMenu"
         />
         <IconButton
-          v-if="canReveal && roomForContextAction && (!compact || revealFromLeadingEdge)"
+          v-if="showInlineReveal"
           label="Bring browser into view"
           size="sm"
           :class="{ '-order-1': revealFromLeadingEdge }"

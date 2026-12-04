@@ -20,13 +20,36 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   })
   await page.addInitScript(() => {
     let nextCallback = 1
+    const callbacks = new Map<number, (event: { payload: 'ready' }) => void>()
+    const statusCallbacks = new Map<string, number>()
+    const record = Reflect.get(window, 'ownedNativeBrowserCall') as (
+      command: string,
+      args: unknown
+    ) => Promise<unknown>
     Object.defineProperty(window, '__TAURI_INTERNALS__', {
       value: {
         metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
         convertFileSrc: (filePath: string) => filePath,
-        invoke: Reflect.get(window, 'ownedNativeBrowserCall'),
-        transformCallback: () => nextCallback++,
-        unregisterCallback: () => null,
+        async invoke(
+          command: string,
+          args?: { event?: string; handler?: number; session?: string; placement?: unknown }
+        ) {
+          const result = await record(command, args)
+          if (command === 'plugin:event|listen' && args?.event && args.handler !== undefined) {
+            statusCallbacks.set(args.event, args.handler)
+          }
+          if (command === 'canvas_browser_sync' && args?.session && args.placement) {
+            const id = statusCallbacks.get(`canvas-browser-status:${args.session}`)
+            if (id !== undefined) callbacks.get(id)?.({ payload: 'ready' })
+          }
+          return result
+        },
+        transformCallback(callback: (event: { payload: 'ready' }) => void) {
+          const id = nextCallback++
+          callbacks.set(id, callback)
+          return id
+        },
+        unregisterCallback: (id: number) => callbacks.delete(id),
         runCallback: () => null
       }
     })
@@ -117,6 +140,32 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
       command: 'canvas_browser_action',
       args: expect.objectContaining({ action: 'reload' })
     })
+
+  // A loaded tile can expose both a still attachment and a way to reveal the full browser.
+  await panUnderInspector(112)
+  const attach = page.getByRole('button', { name: 'Attach browser still to Chat' })
+  await expect(attach).toBeVisible()
+  expect((await attach.boundingBox())?.width).toBeGreaterThanOrEqual(28)
+  await expect
+    .poll(() =>
+      pause.evaluate((button) => {
+        const { right, top, height } = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint(right - 3, top + height / 2))
+      })
+    )
+    .toBe(true)
+  await more.click()
+  await expect(page.getByRole('menuitem', { name: 'Bring browser into view' })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  // Wider clipped strips still need the menu while the expanded controls cannot fit.
+  for (const width of [260, 328]) {
+    await panUnderInspector(width)
+    await expect(more).toBeVisible()
+    await pause.click({ trial: true })
+  }
+  await more.click()
+  await page.getByRole('menuitem', { name: 'Reload browser', exact: true }).click()
 
   await panUnderInspector(64)
   await expect(more).toBeHidden()
