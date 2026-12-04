@@ -263,7 +263,7 @@ impl DocumentHtml {
         let error = "Local HTML previews use the approved document folder.";
         let relative = address
             .trim()
-            .strip_prefix("./")
+            .strip_prefix(selection.address_prefix.as_str())
             .filter(|value| !value.is_empty() && value.len() <= 4096)
             .ok_or(error)?;
         decode_path(relative.split(['?', '#']).next().unwrap_or_default())?;

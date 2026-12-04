@@ -270,6 +270,17 @@ fn parent_canvas_tile_grant_is_independent_of_the_dock_grant() {
         second.route
     );
     assert_ne!(first.route, second.route);
+    let attached = canvas.get("canvas-a").unwrap();
+    let same_folder = "../Shared%20Site/parent.html?fixture=2#heading";
+    let target = attached.approved_target(same_folder).unwrap();
+    assert_eq!(attached.address(&target).as_deref(), Some(same_folder));
+    assert_eq!(second.resource(&target).unwrap(), Path::new("parent.html"));
+    assert!(attached
+        .approved_target("./Shared%20Site/parent.html")
+        .is_err());
+    assert!(attached
+        .approved_target("../Unselected/parent.html")
+        .is_err());
     canvas.close("canvas-a");
 
     let file = Path::new("parent.html");
