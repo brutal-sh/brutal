@@ -27,10 +27,13 @@ export function createComponentBridge(
       ),
     createInstanceFromComponent: components.createInstanceFromComponent,
     detachInstance: () => components.detachInstance(selection.getSelectedNode()),
-    focusComponent: (componentId: string) =>
-      components.focusComponent(componentId, pages.switchPage),
+    async focusComponent(componentId: string) {
+      await components.focusComponent(componentId, pages.switchPage)
+    },
     goToMainComponent: () =>
       components.goToMainComponent(selection.getSelectedNode(), pages.switchPage),
+    returnToComponentInstance: () => components.returnToComponentInstance(pages.switchPage),
+    dismissComponentReturn: components.dismissComponentReturn,
     getComponentSetPropertyDefs: components.getComponentSetPropertyDefs,
     createSlot: () => components.createSlot(selection.getSelectedNodes()),
     convertToSlot: components.convertToSlot,

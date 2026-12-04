@@ -130,6 +130,8 @@
   "missingStyle": "缺失样式 ({id})",
   "selectedCount": "已选择 {count} 个",
   "goToMainComponent": "转到主组件",
+  "returnToInstance": "返回实例",
+  "dismissReturnToInstance": "关闭返回实例选项",
   "sampleScreenColor": "从屏幕选取颜色",
   "sampleScreenColorFailed": "取色失败",
   "sampleScreenColorUnavailable": "此浏览器不支持屏幕取色。",

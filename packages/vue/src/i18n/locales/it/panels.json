@@ -110,6 +110,8 @@
   "missingStyle": "Stile mancante ({id})",
   "selectedCount": "{count} selezionati",
   "goToMainComponent": "Vai al componente principale",
+  "returnToInstance": "Torna all’istanza",
+  "dismissReturnToInstance": "Nascondi il ritorno all’istanza",
   "sampleScreenColor": "Preleva colore dallo schermo",
   "sampleScreenColorFailed": "Contagocce non riuscito",
   "sampleScreenColorUnavailable": "Questo browser non consente di prelevare colori dallo schermo.",

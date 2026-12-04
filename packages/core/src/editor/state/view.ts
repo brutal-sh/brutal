@@ -28,6 +28,7 @@ export function createDefaultEditorViewState(pageId: string): EditorViewState {
     panY: 0,
     zoom: 1,
     navigation: { phase: 'idle', generation: 0, lastInputAt: 0 },
+    componentReturn: null,
     renderVersion: 0,
     textSelectionVersion: 0,
     enteredContainerId: null,

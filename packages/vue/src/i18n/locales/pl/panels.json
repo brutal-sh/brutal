@@ -110,6 +110,8 @@
   "missingStyle": "Brakujący styl ({id})",
   "selectedCount": "Zaznaczono: {count}",
   "goToMainComponent": "Przejdź do głównego komponentu",
+  "returnToInstance": "Wróć do instancji",
+  "dismissReturnToInstance": "Ukryj powrót do instancji",
   "sampleScreenColor": "Pobierz kolor z ekranu",
   "sampleScreenColorFailed": "Pipeta nie zadziałała",
   "sampleScreenColorUnavailable": "Ta przeglądarka nie obsługuje pobierania kolorów z ekranu.",

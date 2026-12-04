@@ -125,6 +125,8 @@
   "missingStyle": "不明なスタイル ({id})",
   "selectedCount": "{count} 個を選択",
   "goToMainComponent": "メインコンポーネントに移動",
+  "returnToInstance": "インスタンスに戻る",
+  "dismissReturnToInstance": "インスタンスに戻る操作を閉じる",
   "sampleScreenColor": "画面から色を取得",
   "sampleScreenColorFailed": "スポイトに失敗しました",
   "sampleScreenColorUnavailable": "このブラウザーでは画面から色を取得できません。",

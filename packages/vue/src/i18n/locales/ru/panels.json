@@ -130,6 +130,8 @@
   "missingStyle": "Недоступный стиль ({id})",
   "selectedCount": "Выбрано: {count}",
   "goToMainComponent": "Перейти к главному компоненту",
+  "returnToInstance": "Вернуться к экземпляру",
+  "dismissReturnToInstance": "Скрыть возврат к экземпляру",
   "sampleScreenColor": "Выбрать цвет с экрана",
   "sampleScreenColorFailed": "Ошибка пипетки",
   "sampleScreenColorUnavailable": "Этот браузер не поддерживает выбор цвета с экрана.",

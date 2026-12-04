@@ -110,6 +110,8 @@
   "missingStyle": "Style manquant ({id})",
   "selectedCount": "{count} sélectionnés",
   "goToMainComponent": "Aller au composant principal",
+  "returnToInstance": "Revenir à l’instance",
+  "dismissReturnToInstance": "Masquer le retour à l’instance",
   "sampleScreenColor": "Prélever une couleur à l’écran",
   "sampleScreenColorFailed": "Échec de la pipette",
   "sampleScreenColorUnavailable": "Ce navigateur ne permet pas de prélever les couleurs de l’écran.",

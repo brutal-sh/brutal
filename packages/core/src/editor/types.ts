@@ -189,6 +189,14 @@ export interface EditorViewState {
   panY: number
   zoom: number
   navigation: NavigationState
+  componentReturn: {
+    instanceId: string
+    mainId: string
+    pageId: string
+    panX: number
+    panY: number
+    zoom: number
+  } | null
   renderVersion: number
   /** Bumped when the caret or selection of the text being edited moves, which changes nothing else. */
   textSelectionVersion: number

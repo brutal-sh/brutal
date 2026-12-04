@@ -110,6 +110,8 @@
   "missingStyle": "Fehlender Stil ({id})",
   "selectedCount": "{count} ausgewählt",
   "goToMainComponent": "Zur Hauptkomponente",
+  "returnToInstance": "Zur Instanz zurückkehren",
+  "dismissReturnToInstance": "Rückkehr zur Instanz ausblenden",
   "sampleScreenColor": "Farbe vom Bildschirm wählen",
   "sampleScreenColorFailed": "Pipette fehlgeschlagen",
   "sampleScreenColorUnavailable": "Dieser Browser unterstützt keine Bildschirmfarbauswahl.",

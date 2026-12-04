@@ -531,6 +531,8 @@ export const panelMessageDefaults = {
   missingStyle: params('Missing style ({id})'),
   selectedCount: params('{count} selected'),
   goToMainComponent: 'Go to main component',
+  returnToInstance: 'Return to instance',
+  dismissReturnToInstance: 'Dismiss return to instance',
 
   gap: 'Gap',
 

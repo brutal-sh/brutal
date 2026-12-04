@@ -125,6 +125,8 @@
   "missingStyle": "Estilo no disponible ({id})",
   "selectedCount": "{count} seleccionados",
   "goToMainComponent": "Ir al componente principal",
+  "returnToInstance": "Volver a la instancia",
+  "dismissReturnToInstance": "Ocultar la opción de volver a la instancia",
   "sampleScreenColor": "Elegir color de la pantalla",
   "sampleScreenColorFailed": "Error del cuentagotas",
   "sampleScreenColorUnavailable": "Este navegador no permite seleccionar colores de la pantalla.",
