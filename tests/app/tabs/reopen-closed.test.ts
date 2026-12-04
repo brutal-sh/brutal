@@ -18,6 +18,7 @@ import { clearTauriMocks, mockTauriIPC } from '#tests/helpers/tauri/mocks'
 
 test('reopens the saved local document on its last page and viewport after a real close', async () => {
   const path = '/tmp/Closed Tab QA.pen'
+  const otherPath = '/tmp/Closed Tab QA Sibling.pen'
   const original = new TextEncoder().encode(
     JSON.stringify({
       version: '2.26',
@@ -37,8 +38,10 @@ test('reopens the saved local document on its last page and viewport after a rea
   const reads: string[] = []
   await mockTauriIPC((command, args) => {
     if (command !== 'plugin:fs|read_file') throw new Error('No test filesystem watcher')
-    expect(args).toMatchObject({ path })
-    reads.push(path)
+    const requestedPath = Reflect.get(args ?? {}, 'path')
+    if (requestedPath !== path && requestedPath !== otherPath)
+      throw new Error('Unexpected document path')
+    reads.push(requestedPath)
     return original.buffer
   })
 
@@ -105,6 +108,23 @@ test('reopens the saved local document on its last page and viewport after a rea
     await reopenClosedTab()
     expect(getActiveStore()).toBe(restored)
     expect(reads).toEqual([path, path])
+
+    await closeTab(getActiveTabId())
+    await openFileFromPath(otherPath)
+    await closeTab(getActiveTabId())
+    await openFileFromPath(otherPath)
+    const manualTab = getActiveStore()
+    await reopenClosedTab()
+
+    expect(getActiveStore().getDocumentFilePath()).toBe(path)
+    expect(getActiveStore().state).toMatchObject({
+      currentPageId: 'detail',
+      zoom: 1.75,
+      panX: 85,
+      panY: -22
+    })
+    expect(getTabsSnapshot().some(({ store }) => store === manualTab)).toBe(true)
+    expect(reads).toEqual([path, path, otherPath, otherPath, path])
   } finally {
     stop()
     for (const tab of getTabsSnapshot()) {

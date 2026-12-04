@@ -15,7 +15,7 @@ import type { EditorStore } from '@/app/editor/session'
 import { notificationMessages } from '@/app/i18n/notifications'
 import { abortPending } from '@/app/runtime/deferred'
 import { toast } from '@/app/shell/ui'
-import type { DocumentView } from '@/app/tabs/closed'
+import { forgetClosedDocument, type DocumentView } from '@/app/tabs/closed'
 import { getTabForStore, switchTab, tabsRef } from '@/app/tabs/lifecycle'
 import { fileOpenCoordinator } from '@/app/tabs/open/coordinator'
 import { cacheOpenedFigCover, watchOpenedFigCover } from '@/app/tabs/open/cover'
@@ -224,7 +224,10 @@ async function loadFileOpening(
     await releaseOpeningTab(opening, { keepRecovery: restoresBackup })
     throw error
   } finally {
-    if (succeeded) load.complete()
+    if (succeeded) {
+      forgetClosedDocument(store.getDocumentFilePath())
+      load.complete()
+    }
     fileOpenCoordinator.remove(pendingOpen)
   }
 }

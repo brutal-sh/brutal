@@ -15,6 +15,11 @@ const MAX_CLOSED_DOCUMENTS = 20
 const closedDocuments: ClosedDocument[] = []
 let reopening = false
 
+export function forgetClosedDocument(path: string | null): void {
+  const index = closedDocuments.findIndex((entry) => entry.path === path)
+  if (index !== -1) closedDocuments.splice(index, 1)
+}
+
 /** Retain only the local file identity and view. A closed editor is always disposed. */
 export function rememberClosedDocument(store: EditorStore): void {
   if (!isTauri() || store.getStorageBinding() || store.state.preparation) return
@@ -22,8 +27,7 @@ export function rememberClosedDocument(store: EditorStore): void {
   if (!path || !WRITABLE_DOCUMENT_NAME.test(path)) return
 
   const { currentPageId, panX, panY, zoom } = store.state
-  const previous = closedDocuments.findIndex((entry) => entry.path === path)
-  if (previous !== -1) closedDocuments.splice(previous, 1)
+  forgetClosedDocument(path)
   closedDocuments.push({
     path,
     view: {
