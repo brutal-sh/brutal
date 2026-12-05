@@ -5,7 +5,7 @@ import {
   openBrowserFixture
 } from '#tests/helpers/tauri/browser/canvas-preview'
 
-test('closes Home browser import and keeps the editor reachable after switching tabs', async ({
+test('restores the dock page after switching tabs and clears it on explicit close', async ({
   page
 }) => {
   const { actions } = await openBrowserFixture(page, undefined, true)
@@ -13,7 +13,7 @@ test('closes Home browser import and keeps the editor reachable after switching 
   await home.getByRole('button', { name: 'Import from browser' }).click()
   const dock = page.getByRole('region', { name: 'Browser preview', exact: true })
   await expect(dock).toBeVisible()
-  const documentTab = page.getByRole('tab', { name: /untitled/i })
+  const documentTab = page.getByRole('tab', { name: /untitled/i }).first()
   await expect(documentTab).toHaveAttribute('aria-selected', 'true')
   await page.setViewportSize({ width: 560, height: 400 })
   const addressField = dock.getByRole('textbox', { name: 'Web address' })
@@ -37,13 +37,28 @@ test('closes Home browser import and keeps the editor reachable after switching 
 
   await page.getByRole('tab', { name: 'Home', exact: true }).click()
   await expect(home).toBeVisible()
+  await home.getByRole('button', { name: 'New design', exact: true }).first().click()
+  const toggleDock = page.getByRole('button', { name: 'Browser preview', exact: true })
+  await toggleDock.click()
+  await expect(addressField).toHaveValue('')
   await documentTab.click()
   await expect(documentTab).toHaveAttribute('aria-selected', 'true')
   await expect(dock).toBeHidden()
-  const canvas = page.getByTestId('canvas-element')
-  await expect(canvas).toBeVisible()
-  const bounds = await canvas.boundingBox()
-  if (!bounds) throw new Error('Editor canvas missing')
-  await canvas.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } })
-  await expect(canvas).toBeFocused()
+  await expect(page.getByTestId('canvas-element')).toBeVisible()
+
+  await toggleDock.click()
+  await expect
+    .poll(() => actions.filter(({ command }) => command === 'browser_preview_open'))
+    .toHaveLength(2)
+  await expect(addressField).toHaveValue(/127\.0\.0\.1:62832/)
+  const clearPage = dock.getByRole('button', { name: 'Close this page', exact: true })
+  await expect(clearPage).toBeEnabled()
+  await clearPage.click()
+  await expect(addressField).toHaveValue('')
+  await page.getByRole('tab', { name: 'Home', exact: true }).click()
+  await documentTab.click()
+  await toggleDock.click()
+  await expect(addressField).toHaveValue('')
+  await expect(clearPage).toBeHidden()
+  expect(actions.filter(({ command }) => command === 'browser_preview_open')).toHaveLength(2)
 })

@@ -14,6 +14,26 @@ export async function openBrowserFixture(
   await mockOfficialCloudDiscovery(page)
   const actions: { command: string; args: unknown }[] = []
   let holdInitialLoad = true
+  let dockURL: string | null = null
+  function dockCall(command: string, args: unknown) {
+    if (command === 'take_browser_preview_visits')
+      throw new Error('Fixture history connection failed')
+    if (args && typeof args === 'object') {
+      if (command === 'browser_preview_open' && 'url' in args && typeof args.url === 'string')
+        dockURL = args.url
+      if (command === 'browser_preview_action' && 'action' in args && args.action === 'close')
+        dockURL = null
+    }
+    if (dockURL && ['browser_preview_open', 'browser_preview_status'].includes(command))
+      return {
+        url: dockURL,
+        title: 'Local dock fixture',
+        width: 360,
+        height: 330,
+        captureAvailable: true
+      }
+    return null
+  }
   await page.exposeBinding('ownedNativeBrowserCall', (_, command: string, args: unknown) => {
     actions.push({ command, args })
     if (command === 'take_pending_open') return { queued: [], interrupted: [] }
@@ -38,17 +58,7 @@ export async function openBrowserFixture(
         action: null
       }
     }
-    if (startAtHome && command === 'take_browser_preview_visits')
-      throw new Error('Fixture history connection failed')
-    if (startAtHome && ['browser_preview_open', 'browser_preview_status'].includes(command))
-      return {
-        url: canvasBrowserFixtureAddress,
-        title: 'Local dock fixture',
-        width: 360,
-        height: 330,
-        captureAvailable: true
-      }
-    return null
+    return startAtHome ? dockCall(command, args) : null
   })
   await page.addInitScript(() => {
     let nextCallback = 1

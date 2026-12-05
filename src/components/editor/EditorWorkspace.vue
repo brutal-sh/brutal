@@ -11,6 +11,7 @@ import { useI18n } from '@open-pencil/vue/i18n'
 
 import { useAIChat } from '@/app/ai/chat/use'
 import {
+  browserPreviewPage,
   openBrowserExportKey,
   openCanvasBrowserSidebarKey,
   toggleBrowserPreviewKey,
@@ -118,11 +119,26 @@ watch(
       store.canvasBrowsers.closeSidebar()
   }
 )
+// The native child is torn down on tab switches. Only remote pages can outlive
+// this workspace; an exported file must be authorized again after switching tabs.
+const browserPage = browserPreviewPage(store)
+let localBrowserURL = ''
 const browserSession: BrowserPreviewSession = {
-  url: '',
+  get url() {
+    return localBrowserURL || browserPage.url
+  },
+  set url(value) {
+    localBrowserURL = value.startsWith('file:') ? value : ''
+    browserPage.url = /^https?:\/\//i.test(value) ? value : ''
+  },
+  get closing() {
+    return browserPage.closing
+  },
+  set closing(value) {
+    browserPage.closing = value
+  },
   preset: browserViewportPreferences.value.preset,
   zoom: browserViewportPreferences.value.zoom,
-  closing: Promise.resolve(),
   exportURLs: new Set<string>()
 }
 const codingMode = useLocalStorage('open-pen:browser-coding-mode', false)

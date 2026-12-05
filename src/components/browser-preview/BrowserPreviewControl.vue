@@ -370,12 +370,12 @@ onScopeDispose(() => {
     void bridge.dispose()
     return
   }
-  session.url =
-    clearingPage || status.value?.documentRelative ? '' : (status.value?.url ?? session.url)
+  const retainPage = !clearingPage && !status.value?.documentRelative
+  session.url = retainPage ? (status.value?.url ?? session.url) : ''
   session.closing = bridge
     .dispose()
     .then((snapshot) => {
-      if (snapshot && !snapshot.documentRelative) session.url = snapshot.url
+      if (retainPage && snapshot && !snapshot.documentRelative) session.url = snapshot.url
       return undefined
     })
     .catch((reason: unknown) =>
