@@ -240,11 +240,12 @@ function placementAfterReveal() {
     canvasOverlayObstacles(canvas)
   )
   if (
+    visibleBody &&
     canvasBounds.width.value > 0 &&
     canvasBounds.height.value > 0 &&
     lease.takeInitialWorktreeReveal() &&
     appPreferences.value.browser.autoFrameOnOpen &&
-    (!placement || placement === 'offscreen') &&
+    (!placement || placement === 'offscreen' || placement.clip) &&
     store.state.selectedIds.has(browser.id) &&
     bringBrowserIntoView()
   ) {
@@ -518,16 +519,17 @@ async function submitBrowserAddress(event: KeyboardEvent) {
 }
 
 function bringBrowserIntoView() {
+  // The pane preserves its center when a dock closes. Apply that resize before framing.
+  const { clientWidth, clientHeight } = canvas
+  store.setViewportSize(clientWidth, clientHeight)
+  store.resizePane(store.activePaneId.value, clientWidth, clientHeight, store.pan)
   const next = revealCanvasBrowser(
     browser,
-    view,
+    store.state,
     canvasViewportRect(canvas),
     canvasOverlayObstacles(canvas)
   )
   if (!next) return false
-  // The dock can resize the active canvas before the renderer reports its new viewport.
-  const { clientWidth, clientHeight } = canvas
-  store.setViewportSize(clientWidth, clientHeight)
   store.centerOn(
     (clientWidth / 2 - next.panX) / next.zoom,
     (clientHeight / 2 - next.panY) / next.zoom,
