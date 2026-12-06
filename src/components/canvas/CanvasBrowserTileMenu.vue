@@ -13,6 +13,7 @@ import { ref } from 'vue'
 
 import IconButton from '@/components/ui/button/IconButton.vue'
 import { useMenuUI } from '@/components/ui/menu/menu'
+import MenuScrollArea from '@/components/ui/menu/MenuScrollArea.vue'
 
 const { name, placed, canReveal, failed, picking, pickerDisabled } = defineProps<{
   name: string
@@ -58,45 +59,55 @@ function setOpen(value: boolean) {
     </DropdownMenuTrigger>
     <DropdownMenuPortal>
       <DropdownMenuContent align="end" :side-offset="4" :class="menu.content">
-        <DropdownMenuLabel :class="menu.label">{{ name }}</DropdownMenuLabel>
-        <DropdownMenuItem v-if="sidebarAvailable" :class="menu.item" @select="emit('openSidebar')">
-          Open in sidebar
-        </DropdownMenuItem>
-        <DropdownMenuItem :class="menu.item" @select="emit('present')">
-          Present browser
-        </DropdownMenuItem>
-        <template v-if="wasPlaced">
-          <DropdownMenuCheckboxItem
+        <MenuScrollArea>
+          <DropdownMenuLabel :class="menu.label">{{ name }}</DropdownMenuLabel>
+          <DropdownMenuItem
+            v-if="sidebarAvailable"
             :class="menu.item"
-            :model-value="wasPicking"
-            :disabled="pickerDisabled"
-            @select="emit('picker', !wasPicking)"
+            @select="emit('openSidebar')"
           >
-            Drag an element to the canvas
-            <DropdownMenuItemIndicator>
-              <icon-lucide-check :class="menu.icon" />
-            </DropdownMenuItemIndicator>
-          </DropdownMenuCheckboxItem>
-          <DropdownMenuItem :class="menu.item" @select="emit('navigate', 'back')">
-            Go back
+            Open in sidebar
           </DropdownMenuItem>
-          <DropdownMenuItem :class="menu.item" @select="emit('navigate', 'forward')">
-            Go forward
+          <DropdownMenuItem :class="menu.item" @select="emit('present')">
+            Present browser
           </DropdownMenuItem>
-          <DropdownMenuItem v-if="addressEditable" :class="menu.item" @select="emit('editAddress')">
-            Edit browser address
+          <template v-if="wasPlaced">
+            <DropdownMenuCheckboxItem
+              :class="menu.item"
+              :model-value="wasPicking"
+              :disabled="pickerDisabled"
+              @select="emit('picker', !wasPicking)"
+            >
+              Drag an element to the canvas
+              <DropdownMenuItemIndicator>
+                <icon-lucide-check :class="menu.icon" />
+              </DropdownMenuItemIndicator>
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuItem :class="menu.item" @select="emit('navigate', 'back')">
+              Go back
+            </DropdownMenuItem>
+            <DropdownMenuItem :class="menu.item" @select="emit('navigate', 'forward')">
+              Go forward
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              v-if="addressEditable"
+              :class="menu.item"
+              @select="emit('editAddress')"
+            >
+              Edit browser address
+            </DropdownMenuItem>
+            <DropdownMenuItem :class="menu.item" @select="emit('navigate', 'reload')">
+              {{ failed ? 'Retry failed browser page' : 'Reload browser' }}
+            </DropdownMenuItem>
+          </template>
+          <DropdownMenuItem
+            v-if="!wasPlaced || couldReveal"
+            :class="menu.item"
+            @select="emit('reveal')"
+          >
+            Bring browser into view
           </DropdownMenuItem>
-          <DropdownMenuItem :class="menu.item" @select="emit('navigate', 'reload')">
-            {{ failed ? 'Retry failed browser page' : 'Reload browser' }}
-          </DropdownMenuItem>
-        </template>
-        <DropdownMenuItem
-          v-if="!wasPlaced || couldReveal"
-          :class="menu.item"
-          @select="emit('reveal')"
-        >
-          Bring browser into view
-        </DropdownMenuItem>
+        </MenuScrollArea>
       </DropdownMenuContent>
     </DropdownMenuPortal>
   </DropdownMenuRoot>

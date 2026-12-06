@@ -348,6 +348,70 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   })
 })
 
+test('scrolls to the final compact browser action inside the menu', async ({ page }) => {
+  const { actions, finishInitialLoad } = await openBrowserFixture(page)
+  finishInitialLoad()
+  await page.setViewportSize({ width: 560, height: 400 })
+  await page.evaluate(
+    (entry) => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('Editor unavailable')
+      store.graph.createNode('FRAME', store.state.currentPageId, {
+        name: 'Compact browser',
+        x: 0,
+        y: 0,
+        width: 154,
+        height: 102,
+        fills: [],
+        pluginData: [entry]
+      })
+      store.centerOn(77, 32, 1)
+      store.requestRender()
+    },
+    pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl, address)
+  )
+
+  await page.getByRole('button', { name: 'Open browser', exact: true }).click()
+  await page.clock.runFor(400)
+  await expect
+    .poll(() =>
+      actions.some(
+        ({ command, args }) =>
+          command === 'canvas_browser_sync' &&
+          args &&
+          typeof args === 'object' &&
+          'placement' in args &&
+          !!args.placement
+      )
+    )
+    .toBe(true)
+  const more = page.getByRole('button', { name: 'More browser actions', exact: true })
+  await more.press('Enter')
+  const browserMenu = page.getByRole('menu')
+  const reload = browserMenu.getByRole('menuitem', { name: 'Reload browser' })
+  await expect(reload).toBeVisible()
+  await page.keyboard.press('End')
+  await expect(reload).toBeFocused()
+  await expect
+    .poll(() =>
+      reload.evaluate((item) => {
+        const menu = item.closest('[role="menu"]')
+        if (!menu) return false
+        const action = item.getBoundingClientRect()
+        const bounds = menu.getBoundingClientRect()
+        return action.top >= bounds.top && action.bottom <= Math.min(bounds.bottom, innerHeight)
+      })
+    )
+    .toBe(true)
+  await page.keyboard.press('Enter')
+  await expect
+    .poll(() => actions)
+    .toContainEqual({
+      command: 'canvas_browser_action',
+      args: expect.objectContaining({ action: 'reload' })
+    })
+})
+
 test('keeps sidebar viewport choices with the browser that owns them', async ({ page }) => {
   const { actions, finishInitialLoad } = await openBrowserFixture(page)
   finishInitialLoad()
