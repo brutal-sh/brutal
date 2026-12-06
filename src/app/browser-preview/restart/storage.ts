@@ -1,10 +1,10 @@
-import { invoke } from '@tauri-apps/api/core'
+import type { invoke } from '@tauri-apps/api/core'
 import * as v from 'valibot'
 
 import { hashNativeSource } from '@/app/document/io/source/native'
 
-import { BROWSER_HISTORY_STORAGE_KEY, parseBrowserHistory } from './history/model'
-import { previewURL } from './schema'
+import { BROWSER_HISTORY_STORAGE_KEY, parseBrowserHistory } from '../history/model'
+import { previewURL } from '../schema'
 
 const storageKey = 'open-pen:browser-dock-restart-v1'
 const maxRecords = 32

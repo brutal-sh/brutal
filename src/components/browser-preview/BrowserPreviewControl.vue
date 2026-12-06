@@ -28,7 +28,7 @@ import {
   forgetDockRestart,
   registerDockRestartCheckpoint,
   savedDockRestart
-} from '@/app/browser-preview/restart'
+} from '@/app/browser-preview/restart/storage'
 import type { PreviewSearchEngine } from '@/app/browser-preview/schema'
 import type { WorktreePreviewAttachment } from '@/app/browser-preview/worktrees/attach'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'

@@ -1,4 +1,4 @@
-import { checkpointDockRestart } from '@/app/browser-preview/restart'
+import { checkpointDockRestart } from '@/app/browser-preview/restart/storage'
 import { prepareForClose } from '@/app/tabs'
 
 /** Shared approval so the window close handler and the Quit item cannot prompt twice. */

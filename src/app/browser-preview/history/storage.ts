@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { useEventListener } from '@vueuse/core'
 import * as v from 'valibot'
 
-import { forgetDockRestartVisits } from '../restart'
+import { forgetDockRestartVisits } from '../restart/storage'
 import { BROWSER_HISTORY_STORAGE_KEY } from './model'
 import { browserHistoryGenerationSchema } from './schema'
 import { createBrowserHistoryState } from './state'

@@ -12,7 +12,7 @@ import { validateExtractedPage, type ExtractedPage } from './dom/schema'
 import { nativePreviewViewport } from './layout'
 import type { BrowserPickerNative } from './picker/controller'
 import { validateBrowserPicker } from './picker/schema'
-import { captureDockRestart, saveDockRestart, type DockRestartHistory } from './restart'
+import { captureDockRestart, saveDockRestart, type DockRestartHistory } from './restart/storage'
 import { captureBytes, previewStatusSchema } from './schema'
 import type { PreviewAction, PreviewPreset, PreviewStatus } from './schema'
 
@@ -159,14 +159,16 @@ export function createBrowserPreviewNative(
         const history =
           !opened && restart?.entries[restart.index]?.url === url ? restart : undefined
         restart = undefined
+        const options: {
+          url: string
+          dockSession?: string
+          restartHistory?: DockRestartHistory
+        } & NonNullable<ReturnType<typeof nativePreviewViewport>> = { url, ...requireBounds() }
+        if (id) options.dockSession = id
+        if (history) options.restartHistory = history
         const status = v.parse(
           previewStatusSchema,
-          await callNative('browser_preview_open', {
-            url,
-            ...requireBounds(),
-            ...(id ? { dockSession: id } : {}),
-            ...(history ? { restartHistory: history } : {})
-          })
+          await callNative('browser_preview_open', options)
         )
         opened = true
         activeDocumentHTML = undefined
