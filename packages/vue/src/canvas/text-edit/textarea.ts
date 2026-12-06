@@ -30,15 +30,6 @@ export function createHiddenTextArea() {
   return textarea
 }
 
-export function focusTextAreaOnCanvasPointerDown(
-  textareaRef: ShallowRef<HTMLTextAreaElement | null>,
-  store: Editor
-) {
-  if (store.state.editingTextId && textareaRef.value) {
-    requestAnimationFrame(() => textareaRef.value?.focus())
-  }
-}
-
 export function useTextEditingSession({
   store,
   textareaRef,

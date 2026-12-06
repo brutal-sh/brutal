@@ -30,7 +30,23 @@ test('an active text edit follows its renderer when switching document tabs', as
   await expect
     .poll(() => page.evaluate(() => !!window.openPencil?.getStore?.().textEditor?.getCaretRect()))
     .toBe(true)
+  await page.evaluate(() => {
+    document.addEventListener(
+      'mousedown',
+      (event) => {
+        if (!(event.target instanceof HTMLCanvasElement)) return
+        event.target.dataset.textFocusOnMouseDown = String(
+          document.activeElement?.hasAttribute('data-canvas-text-input') ?? false
+        )
+      },
+      { once: true }
+    )
+  })
   await canvas.click(130, 125)
+  await expect(page.getByTestId('canvas-element')).toHaveAttribute(
+    'data-text-focus-on-mouse-down',
+    'true'
+  )
   await expect(input).toBeFocused()
   await page.keyboard.press('End')
   await page.keyboard.insertText(' continued')

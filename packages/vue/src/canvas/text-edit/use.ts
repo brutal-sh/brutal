@@ -8,11 +8,7 @@ import { createCaretBlink, createTextCompositionHandlers, createTextEditActions 
 import { createTextFormattingActions } from './formatting'
 import { createTextKeyDownHandler } from './keyboard'
 import { createTextListActions } from './paragraphs'
-import {
-  CANVAS_TEXT_DELETE,
-  focusTextAreaOnCanvasPointerDown,
-  useTextEditingSession
-} from './textarea'
+import { CANVAS_TEXT_DELETE, useTextEditingSession } from './textarea'
 
 /**
  * Bridges DOM text input and the editor's canvas text-editing model.
@@ -93,9 +89,13 @@ export function useTextEdit(
     deleteText(node, false)
     resetBlink()
   })
-  useEventListener(canvasRef, 'mousedown', () =>
-    focusTextAreaOnCanvasPointerDown(textareaRef, store)
-  )
+  useEventListener(canvasRef, 'mousedown', (event) => {
+    const textarea = textareaRef.value
+    if (event.button !== 0 || !store.state.editingTextId || !textarea) return
+    // Keep the native mousedown default from focusing the canvas over the text input.
+    event.preventDefault()
+    textarea.focus({ preventScroll: true })
+  })
 
   useTextEditingSession({
     store,
