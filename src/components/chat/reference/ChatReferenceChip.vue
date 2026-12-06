@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 
 import { useAIMessages } from '@open-pencil/vue/i18n'
 
 import type { ChatReference } from '@/app/ai/chat/references/link'
 import { openReference, resolveReference } from '@/app/ai/chat/references/resolve'
 import { foundSkills } from '@/app/ai/skills/library'
-import { getActiveEditorStoreOrNull, useActiveEditorStoreRef } from '@/app/editor/active-store'
+import {
+  getActiveEditorStoreOrNull,
+  useActiveEditorStoreRef,
+  type EditorStore
+} from '@/app/editor/active-store'
 import { notificationMessages } from '@/app/i18n/notifications'
 import { toast } from '@/app/shell/ui'
 import { CHAT_NODES_LIVE } from '@/components/chat/tool/context'
@@ -41,15 +45,28 @@ const label = computed(() =>
     : ai.value.showNodeOnCanvas({ name: resolved.value.name })
 )
 
-/** Pointing at a layer's chip outlines the layer on the canvas, as the layers panel does. */
-function hover(on: boolean) {
-  const store = getActiveEditorStoreOrNull()
+let highlighted: { store: EditorStore; id: string } | null = null
+
+/** Pointing at a layer's chip outlines the layer on the canvas. */
+function highlight() {
+  const store = activeStore.value
   if (!store || reference.kind !== 'node' || !resolved.value.present) return
-  if (on) store.setHoveredNode(reference.id)
-  else if (store.state.hoveredNodeId === reference.id) store.setHoveredNode(null)
+  highlighted = { store, id: reference.id }
+  store.setHoveredNode(reference.id)
 }
 
-onBeforeUnmount(() => hover(false))
+function clearHighlight() {
+  const previous = highlighted
+  highlighted = null
+  if (previous && previous.store.state.hoveredNodeId === previous.id)
+    previous.store.setHoveredNode(null)
+}
+
+watch(
+  [activeStore, () => reference.kind, () => reference.id, () => resolved.value.present],
+  clearHighlight
+)
+onBeforeUnmount(clearHighlight)
 
 async function open() {
   const store = getActiveEditorStoreOrNull()
@@ -79,8 +96,8 @@ async function open() {
     :data-reference-kind="reference.kind"
     data-slot="chat-reference"
     @click="interactive && void open()"
-    @pointerenter="hover(true)"
-    @pointerleave="hover(false)"
+    @pointerenter="highlight"
+    @pointerleave="clearHighlight"
   >
     <component
       :is="sceneNodeIcon(resolved.node)"

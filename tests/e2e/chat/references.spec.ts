@@ -43,6 +43,15 @@ test('@ inserts a layer as a chip that the reply shows and that selects the laye
   await expect
     .poll(() => page.evaluate(() => [...(window.openPencil?.getStore?.().state.selectedIds ?? [])]))
     .toEqual([heroId])
+
+  await replied.hover()
+  const hoveredLayer = () =>
+    page.evaluate(() => window.openPencil?.getStore?.().state.hoveredNodeId)
+  await expect.poll(hoveredLayer).toBe(heroId)
+  // An agent or another editor surface can remove the target while the pointer stays on its link.
+  await page.evaluate(() => window.openPencil?.getStore?.().deleteSelected())
+  await expect(replied).toBeDisabled()
+  await expect.poll(hoveredLayer).toBeNull()
 })
 
 test('legacy chat references still focus their canvas node', async ({ configuredChat: chat }) => {
