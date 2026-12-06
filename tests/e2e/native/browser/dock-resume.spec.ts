@@ -76,7 +76,9 @@ it('restores a scrolled dock page and its native history, then clears both on pa
       }
       </script>`)
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  await new Promise<void>((resolve) => {
+    server.listen(0, '127.0.0.1', resolve)
+  })
   try {
     const address = server.address()
     if (!address || typeof address === 'string') throw new Error('Missing dock fixture address')
