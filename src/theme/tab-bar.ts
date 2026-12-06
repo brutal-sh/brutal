@@ -1,6 +1,7 @@
 const tabBarTheme = {
   slots: {
     root: 'flex h-9 shrink-0 items-end border-b border-border bg-canvas data-[macos=true]:pl-[88px]',
+    navigation: 'flex h-full min-w-0 items-end',
     // Sized by its tabs until the bar runs out of room; then it scrolls and fades the clipped side.
     scroller:
       'scrollbar-none h-full min-w-0 scroll-px-8 overflow-x-auto data-overflow-end:mask-r-from-[calc(100%-2rem)] data-overflow-start:mask-l-from-[calc(100%-2rem)]',
@@ -26,6 +27,7 @@ const tabBarTheme = {
       true: {},
       false: {
         root: 'inline-flex h-[42px] w-max max-w-full min-w-0 items-center gap-1 rounded-[20px] border border-island-border bg-panel px-2',
+        navigation: 'h-7 items-center gap-1',
         scroller: 'h-7',
         list: 'items-center gap-1',
         item: 'h-7 rounded-full border-r-0 pr-1',

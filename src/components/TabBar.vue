@@ -22,6 +22,8 @@ const { isMobile } = useViewportKind()
 const { class: className } = defineProps<{ class?: HTMLAttributes['class'] }>()
 
 const { tabs, activeTabId, switchTab, moveDocumentTab, closeTab } = useTabsStore()
+const home = computed(() => tabs.value.find((tab) => tab.isHome))
+const documents = computed(() => tabs.value.filter((tab) => !tab.isHome))
 const tabBarStyles = tv(tabBarTheme)
 const baseStyles = computed(() => tabBarStyles({ mobile: isMobile.value }))
 
@@ -68,8 +70,8 @@ function createNewTab(event: MouseEvent): void {
   createTab()
 }
 
-function onMiddleClick(e: MouseEvent, tabId: string, isHome: boolean) {
-  if (e.button === 1 && !isHome) {
+function onMiddleClick(e: MouseEvent, tabId: string) {
+  if (e.button === 1) {
     e.preventDefault()
     void closeTab(tabId)
   }
@@ -92,63 +94,76 @@ function onClose(e: MouseEvent, tabId: string) {
     :class="baseStyles.root({ class: normalizeClass(className) })"
   >
     <WorkspaceMenu v-if="!isMobile" />
-    <div
-      ref="scroller"
-      :class="baseStyles.scroller()"
-      :data-overflow-start="overflowStart || undefined"
-      :data-overflow-end="overflowEnd || undefined"
-      @pointermove="reorder.track"
-      @pointerup="reorder.finish"
-      @pointercancel="reorder.cancelPointer"
-      @lostpointercapture="reorder.cancelPointer"
-    >
-      <TabsList :class="baseStyles.list()">
-        <div
-          v-for="tab in tabs"
-          :key="tab.id"
-          data-slot="tab-item"
-          :data-document-tab-id="tab.isHome ? undefined : tab.id"
-          :data-tab-dragging="draggingId === tab.id || undefined"
-          :data-tab-drop="dropTarget?.tabId === tab.id ? dropTarget.position : undefined"
-          :data-active="tab.isActive || undefined"
-          :class="tabBarStyles({ active: tab.isActive, home: tab.isHome, mobile: isMobile }).item()"
-          @mousedown="onMiddleClick($event, tab.id, tab.isHome)"
+    <TabsList :class="baseStyles.navigation()">
+      <div
+        v-if="home"
+        :class="tabBarStyles({ active: home.isActive, home: true, mobile: isMobile }).item()"
+      >
+        <TabsTrigger
+          :value="home.id"
+          data-test-id="tabbar-tab"
+          :class="tabBarStyles({ active: home.isActive, home: true, mobile: isMobile }).trigger()"
+          :aria-label="files.home"
+          :data-active="home.isActive || undefined"
         >
-          <TabsTrigger
-            :value="tab.id"
-            data-test-id="tabbar-tab"
-            :class="
-              tabBarStyles({ active: tab.isActive, home: tab.isHome, mobile: isMobile }).trigger()
-            "
-            :aria-label="tab.isHome ? files.home : undefined"
+          <icon-lucide-house :class="baseStyles.icon()" />
+        </TabsTrigger>
+      </div>
+      <div
+        ref="scroller"
+        data-slot="document-tab-scroller"
+        :class="baseStyles.scroller()"
+        :data-overflow-start="overflowStart || undefined"
+        :data-overflow-end="overflowEnd || undefined"
+        @pointermove="reorder.track"
+        @pointerup="reorder.finish"
+        @pointercancel="reorder.cancelPointer"
+        @lostpointercapture="reorder.cancelPointer"
+      >
+        <div :class="baseStyles.list()">
+          <div
+            v-for="tab in documents"
+            :key="tab.id"
+            data-slot="tab-item"
+            :data-document-tab-id="tab.id"
+            :data-tab-dragging="draggingId === tab.id || undefined"
+            :data-tab-drop="dropTarget?.tabId === tab.id ? dropTarget.position : undefined"
             :data-active="tab.isActive || undefined"
-            :data-dirty="tab.isDirty || undefined"
-            @pointerdown="!tab.isHome && reorder.start($event, tab.id)"
+            :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).item()"
+            @mousedown="onMiddleClick($event, tab.id)"
           >
-            <icon-lucide-house v-if="tab.isHome" :class="baseStyles.icon()" />
-            <PreparationIndicator v-else-if="tab.isPreparing" :progress="tab.preparationProgress" />
-            <icon-lucide-file v-else-if="!tab.isHome" :class="baseStyles.icon()" />
-            <span v-if="!tab.isHome" :class="baseStyles.label()">{{ tab.name }}</span>
-            <Tip v-if="tab.isDirty" :label="files.unsavedChanges" side="bottom">
-              <span role="img" :aria-label="files.unsavedChanges" :class="baseStyles.dirtyDot()" />
-            </Tip>
-          </TabsTrigger>
-          <Tip v-if="!tab.isHome" :label="files.closeTab({ name: tab.name })" side="bottom">
-            <button
-              type="button"
-              data-test-id="tabbar-close"
-              :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).close()"
+            <TabsTrigger
+              :value="tab.id"
+              data-test-id="tabbar-tab"
+              :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).trigger()"
               :data-active="tab.isActive || undefined"
-              :aria-label="files.closeTab({ name: tab.name })"
-              tabindex="-1"
-              @click="onClose($event, tab.id)"
+              :data-dirty="tab.isDirty || undefined"
+              @pointerdown="reorder.start($event, tab.id)"
             >
-              <icon-lucide-x :class="baseStyles.closeIcon()" />
-            </button>
-          </Tip>
+              <PreparationIndicator v-if="tab.isPreparing" :progress="tab.preparationProgress" />
+              <icon-lucide-file v-else :class="baseStyles.icon()" />
+              <span :class="baseStyles.label()">{{ tab.name }}</span>
+              <Tip v-if="tab.isDirty" :label="files.unsavedChanges" side="bottom">
+                <span role="img" :aria-label="files.unsavedChanges" :class="baseStyles.dirtyDot()" />
+              </Tip>
+            </TabsTrigger>
+            <Tip :label="files.closeTab({ name: tab.name })" side="bottom">
+              <button
+                type="button"
+                data-test-id="tabbar-close"
+                :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).close()"
+                :data-active="tab.isActive || undefined"
+                :aria-label="files.closeTab({ name: tab.name })"
+                tabindex="-1"
+                @click="onClose($event, tab.id)"
+              >
+                <icon-lucide-x :class="baseStyles.closeIcon()" />
+              </button>
+            </Tip>
+          </div>
         </div>
-      </TabsList>
-    </div>
+      </div>
+    </TabsList>
     <!-- Sits beside the hidden tabs; it keeps its width when it switches sides, so the overflow never flips back.
          Pointer affordance only: arrow keys move between tabs and the active tab scrolls into view. -->
     <button
