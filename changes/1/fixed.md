@@ -80,3 +80,4 @@
 - Limit how long a stalled font provider can delay opening a document on desktop.
 - Cancel an editable browser drag with Escape without importing the element when the mouse is released.
 - Preserve the exact case of custom model IDs entered in AI setup and model settings.
+- Find pnpm-managed Node.js when starting an npm worktree preview from the macOS app.

@@ -16,6 +16,8 @@ pub fn candidate_dirs() -> Vec<PathBuf> {
     // there instead of a HOME set by Unix-style tools.
     if let Some(home) = std::env::home_dir() {
         dirs.push(home.join(".bun/bin"));
+        #[cfg(target_os = "macos")]
+        dirs.push(home.join("Library/pnpm"));
         dirs.push(home.join(".local/bin"));
         dirs.push(home.join(".npm-global/bin"));
         dirs.push(home.join(".volta/bin"));
