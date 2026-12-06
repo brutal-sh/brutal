@@ -641,23 +641,6 @@ onScopeDispose(() => {
             browser.name
           }}</span>
         </Tip>
-        <CanvasBrowserTileMenu
-          v-if="compact && !docked && (live || canOpenSidebar)"
-          :name="browser.name"
-          :placed="placed"
-          :can-reveal="canReveal"
-          :sidebar-available="canOpenSidebar"
-          :address-editable="!local"
-          @open-sidebar="openBrowserInSidebar"
-          @present="presentBrowser"
-          @edit-address="editBrowserAddress"
-          :failed="failed"
-          :picking="drag.activeId.value === browser.id"
-          :picker-disabled="readOnly || failed"
-          @reveal="bringBrowserIntoView"
-          @navigate="navigate"
-          @picker="setPickerFromMenu"
-        />
         <IconButton
           v-if="showInlineReveal"
           label="Bring browser into view"
@@ -723,6 +706,23 @@ onScopeDispose(() => {
         >
           <icon-lucide-image-plus class="size-3.5" />
         </IconButton>
+        <CanvasBrowserTileMenu
+          v-if="compact && !docked && (live || canOpenSidebar)"
+          :name="browser.name"
+          :placed="placed"
+          :can-reveal="canReveal"
+          :sidebar-available="canOpenSidebar"
+          :address-editable="!local"
+          @open-sidebar="openBrowserInSidebar"
+          @present="presentBrowser"
+          @edit-address="editBrowserAddress"
+          :failed="failed"
+          :picking="drag.activeId.value === browser.id"
+          :picker-disabled="readOnly || failed"
+          @reveal="bringBrowserIntoView"
+          @navigate="navigate"
+          @picker="setPickerFromMenu"
+        />
         <IconButton
           v-if="compact && !docked"
           :label="live ? 'Pause' : 'Open browser'"
