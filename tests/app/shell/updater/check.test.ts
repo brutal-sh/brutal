@@ -4,6 +4,7 @@ import { useI18n } from '@open-pencil/vue/i18n'
 
 import { APP_RELEASE_VERSION } from '@/app/runtime/version'
 import { setShowUpdateWindow } from '@/app/settings/preferences/store'
+import { brutalReleaseNotesURL } from '@/app/shell/support/links'
 import { toast } from '@/app/shell/ui'
 import { checkForAppUpdate, scheduleStartupUpdateCheck } from '@/app/shell/updater/check'
 import {
@@ -107,7 +108,7 @@ describe('checkForAppUpdate', () => {
     expect(notice?.message).toBe(messages.value.upToDate)
     expect(notice?.action).toEqual({
       label: messages.value.fullReleaseNotes,
-      href: `https://github.com/brutal-sh/brutal-feedback/releases/tag/v${APP_RELEASE_VERSION}`
+      href: `https://github.com/brutal-sh/brutal/releases/tag/v${APP_RELEASE_VERSION}`
     })
   })
 
@@ -223,4 +224,15 @@ describe('checkForAppUpdate', () => {
       messages.value.checkFailed({ error: 'offline' })
     ])
   })
+})
+
+test.each([
+  ['0.16.0-beta.14', 'brutal-feedback'],
+  ['0.16.0-beta.26', 'brutal-feedback'],
+  ['0.16.0-beta.57', 'brutal'],
+  ['0.17.0-beta.4', 'brutal']
+])('release notes for %s point to the owning repository', (version, repo) => {
+  expect(brutalReleaseNotesURL(version)).toBe(
+    `https://github.com/brutal-sh/${repo}/releases/tag/v${version}`
+  )
 })
