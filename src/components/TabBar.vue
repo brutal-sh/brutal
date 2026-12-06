@@ -47,13 +47,25 @@ watch(
 // The active tab follows changes to the row width, even if the row was already overflowing.
 // Browsing the hidden tabs by scrolling alone keeps the user's scroll position.
 watch(
-  [viewportWidth, activeTabId, () => tabs.value.findIndex((tab) => tab.isActive), overflowing],
-  ([width], [previousWidth]) => {
-    scroller.value?.querySelector('[data-slot="tab-item"][data-active]')?.scrollIntoView({
-      block: 'nearest',
-      inline: 'nearest',
-      behavior: width === previousWidth && animationsEnabled.value ? 'smooth' : 'instant'
-    })
+  [viewportWidth, activeTabId, () => tabs.value.findIndex((tab) => tab.isActive), overflowing, draggingId],
+  () => {
+    const row = scroller.value
+    const active = row?.querySelector('[data-slot="tab-item"][data-active]')
+    if (!row || !active || draggingId.value) return
+
+    const bounds = active.getBoundingClientRect()
+    const rowBounds = row.getBoundingClientRect()
+    const start = bounds.left - rowBounds.left + row.scrollLeft
+    const end = start + bounds.width
+    const padding = Number.parseFloat(getComputedStyle(row).scrollPaddingLeft) || 0
+    const margin = Math.min(padding, Math.max(0, (row.clientWidth - bounds.width) / 2))
+    const minScroll = Math.max(0, end + margin - row.clientWidth)
+    const maxScroll = Math.max(0, start - margin)
+    const left = Math.min(Math.max(row.scrollLeft, minScroll), maxScroll)
+    if (left === row.scrollLeft) return
+
+    // Reveal the tab before WebKit can interrupt a smooth scroll when focus changes.
+    row.scrollTo({ left, behavior: 'instant' })
   },
   { flush: 'post' }
 )
