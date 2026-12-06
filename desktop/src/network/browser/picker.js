@@ -116,21 +116,17 @@ function controlPicker(command) {
       event.dataTransfer.effectAllowed = 'copy'
       dragged.started = true
     }
-    const pointerRelease = event => {
-      if (dragScope && !suspended && event.isTrusted && dragged?.started) {
-        const { clientX: x, clientY: y } = event
-        if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
-          drop = { x, y, viewportWidth: innerWidth, viewportHeight: innerHeight }
-      }
-      releaseDraggable()
-    }
     const dragEnd = event => {
-      if (event.dataTransfer?.dropEffect === 'copy') pointerRelease(event)
-      else {
-        // A cancelled native drag can end outside the browser without a pointer release.
-        if (!drop) dragged = null
-        releaseDraggable()
+      if (!dragScope || !event.isTrusted || !dragged?.started) return
+      // WebKit can deliver a pointer release outside the browser after Escape cancels the drag.
+      if (event.dataTransfer?.dropEffect !== 'copy') {
+        picker.stop()
+        return
       }
+      const { clientX: x, clientY: y } = event
+      if (!suspended && (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight))
+        drop = { x, y, viewportWidth: innerWidth, viewportHeight: innerHeight }
+      releaseDraggable()
     }
     const click = event => {
       if (suspended || (!picking && !selected) || !valid(event.target)) return
@@ -170,7 +166,7 @@ function controlPicker(command) {
     window.addEventListener('click', click, true)
     window.addEventListener('keydown', keydown, true)
     window.addEventListener('pointerdown', pointerDown, true)
-    window.addEventListener('pointerup', pointerRelease, true)
+    window.addEventListener('pointerup', releaseDraggable, true)
     window.addEventListener('dragstart', dragStart, true)
     window.addEventListener('dragend', dragEnd, true)
     window.addEventListener('scroll', draw, true)
@@ -229,7 +225,7 @@ function controlPicker(command) {
         window.removeEventListener('click', click, true)
         window.removeEventListener('keydown', keydown, true)
         window.removeEventListener('pointerdown', pointerDown, true)
-        window.removeEventListener('pointerup', pointerRelease, true)
+        window.removeEventListener('pointerup', releaseDraggable, true)
         window.removeEventListener('dragstart', dragStart, true)
         window.removeEventListener('dragend', dragEnd, true)
         releaseDraggable()

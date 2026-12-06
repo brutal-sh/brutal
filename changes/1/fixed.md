@@ -78,3 +78,4 @@
 - Save recovered Pen documents with ordinary text as editable .pen files.
 - OpenRouter requests identify Brutal and its website.
 - Limit how long a stalled font provider can delay opening a document on desktop.
+- Cancel an editable browser drag with Escape without importing the element when the mouse is released.
