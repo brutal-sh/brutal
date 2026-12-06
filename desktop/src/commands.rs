@@ -25,6 +25,8 @@ macro_rules! app_commands {
             crate::network::browser::exports::authorize_browser_export,
             crate::network::browser::exports::browser_preview_open_export,
             crate::network::browser::browser_preview_status,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::browser_preview_restart_position,
             crate::network::browser::browser_preview_picker,
             crate::network::browser::history::take_browser_preview_visits,
             crate::network::browser::history::clear_browser_preview_visits,

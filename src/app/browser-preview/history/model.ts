@@ -4,6 +4,7 @@ import * as v from 'valibot'
 import { browserHistorySchema, type BrowserHistoryEntry } from './schema'
 import { browserHistoryURL } from './url'
 
+export const BROWSER_HISTORY_STORAGE_KEY = 'open-pen:browser-history'
 export const MAX_BROWSER_HISTORY_ENTRIES = 50
 
 export function parseBrowserHistory(text: string): BrowserHistoryEntry[] {

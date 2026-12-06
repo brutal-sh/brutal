@@ -338,3 +338,41 @@ test('dock disposal cancels a screenshot before the queued status and close oper
     'close'
   ])
 })
+
+test('a saved dock position is offered only on the first matching native open', async () => {
+  const url = 'http://127.0.0.1:61872/orchid/second'
+  const other = 'http://127.0.0.1:61872/citrus/first'
+  const requests: Array<Parameters<typeof invoke>[1]> = []
+  const callNative: typeof invoke = async <T>(
+    command: string,
+    args?: Parameters<typeof invoke>[1]
+  ): Promise<T> => {
+    if (command === 'browser_preview_open') {
+      requests.push(args)
+      return { url, title: 'Orchid', width: 390, height: 600, captureAvailable: true } as T
+    }
+    return undefined as T
+  }
+  const viewport = () => ({
+    bounds: { x: 0, y: 0, width: 390, height: 600 },
+    zoom: 1,
+    viewport: { width: 390, height: 600 }
+  })
+  const preset = PREVIEW_PRESETS[0]
+  const first = createBrowserPreviewNative(viewport, callNative)
+  first.restoreRestart({ url, offset: [0, 740] })
+  await first.native.open(url, preset)
+  await first.native.open(url, preset)
+  const second = createBrowserPreviewNative(viewport, callNative)
+  second.restoreRestart({ url, offset: [0, 740] })
+  await second.native.open(other, preset)
+  await second.native.open(url, preset)
+
+  expect(requests.map((request) => request && 'restartScroll' in request)).toEqual([
+    true,
+    false,
+    false,
+    false
+  ])
+  expect(requests[0]).toMatchObject({ url, restartScroll: [0, 740] })
+})

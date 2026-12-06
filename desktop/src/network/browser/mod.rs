@@ -146,6 +146,7 @@ pub async fn browser_preview_open(
     zoom: Option<f64>,
     viewport: Option<viewport::Size>,
     dock_session: Option<String>,
+    restart_scroll: Option<[f64; 2]>,
 ) -> Result<PreviewStatus, String> {
     require_editor(webview.label())?;
     let target = exports::target(&url, app.config().build.dev_url.as_ref())?;
@@ -155,8 +156,16 @@ pub async fn browser_preview_open(
         .filter(|id| dock_resume::valid_id(id))
         .and_then(dock_resume::forget)
         .filter(|snapshot| snapshot.scroll.matches(&target));
+    #[cfg(target_os = "macos")]
+    let persisted_scroll = if snapshot.is_none() {
+        restart_scroll.and_then(|offset| {
+            dock_resume::Scroll::from_restart(&target, offset, app.config().build.dev_url.as_ref())
+        })
+    } else {
+        None
+    };
     #[cfg(not(target_os = "macos"))]
-    let _ = dock_session;
+    let _ = (dock_session, restart_scroll);
     open_target(
         &app,
         &webview,
@@ -166,6 +175,8 @@ pub async fn browser_preview_open(
         viewport,
         #[cfg(target_os = "macos")]
         snapshot,
+        #[cfg(target_os = "macos")]
+        persisted_scroll,
     )
     .await
 }
@@ -178,6 +189,7 @@ async fn open_target(
     zoom: Option<f64>,
     viewport: Option<viewport::Size>,
     #[cfg(target_os = "macos")] snapshot: Option<dock_resume::Snapshot>,
+    #[cfg(target_os = "macos")] persisted_scroll: Option<dock_resume::Scroll>,
 ) -> Result<PreviewStatus, String> {
     #[cfg(target_os = "macos")]
     let restore_ticket = dock_resume::next_ticket();
@@ -299,7 +311,10 @@ async fn open_target(
                 None => false,
             };
             if !restored {
-                dock_resume::next_ticket();
+                let ticket = dock_resume::next_ticket();
+                if let Some(scroll) = persisted_scroll {
+                    dock_resume::schedule_scroll(ticket, scroll);
+                }
                 if let Err(error) = child.navigate(target.clone()) {
                     let _ = child.close();
                     return Err(error.to_string());
@@ -320,6 +335,19 @@ async fn open_target(
     status(&view, location)
         .await?
         .ok_or("The browser closed before its viewport was ready.".into())
+}
+
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub async fn browser_preview_restart_position(
+    app: tauri::AppHandle,
+    webview: Webview,
+) -> Result<Option<dock_resume::RestartPosition>, String> {
+    require_editor(webview.label())?;
+    let Some(view) = app.get_webview(PREVIEW_LABEL) else {
+        return Ok(None);
+    };
+    Ok(dock_resume::restart_position(&view).await)
 }
 
 #[tauri::command]

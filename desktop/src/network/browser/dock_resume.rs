@@ -124,6 +124,47 @@ impl Scroll {
     }
 }
 
+pub(super) fn restart_target(input: &str, dev: Option<&Url>) -> Option<Url> {
+    if input.len() > 2048 {
+        return None;
+    }
+    let target = policy::preview_url(input, dev).ok()?;
+    // A restart is a new request. Query strings and fragments can carry one-time
+    // callbacks or credentials and are not eligible for automatic replay.
+    (target.query().is_none() && target.fragment().is_none()).then_some(target)
+}
+
+#[derive(serde::Serialize)]
+pub struct RestartPosition {
+    pub url: String,
+    pub offset: [f64; 2],
+}
+
+pub(super) async fn restart_position(view: &Webview) -> Option<RestartPosition> {
+    let generation = NAVIGATION_GENERATION.load(Ordering::SeqCst);
+    let url = super::canvas_navigation::settled_dock_get(view)
+        .await
+        .ok()??;
+    let offset = read_scroll(view, &url).await?;
+    if generation != NAVIGATION_GENERATION.load(Ordering::SeqCst) {
+        return None;
+    }
+    Some(RestartPosition {
+        url: url.into(),
+        offset,
+    })
+}
+
+impl Scroll {
+    pub(super) fn from_restart(target: &Url, offset: [f64; 2], dev: Option<&Url>) -> Option<Self> {
+        restart_target(target.as_str(), dev)?;
+        offset.iter().all(|value| value.is_finite()).then(|| Self {
+            url: target.clone(),
+            offset,
+        })
+    }
+}
+
 pub(super) fn valid_id(id: &str) -> bool {
     id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
@@ -256,5 +297,30 @@ impl Snapshot {
 
     pub(super) fn into_parts(self) -> (Vec<u8>, Scroll) {
         (self.state, self.scroll)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restart_targets_keep_only_plain_preview_routes() {
+        let dev = Url::parse("http://localhost:1420").unwrap();
+        assert_eq!(
+            restart_target("http://127.0.0.1:61872/orchid/second", Some(&dev))
+                .unwrap()
+                .path(),
+            "/orchid/second"
+        );
+        for input in [
+            "https://example.com/callback?token=synthetic",
+            "https://example.com/#synthetic",
+            "https://user:synthetic@example.com/",
+            "file:///tmp/test.html",
+            "http://localhost:1420/",
+        ] {
+            assert!(restart_target(input, Some(&dev)).is_none(), "{input}");
+        }
     }
 }

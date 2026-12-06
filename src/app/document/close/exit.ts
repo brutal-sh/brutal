@@ -1,3 +1,4 @@
+import { checkpointDockRestart } from '@/app/browser-preview/restart'
 import { prepareForClose } from '@/app/tabs'
 
 /** Shared approval so the window close handler and the Quit item cannot prompt twice. */
@@ -22,7 +23,11 @@ export function createExitApproval(confirmDocuments: () => Promise<boolean>) {
   }
 }
 
-const approval = createExitApproval(prepareForClose)
+const approval = createExitApproval(async () => {
+  if (!(await prepareForClose())) return false
+  await checkpointDockRestart()
+  return true
+})
 
 /** True once every open document agreed to close, so later requests skip the prompt. */
 export function isExitApproved(): boolean {

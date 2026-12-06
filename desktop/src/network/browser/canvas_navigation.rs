@@ -42,6 +42,7 @@ struct NavigationState {
     close_committed: RefCell<Option<oneshot::Sender<()>>>,
     failed: RefCell<Option<Url>>,
     committed_page_ready: Cell<bool>,
+    dock_get: Option<RefCell<Option<Url>>>,
     playback_suspended: Cell<bool>,
     editor_dev_url: Option<Url>,
     approved_origin: Option<Origin>,
@@ -94,6 +95,20 @@ define_class!(
                     WKNavigationActionPolicy::Cancel
                 },));
                 return;
+            }
+            if let Some(dock_get) = &state.dock_get {
+                let request = unsafe { action.request() };
+                if unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() })
+                {
+                    let target = request.HTTPMethod()
+                        .filter(|method| method.to_string() == "GET")
+                        .and_then(|_| request.URL())
+                        .and_then(|url| url.absoluteString())
+                        .and_then(|url| super::dock_resume::restart_target(
+                            &url.to_string(), state.editor_dev_url.as_ref()
+                        ));
+                    dock_get.replace(target);
+                }
             }
             if let Some(open_link) = &state.open_link {
                 let command_link = unsafe {
@@ -379,6 +394,7 @@ pub(super) async fn attach(
         view,
         approved_target,
         worktree,
+        false,
         move |status| {
             let _ = app.emit_to(editor_target.clone(), &status_event, status);
         },
@@ -391,17 +407,18 @@ pub(super) async fn attach(
 }
 
 pub(super) async fn observe_dock(view: &Webview) -> Result<(), String> {
-    install(view, None, None, |_| {}, None::<fn(Url)>).await
+    install(view, None, None, true, |_| {}, None::<fn(Url)>).await
 }
 
 pub(super) async fn constrain_popup(view: &Webview, target: Url) -> Result<(), String> {
-    install(view, Some(target), None, |_| {}, None::<fn(Url)>).await
+    install(view, Some(target), None, false, |_| {}, None::<fn(Url)>).await
 }
 
 async fn install(
     view: &Webview,
     approved_target: Option<Url>,
     worktree: Option<(WorktreePreviews, String)>,
+    observe_dock: bool,
     report: impl Fn(&'static str) + Send + 'static,
     open_link: Option<impl Fn(Url) + Send + 'static>,
 ) -> Result<(), String> {
@@ -419,6 +436,7 @@ async fn install(
             close_committed: RefCell::new(None),
             failed: RefCell::new(None),
             committed_page_ready: Cell::new(false),
+            dock_get: observe_dock.then(RefCell::default),
             playback_suspended: Cell::new(false),
             editor_dev_url,
             approved_origin,
@@ -566,6 +584,25 @@ pub(super) async fn retire(view: &Webview) -> Result<(), String> {
         .await
         .map_err(|_| "The browser did not retire its page in time.")?
         .map_err(|_| "The browser closed before retiring its page.".to_owned())
+}
+
+pub(super) async fn settled_dock_get(view: &Webview) -> Result<Option<Url>, String> {
+    viewport::with_view(view, |native, _| {
+        let target = delegate(native).and_then(|delegate| {
+            let state = delegate.ivars();
+            if state.closing.get()
+                || !state.committed_page_ready.get()
+                || state.failed.borrow().is_some()
+                || unsafe { native.isLoading() }
+            {
+                return None;
+            }
+            state.dock_get.as_ref()?.borrow().clone()
+        });
+        let current = unsafe { native.URL() }.and_then(|url| url.absoluteString());
+        Ok(target.filter(|target| current.is_some_and(|url| url.to_string() == target.as_str())))
+    })
+    .await
 }
 
 pub(super) async fn failed_url(view: &Webview) -> Result<Option<Url>, String> {

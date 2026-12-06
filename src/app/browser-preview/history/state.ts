@@ -1,6 +1,11 @@
 import { computed, ref } from 'vue'
 
-import { MAX_BROWSER_HISTORY_ENTRIES, parseBrowserHistory, recordBrowserHistory } from './model'
+import {
+  BROWSER_HISTORY_STORAGE_KEY,
+  MAX_BROWSER_HISTORY_ENTRIES,
+  parseBrowserHistory,
+  recordBrowserHistory
+} from './model'
 import type { BrowserHistoryEntry, CompletedBrowserVisit } from './schema'
 import { browserHistoryURL } from './url'
 
@@ -9,7 +14,6 @@ interface HistoryStorage {
   setItem(key: string, value: string): void
   removeItem(key: string): void
 }
-const STORAGE_KEY = 'open-pen:browser-history'
 
 export function createBrowserHistoryState(
   storage: () => HistoryStorage,
@@ -24,7 +28,7 @@ export function createBrowserHistoryState(
 
   function refresh() {
     try {
-      entries.value = parseBrowserHistory(storage().getItem(STORAGE_KEY) ?? '[]')
+      entries.value = parseBrowserHistory(storage().getItem(BROWSER_HISTORY_STORAGE_KEY) ?? '[]')
     } catch {
       error.value = 'Browsing history could not be read on this device.'
     }
@@ -32,8 +36,8 @@ export function createBrowserHistoryState(
   function commit(next: readonly BrowserHistoryEntry[]): boolean {
     try {
       const target = storage()
-      if (next.length) target.setItem(STORAGE_KEY, JSON.stringify(next))
-      else target.removeItem(STORAGE_KEY)
+      if (next.length) target.setItem(BROWSER_HISTORY_STORAGE_KEY, JSON.stringify(next))
+      else target.removeItem(BROWSER_HISTORY_STORAGE_KEY)
       // Keep a failed deletion visible and retryable before changing the in-memory list.
       entries.value = next
       error.value = ''

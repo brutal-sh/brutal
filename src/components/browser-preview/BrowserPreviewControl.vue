@@ -23,6 +23,12 @@ import {
 } from '@/app/browser-preview/native'
 import { browserCaptureTarget } from '@/app/browser-preview/placement'
 import { browserViewportPreferenceError } from '@/app/browser-preview/preferences'
+import {
+  dockRestartDocumentKey,
+  forgetDockRestart,
+  registerDockRestartCheckpoint,
+  savedDockRestart
+} from '@/app/browser-preview/restart'
 import type { PreviewSearchEngine } from '@/app/browser-preview/schema'
 import type { WorktreePreviewAttachment } from '@/app/browser-preview/worktrees/attach'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
@@ -75,6 +81,15 @@ function documentSource() {
   return supportsCanvasBrowsers &&
     open.value &&
     activeStore.value === store &&
+    !store.getStorageBinding() &&
+    source.path === store.getDocumentFilePath()
+    ? source.path
+    : null
+}
+function restartDocumentPath() {
+  const source = store.getSourceIdentity()
+  return supportsCanvasBrowsers &&
+    !canvasBrowser &&
     !store.getStorageBinding() &&
     source.path === store.getDocumentFilePath()
     ? source.path
@@ -313,9 +328,17 @@ watch(
 )
 async function closePage() {
   clearingPage = true
-  await preview.clearPage()
-  if (!status.value && !error.value) session.url = ''
-  clearingPage = false
+  try {
+    const key = dockRestartDocumentKey(restartDocumentPath())
+    await preview.clearPage()
+    if (!status.value && !error.value) {
+      session.url = ''
+      const document = await key
+      if (document) forgetDockRestart(document)
+    }
+  } finally {
+    clearingPage = false
+  }
 }
 useBrowserViewportSession(viewportSession, preset, zoom, () => {
   backdrop.clear()
@@ -354,6 +377,7 @@ watch(
   () => status.value?.url,
   () => backdrop.clear()
 )
+let unregisterRestartCheckpoint: (() => void) | undefined
 onMounted(async () => {
   syncSurface()
   await session.closing
@@ -363,13 +387,30 @@ onMounted(async () => {
     if (!disposed && codingMode.value && status.value) await preview.action('focus')
     return
   }
-  if (!session.url) return
+  unregisterRestartCheckpoint = registerDockRestartCheckpoint(async () => {
+    const document = await dockRestartDocumentKey(restartDocumentPath())
+    if (document && !disposed) await bridge.checkpointRestart(document)
+  })
+  // In-process suspension already retains the native history. Reach disk only
+  // when this saved document has no current-session dock address.
+  if (!session.url) {
+    const path = restartDocumentPath()
+    const document = await dockRestartDocumentKey(path)
+    if (disposed || path !== restartDocumentPath() || address.value.trim()) return
+    if (!session.url) {
+      const saved = document ? savedDockRestart(document) : undefined
+      if (!saved) return
+      bridge.restoreRestart(saved)
+      session.url = saved.url
+    }
+  }
   address.value = session.url
   await navigate()
   if (!disposed && codingMode.value && status.value) await preview.action('focus')
 })
 onScopeDispose(() => {
   disposed = true
+  unregisterRestartCheckpoint?.()
   setWorktreeDialog(false)
   disposeSurface()
   preview.dispose()
@@ -380,7 +421,7 @@ onScopeDispose(() => {
   const retainPage = !clearingPage && !status.value?.documentRelative
   session.url = retainPage ? (status.value?.url ?? session.url) : ''
   session.closing = bridge
-    .dispose()
+    .dispose(clearingPage ? undefined : dockRestartDocumentKey(restartDocumentPath()))
     .then((snapshot) => {
       if (retainPage && snapshot && !snapshot.documentRelative) session.url = snapshot.url
       return undefined

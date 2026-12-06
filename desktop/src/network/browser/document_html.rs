@@ -514,6 +514,7 @@ pub async fn browser_preview_open_document_html(
         zoom,
         viewport,
         None,
+        None,
     )
     .await;
     if result.is_err() {

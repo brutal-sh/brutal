@@ -12,6 +12,7 @@ import { validateExtractedPage, type ExtractedPage } from './dom/schema'
 import { nativePreviewViewport } from './layout'
 import type { BrowserPickerNative } from './picker/controller'
 import { validateBrowserPicker } from './picker/schema'
+import { captureDockRestart, saveDockRestart, type DockRestartPosition } from './restart'
 import { captureBytes, previewStatusSchema } from './schema'
 import type { PreviewAction, PreviewPreset, PreviewStatus } from './schema'
 
@@ -56,6 +57,7 @@ export function createBrowserPreviewNative(
   let pendingDocumentHTML: string | undefined
   let activeDocumentHTML: string | undefined
   let openingDocumentHTML = false
+  let restart: DockRestartPosition | undefined
   const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
     const next = pendingPreviewOperation.catch(() => undefined).then(operation)
     pendingPreviewOperation = next
@@ -154,12 +156,15 @@ export function createBrowserPreviewNative(
       enqueue(async () => {
         if (sidebar) return navigateSidebar(url)
         const id = dockSession?.()
+        const scroll = !opened && restart?.url === url ? restart.offset : undefined
+        restart = undefined
         const status = v.parse(
           previewStatusSchema,
           await callNative('browser_preview_open', {
             url,
             ...requireBounds(),
-            ...(id ? { dockSession: id } : {})
+            ...(id ? { dockSession: id } : {}),
+            ...(scroll ? { restartScroll: scroll } : {})
           })
         )
         opened = true
@@ -259,9 +264,17 @@ export function createBrowserPreviewNative(
         exportURL?.(url)
       )
     })
+  async function checkpoint(document: string, local = !!activeDocumentHTML) {
+    if (!opened || openingDocumentHTML) return
+    saveDockRestart(document, local ? null : await captureDockRestart(callNative))
+  }
   return {
     native,
     picker,
+    restoreRestart: (position: typeof restart) => {
+      restart = position
+    },
+    checkpointRestart: checkpoint,
     invalidateDocumentHTML: () => {
       if (revokeDocumentHTML())
         void enqueue(close).catch((reason: unknown) =>
@@ -276,7 +289,7 @@ export function createBrowserPreviewNative(
           await sidebar.sync(current && { bounds: current.bounds, viewport: current.viewport })
         else await callNative('browser_preview_layout', current ? { ...current } : { bounds: null })
       }),
-    dispose: () => {
+    dispose: (restartDocument?: Promise<string | null>) => {
       disposed = true
       if (sidebar) return Promise.resolve(null)
       const wasDocumentHTML = revokeDocumentHTML()
@@ -287,6 +300,12 @@ export function createBrowserPreviewNative(
         )
       return enqueue(async () => {
         try {
+          const key = await restartDocument
+          if (key && dockSession?.()) {
+            await checkpoint(key, wasDocumentHTML).catch((reason: unknown) =>
+              console.warn('[Browser preview] Could not retain the restart position', reason)
+            )
+          }
           return wasDocumentHTML || !opened
             ? null
             : v.parse(v.nullable(previewStatusSchema), await callNative('browser_preview_status'))
