@@ -85,7 +85,8 @@ const bridge = createBrowserPreviewNative(
   undefined,
   allowedExport,
   documentSource,
-  canvasBrowser
+  canvasBrowser,
+  session.dockSession
 )
 const sidebarIsCurrent = () => open.value && (canvasBrowser?.isCurrent() ?? true)
 const preview = createBrowserPreviewController(

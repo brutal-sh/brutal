@@ -7,6 +7,8 @@ mod canvas_navigation;
 mod capture;
 mod clear;
 #[cfg(target_os = "macos")]
+mod dock_resume;
+#[cfg(target_os = "macos")]
 mod document_grants;
 #[cfg(target_os = "macos")]
 pub(crate) mod document_html;
@@ -124,10 +126,29 @@ pub async fn browser_preview_open(
     bounds: DockBounds,
     zoom: Option<f64>,
     viewport: Option<viewport::Size>,
+    dock_session: Option<String>,
 ) -> Result<PreviewStatus, String> {
     require_editor(webview.label())?;
     let target = exports::target(&url, app.config().build.dev_url.as_ref())?;
-    open_target(&app, &webview, target, bounds, zoom, viewport).await
+    #[cfg(target_os = "macos")]
+    let snapshot = dock_session
+        .as_deref()
+        .filter(|id| dock_resume::valid_id(id))
+        .and_then(dock_resume::forget)
+        .filter(|snapshot| snapshot.scroll.matches(&target));
+    #[cfg(not(target_os = "macos"))]
+    let _ = dock_session;
+    open_target(
+        &app,
+        &webview,
+        target,
+        bounds,
+        zoom,
+        viewport,
+        #[cfg(target_os = "macos")]
+        snapshot,
+    )
+    .await
 }
 
 async fn open_target(
@@ -137,7 +158,10 @@ async fn open_target(
     bounds: DockBounds,
     zoom: Option<f64>,
     viewport: Option<viewport::Size>,
+    #[cfg(target_os = "macos")] snapshot: Option<dock_resume::Snapshot>,
 ) -> Result<PreviewStatus, String> {
+    #[cfg(target_os = "macos")]
+    let restore_ticket = dock_resume::next_ticket();
     let zoom = policy::preview_zoom(zoom)?;
     let size = viewport
         .unwrap_or(viewport::Size {
@@ -202,6 +226,8 @@ async fn open_target(
                 #[cfg(not(target_os = "macos"))]
                 let allowed = ordinary();
                 if allowed {
+                    #[cfg(target_os = "macos")]
+                    dock_resume::navigation_started(url);
                     NAVIGATION_GENERATION.fetch_add(1, Ordering::SeqCst);
                 }
                 allowed
@@ -232,12 +258,28 @@ async fn open_target(
             )
             .map_err(|e| e.to_string())?;
         #[cfg(target_os = "macos")]
-        if let Err(error) = popups::require_user_gesture(&child)
-            .await
-            .and_then(|_| child.navigate(target.clone()).map_err(|e| e.to_string()))
         {
-            let _ = child.close();
-            return Err(error);
+            if let Err(error) = popups::require_user_gesture(&child).await {
+                let _ = child.close();
+                return Err(error);
+            }
+            let restored = match snapshot {
+                Some(snapshot) => {
+                    let (state, scroll) = snapshot.into_parts();
+                    dock_resume::schedule_scroll(restore_ticket, scroll);
+                    dock_resume::Snapshot::restore_state(&child, state)
+                        .await
+                        .is_ok()
+                }
+                None => false,
+            };
+            if !restored {
+                dock_resume::next_ticket();
+                if let Err(error) = child.navigate(target.clone()) {
+                    let _ = child.close();
+                    return Err(error.to_string());
+                }
+            }
         }
         child
     };
@@ -266,6 +308,10 @@ pub async fn browser_preview_status(
         return Ok(None);
     };
     let location = page_url::read(&view).await?;
+    #[cfg(target_os = "macos")]
+    if session.is_none() {
+        dock_resume::restore_scroll_when_ready(&view, &location);
+    }
     status(&view, location).await
 }
 
@@ -314,6 +360,8 @@ pub enum PreviewAction {
     Reload,
     Focus,
     Close,
+    Suspend,
+    Forget,
     CancelCapture,
 }
 
@@ -323,6 +371,7 @@ pub async fn browser_preview_action(
     webview: Webview,
     action: PreviewAction,
     session: Option<String>,
+    dock_session: Option<String>,
 ) -> Result<(), String> {
     require_editor(webview.label())?;
     if let Some(session) = session {
@@ -343,16 +392,46 @@ pub async fn browser_preview_action(
         return Ok(());
     }
     #[cfg(target_os = "macos")]
-    if matches!(action, PreviewAction::Close) {
-        app.state::<document_html::DocumentHtml>().retire_active()?;
+    let dock_session = dock_session
+        .as_deref()
+        .filter(|id| dock_resume::valid_id(id));
+    #[cfg(not(target_os = "macos"))]
+    let _ = dock_session;
+    if matches!(action, PreviewAction::Forget) {
+        #[cfg(target_os = "macos")]
+        if let Some(id) = dock_session {
+            dock_resume::forget(id);
+        }
+        return Ok(());
+    }
+    let closing = matches!(action, PreviewAction::Close | PreviewAction::Suspend);
+    #[cfg(target_os = "macos")]
+    {
+        if !matches!(action, PreviewAction::Focus) {
+            dock_resume::next_ticket();
+        }
+        if closing {
+            app.state::<document_html::DocumentHtml>().retire_active()?;
+        }
+        if matches!(action, PreviewAction::Close) {
+            if let Some(id) = dock_session {
+                dock_resume::forget(id);
+            }
+        }
     }
     let Some(view) = app.get_webview(PREVIEW_LABEL) else {
-        return if matches!(action, PreviewAction::Close) {
+        return if closing {
             Ok(())
         } else {
             Err("Open a page in the preview first.".into())
         };
     };
+    #[cfg(target_os = "macos")]
+    if matches!(action, PreviewAction::Suspend) {
+        if let Some(id) = dock_session {
+            dock_resume::suspend(&view, id, app.config().build.dev_url.clone()).await;
+        }
+    }
     #[cfg(target_os = "macos")]
     if matches!(action, PreviewAction::Back | PreviewAction::Forward)
         && app.state::<document_html::DocumentHtml>().has_active()
@@ -389,11 +468,11 @@ pub async fn browser_preview_action(
             }
         }
         PreviewAction::Focus => view.set_focus(),
-        PreviewAction::Close => {
+        PreviewAction::Close | PreviewAction::Suspend => {
             close_child(&app, &view).await?;
             webview.set_focus()
         }
-        PreviewAction::CancelCapture => Ok(()),
+        PreviewAction::Forget | PreviewAction::CancelCapture => Ok(()),
     }
     .map_err(|e| e.to_string())
 }

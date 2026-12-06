@@ -21,7 +21,11 @@ export async function openBrowserFixture(
     if (args && typeof args === 'object') {
       if (command === 'browser_preview_open' && 'url' in args && typeof args.url === 'string')
         dockURL = args.url
-      if (command === 'browser_preview_action' && 'action' in args && args.action === 'close')
+      if (
+        command === 'browser_preview_action' &&
+        'action' in args &&
+        (args.action === 'close' || args.action === 'suspend')
+      )
         dockURL = null
     }
     if (dockURL && ['browser_preview_open', 'browser_preview_status'].includes(command))

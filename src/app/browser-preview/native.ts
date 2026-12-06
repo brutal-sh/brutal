@@ -37,13 +37,18 @@ export async function openBrowserExportExternally(url: string, folder = false): 
   await invoke('browser_preview_open_export', { url, folder })
 }
 
+export async function forgetBrowserPreview(dockSession: string): Promise<void> {
+  await invoke('browser_preview_action', { action: 'forget', dockSession })
+}
+
 /** Serialize native surface changes so an unmount closes even a still-opening child. */
 export function createBrowserPreviewNative(
   viewport: () => PreviewViewport | null,
   callNative: typeof invoke = invoke,
   exportURL?: (input: string) => string | undefined,
   documentSource?: () => string | null,
-  sidebar?: CanvasBrowserSidebar
+  sidebar?: CanvasBrowserSidebar,
+  dockSession?: () => string | undefined
 ) {
   let disposed = false
   let opened = false
@@ -128,8 +133,12 @@ export function createBrowserPreviewNative(
       if (activeDocumentHTML !== requestId) await discard(requestId)
     }
   }
-  async function close() {
-    await callNative('browser_preview_action', { action: 'close' })
+  async function close(suspend = false) {
+    const id = dockSession?.()
+    await callNative('browser_preview_action', {
+      action: suspend && id ? 'suspend' : 'close',
+      ...(id ? { dockSession: id } : {})
+    })
     opened = false
   }
   const native: BrowserPreviewNative = {
@@ -144,9 +153,14 @@ export function createBrowserPreviewNative(
     open: (url) =>
       enqueue(async () => {
         if (sidebar) return navigateSidebar(url)
+        const id = dockSession?.()
         const status = v.parse(
           previewStatusSchema,
-          await callNative('browser_preview_open', { url, ...requireBounds() })
+          await callNative('browser_preview_open', {
+            url,
+            ...requireBounds(),
+            ...(id ? { dockSession: id } : {})
+          })
         )
         opened = true
         activeDocumentHTML = undefined
@@ -163,7 +177,7 @@ export function createBrowserPreviewNative(
         })
       if (action === 'close') {
         revokeDocumentHTML()
-        return enqueue(close)
+        return enqueue(() => close())
       }
       return enqueue(() => callNative('browser_preview_action', { action }))
     },
@@ -277,7 +291,7 @@ export function createBrowserPreviewNative(
             ? null
             : v.parse(v.nullable(previewStatusSchema), await callNative('browser_preview_status'))
         } finally {
-          await close()
+          await close(opened && !wasDocumentHTML)
         }
       })
     }

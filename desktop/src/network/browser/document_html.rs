@@ -513,6 +513,7 @@ pub async fn browser_preview_open_document_html(
         bounds,
         zoom,
         viewport,
+        None,
     )
     .await;
     if result.is_err() {

@@ -62,9 +62,9 @@ rustix = { version = "1.1.4", features = ["fs"] }
 tempfile = "3"
 objc2 = "=0.6.4"
 block2 = "=0.6.2"
-objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "WKWebView", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKSnapshotConfiguration", "WKContentWorld", "WKFrameInfo", "WKNavigation", "WKNavigationDelegate", "objc2-app-kit", "block2"] }
+objc2-web-kit = { version = "=0.3.2", default-features = false, features = ["std", "WKWebView", "WKBackForwardList", "WKBackForwardListItem", "WKWebViewConfiguration", "WKWebsiteDataStore", "WKSnapshotConfiguration", "WKContentWorld", "WKFrameInfo", "WKNavigation", "WKNavigationDelegate", "objc2-app-kit", "block2"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSView", "NSUserInterfaceItemIdentification", "NSImage", "NSBitmapImageRep", "NSImageRep", "NSColor", "NSColorSpace", "NSColorSampler", "NSDragging", "NSScreen", "NSPasteboard", "NSPasteboardItem", "block2"] }
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSData", "NSValue", "NSDictionary", "NSError", "NSString", "NSObject", "NSURL", "NSURLError", "NSUUID"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSValue", "NSDictionary", "NSError", "NSString", "NSObject", "NSURL", "NSURLError", "NSUUID"] }
 security-framework = "3"
 swift-rs = "=1.0.9"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFBase", "CFDictionary", "CFNumber", "CFSet", "CFString", "CFURL"] }

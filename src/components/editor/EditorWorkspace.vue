@@ -10,6 +10,7 @@ import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import { useAIChat } from '@/app/ai/chat/use'
+import { supportsCanvasBrowsers } from '@/app/browser-preview/canvas/layers'
 import {
   browserPreviewPage,
   openBrowserExportKey,
@@ -17,7 +18,7 @@ import {
   toggleBrowserPreviewKey,
   type BrowserPreviewSession
 } from '@/app/browser-preview/context'
-import { authorizeBrowserExport } from '@/app/browser-preview/native'
+import { authorizeBrowserExport, forgetBrowserPreview } from '@/app/browser-preview/native'
 import { browserViewportPreferences } from '@/app/browser-preview/preferences'
 import { isVersionHistoryOpen } from '@/app/cloud/integration'
 import { provideTabEditorStore } from '@/app/editor/active-store'
@@ -122,6 +123,7 @@ watch(
 // The native child is torn down on tab switches. Only remote pages can outlive
 // this workspace; an exported file must be authorized again after switching tabs.
 const browserPage = browserPreviewPage(store)
+if (supportsCanvasBrowsers) browserPage.forgetNative = () => forgetBrowserPreview(browserPage.id)
 let localBrowserURL = ''
 const browserSession: BrowserPreviewSession = {
   get url() {
@@ -139,7 +141,8 @@ const browserSession: BrowserPreviewSession = {
   },
   preset: browserViewportPreferences.value.preset,
   zoom: browserViewportPreferences.value.zoom,
-  exportURLs: new Set<string>()
+  exportURLs: new Set<string>(),
+  dockSession: () => (supportsCanvasBrowsers && !browserPage.retired ? browserPage.id : undefined)
 }
 const codingMode = useLocalStorage('open-pen:browser-coding-mode', false)
 const splitBrowser = computed(() => browserOpen.value && !isMobile.value && !codingMode.value)

@@ -7,6 +7,7 @@ import { createShaderRasterizer } from '@open-pencil/vue/canvas/surface'
 
 import { createChatDraft } from '@/app/ai/chat/draft'
 import { createCanvasBrowserPool } from '@/app/browser-preview/canvas/sessions'
+import { retireBrowserPreviewPage } from '@/app/browser-preview/context'
 import { useCollabIdentity } from '@/app/collab/identity'
 import { recordPreparationOutcome } from '@/app/diagnostics'
 import {
@@ -196,6 +197,7 @@ function buildEditorStore(initialGraph?: SceneGraph) {
       return modules.saveFigFileAs()
     },
     dispose() {
+      retireBrowserPreviewPage(store)
       canvasBrowsers.dispose()
       imageCrop.finish()
       stopColorSpaceSync()

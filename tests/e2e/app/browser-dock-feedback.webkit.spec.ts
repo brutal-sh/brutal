@@ -30,10 +30,12 @@ test('restores the dock page after switching tabs and clears it on explicit clos
   await expect(dock).toBeHidden()
   await expect
     .poll(() => actions.slice(beforeClose))
-    .toContainEqual({
-      command: 'browser_preview_action',
-      args: { action: 'close' }
-    })
+    .toContainEqual(
+      expect.objectContaining({
+        command: 'browser_preview_action',
+        args: expect.objectContaining({ action: 'suspend', dockSession: expect.any(String) })
+      })
+    )
 
   await page.getByRole('tab', { name: 'Home', exact: true }).click()
   await expect(home).toBeVisible()

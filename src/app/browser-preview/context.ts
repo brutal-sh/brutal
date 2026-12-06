@@ -12,20 +12,40 @@ interface BrowserPreviewPage {
   closing: Promise<void>
 }
 
+interface DocumentBrowserPage extends BrowserPreviewPage {
+  readonly id: string
+  retired: boolean
+  forgetNative?: () => Promise<void>
+}
+
 export interface BrowserPreviewSession extends BrowserPreviewPage {
   preset: string
   zoom: number
   /** This workspace's clip height in editor CSS pixels; never a browsing preference. */
   clipHeight?: number | null
   exportURLs: Set<string>
+  dockSession?: () => string | undefined
 }
 
-const documentPages = new WeakMap<object, BrowserPreviewPage>()
+const documentPages = new WeakMap<object, DocumentBrowserPage>()
 
-export function browserPreviewPage(owner: object): BrowserPreviewPage {
+export function browserPreviewPage(owner: object): DocumentBrowserPage {
   const existing = documentPages.get(owner)
   if (existing) return existing
-  const page = { url: '', closing: Promise.resolve() }
+  const page = { id: crypto.randomUUID(), url: '', closing: Promise.resolve(), retired: false }
   documentPages.set(owner, page)
   return page
+}
+
+export function retireBrowserPreviewPage(owner: object): void {
+  const page = documentPages.get(owner)
+  if (!page) return
+  page.retired = true
+  const forgetNative = page.forgetNative
+  if (forgetNative)
+    void page.closing
+      .then(forgetNative)
+      .catch((reason: unknown) =>
+        console.warn('[Browser preview] Could not release the dock snapshot', reason)
+      )
 }
