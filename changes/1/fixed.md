@@ -79,3 +79,4 @@
 - OpenRouter requests identify Brutal and its website.
 - Limit how long a stalled font provider can delay opening a document on desktop.
 - Cancel an editable browser drag with Escape without importing the element when the mouse is released.
+- Preserve the exact case of custom model IDs entered in AI setup and model settings.

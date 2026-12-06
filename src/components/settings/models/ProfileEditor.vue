@@ -267,6 +267,9 @@ async function remove() {
                 v-bind="control"
                 v-model="draft.customModelID"
                 :aria-label="ai.customModelID"
+                autocapitalize="off"
+                autocorrect="off"
+                :spellcheck="false"
                 data-test-id="provider-settings-custom-model"
                 :placeholder="customModelPlaceholder"
               />

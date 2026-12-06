@@ -69,6 +69,9 @@ function choosePreset(id: string): void {
       v-bind="control"
       :model-value="state.customModelID"
       :aria-label="ai.modelID"
+      autocapitalize="off"
+      autocorrect="off"
+      :spellcheck="false"
       @update:model-value="emit('update', { customModelID: String($event) })"
     />
   </ProviderSettingsField>
