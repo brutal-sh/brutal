@@ -45,10 +45,11 @@ export function useTabReorder(
       const row = scroller.value
       if (!row || !drag?.scrollDirection) return
       const previous = row.scrollLeft
-      row.scrollBy({
-        left: Math.min(delta, 32) * SCROLL_SPEED * drag.scrollDirection,
-        behavior: 'instant'
-      })
+      const step = Math.min(delta, 32) * SCROLL_SPEED * drag.scrollDirection
+      const end = row.scrollWidth - row.clientWidth
+      const left = Math.max(0, Math.min(end, previous + step))
+      if (left === previous) return
+      row.scrollTo({ left, behavior: 'instant' })
       if (row.scrollLeft !== previous) updateTarget(drag)
     },
     { immediate: false }
