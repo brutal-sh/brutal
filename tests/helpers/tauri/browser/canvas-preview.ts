@@ -15,10 +15,13 @@ export async function openBrowserFixture(
   const actions: { command: string; args: unknown }[] = []
   let holdInitialLoad = true
   let dockURL: string | null = null
+  let dockNavigationFailed = false
   function dockCall(command: string, args: unknown) {
     if (command === 'take_browser_preview_visits')
       throw new Error('Fixture history connection failed')
     if (args && typeof args === 'object') {
+      if (command === 'browser_preview_action' && 'action' in args && args.action === 'reload')
+        dockNavigationFailed = false
       if (command === 'browser_preview_open' && 'url' in args && typeof args.url === 'string')
         dockURL = args.url
       if (
@@ -34,7 +37,8 @@ export async function openBrowserFixture(
         title: 'Local dock fixture',
         width: 360,
         height: 330,
-        captureAvailable: true
+        captureAvailable: true,
+        navigationFailed: dockNavigationFailed
       }
     return null
   }
@@ -131,6 +135,9 @@ export async function openBrowserFixture(
   }
   return {
     actions,
+    failDockNavigation() {
+      dockNavigationFailed = true
+    },
     finishInitialLoad() {
       holdInitialLoad = false
     }

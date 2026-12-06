@@ -50,6 +50,8 @@ pub struct PreviewStatus {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     document_relative: bool,
     loading: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    navigation_failed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     can_go_back: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -63,10 +65,26 @@ async fn status(
     let Some(bounds) = viewport::bounds(view).await? else {
         return Ok(None);
     };
-    let Some(url) = location.url else {
+    let canvas = view.label().starts_with(policy::CANVAS_BROWSER_PREFIX);
+    #[cfg(target_os = "macos")]
+    let failed = if view.label() == PREVIEW_LABEL {
+        canvas_navigation::failed_url(view).await?
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "macos"))]
+    let failed: Option<url::Url> = None;
+    let Some(url) = location.url.or_else(|| failed.clone()) else {
         return Ok(None);
     };
-    let canvas = view.label().starts_with(policy::CANVAS_BROWSER_PREFIX);
+    let can_go_back = if failed
+        .as_ref()
+        .is_some_and(|target| target != &url && matches!(url.scheme(), "http" | "https"))
+    {
+        Some(true)
+    } else {
+        location.can_go_back
+    };
     #[cfg(target_os = "macos")]
     let document_address = if url.scheme() == document_html::SCHEME {
         let address = if canvas {
@@ -104,7 +122,8 @@ async fn status(
         capture_available: cfg!(target_os = "macos") && !document_relative,
         document_relative,
         loading: location.loading,
-        can_go_back: location.can_go_back,
+        navigation_failed: failed.is_some(),
+        can_go_back,
         can_go_forward: location.can_go_forward,
     }))
 }
@@ -262,6 +281,12 @@ async fn open_target(
             if let Err(error) = popups::require_user_gesture(&child).await {
                 let _ = child.close();
                 return Err(error);
+            }
+            if matches!(target.scheme(), "http" | "https") {
+                if let Err(error) = canvas_navigation::observe_dock(&child).await {
+                    let _ = child.close();
+                    return Err(error);
+                }
             }
             let restored = match snapshot {
                 Some(snapshot) => {
@@ -439,9 +464,19 @@ pub async fn browser_preview_action(
         return viewport::navigate_history(&view, matches!(action, PreviewAction::Back)).await;
     }
     match action {
-        PreviewAction::Back => view.eval("history.back()"),
+        PreviewAction::Back => {
+            #[cfg(target_os = "macos")]
+            if canvas_navigation::recover_previous_page(&view).await? {
+                return Ok(());
+            }
+            view.eval("history.back()")
+        }
         PreviewAction::Forward => view.eval("history.forward()"),
         PreviewAction::Reload => {
+            #[cfg(target_os = "macos")]
+            if let Some(target) = canvas_navigation::failed_url(&view).await? {
+                return view.navigate(target).map_err(|error| error.to_string());
+            }
             let location = page_url::read(&view).await?;
             if location.loading {
                 // WK reload can stall a first navigation before its response commits.

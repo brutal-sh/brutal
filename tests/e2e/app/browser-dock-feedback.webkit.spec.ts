@@ -64,3 +64,33 @@ test('restores the dock page after switching tabs and clears it on explicit clos
   await expect(clearPage).toBeHidden()
   expect(actions.filter(({ command }) => command === 'browser_preview_open')).toHaveLength(2)
 })
+
+test('shows a failed navigation inside the dock and leaves Reload usable', async ({ page }) => {
+  const { actions, failDockNavigation } = await openBrowserFixture(page, undefined, true)
+  await page
+    .getByTestId('recent-files-home')
+    .getByRole('button', { name: 'Import from browser' })
+    .click()
+  const dock = page.getByRole('region', { name: 'Browser preview', exact: true })
+  const addressField = dock.getByRole('textbox', { name: 'Web address' })
+  await addressField.fill(address)
+  await addressField.press('Enter')
+  const importPage = dock.getByRole('button', { name: 'Import editable page' })
+  await expect(importPage).toBeEnabled()
+
+  failDockNavigation()
+  await page.clock.runFor(1000)
+  const warning = dock.getByRole('alert').filter({ hasText: 'Could not load this page' })
+  await expect(warning).toBeVisible()
+  await expect(importPage).toBeDisabled()
+  await expect(dock.getByRole('button', { name: 'Close browser preview' })).toBeEnabled()
+  await dock.getByRole('button', { name: 'Reload', exact: true }).click()
+  await expect(warning).toBeHidden()
+  await expect(importPage).toBeEnabled()
+  expect(actions).toContainEqual(
+    expect.objectContaining({
+      command: 'browser_preview_action',
+      args: expect.objectContaining({ action: 'reload' })
+    })
+  )
+})

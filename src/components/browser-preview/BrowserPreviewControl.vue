@@ -193,7 +193,12 @@ defineExpose({
 const picker = provideBrowserPicker(
   bridge.picker,
   () => status.value?.url ?? '',
-  () => busy.value || !status.value || status.value.loading || !!status.value.documentRelative,
+  () =>
+    busy.value ||
+    !status.value ||
+    status.value.loading ||
+    !!status.value.navigationFailed ||
+    !!status.value.documentRelative,
   (action) => {
     void (action === 'import' ? importPage() : capture())
   }
@@ -201,6 +206,7 @@ const picker = provideBrowserPicker(
 const browserError = computed(
   () =>
     error.value ||
+    (status.value?.navigationFailed ? 'Could not load this page. Reload to try again.' : '') ||
     picker.error.value ||
     browserHistoryError.value ||
     browserViewportPreferenceError.value
@@ -216,7 +222,7 @@ watch(notice, (message) => {
   if (message) toast.info(message)
 })
 async function importPage() {
-  if (busy.value || status.value?.documentRelative) return
+  if (busy.value || status.value?.documentRelative || status.value?.navigationFailed) return
   const limit =
     clipHeight.value !== null && preset.value === 'desktop'
       ? viewport.surfaceViewport()?.viewport.height
@@ -231,7 +237,7 @@ async function resetHeight() {
   syncSurface()
 }
 async function capture(scope?: BrowserCaptureScope) {
-  if (busy.value || store.state.readOnly) return
+  if (busy.value || store.state.readOnly || status.value?.navigationFailed) return
   await preview.capture(scope ?? (picker.state.value?.pick ? 'selected' : 'visible'))
   if (notice.value && picker.state.value?.pick) await picker.stop()
 }
@@ -253,7 +259,7 @@ function placeOnCanvas() {
     return
   }
   const page = status.value
-  if (!page || busy.value || store.state.readOnly) return
+  if (!page || page.navigationFailed || busy.value || store.state.readOnly) return
   placeCanvasBrowser(store, page.url, page.title)
   open.value = false
 }

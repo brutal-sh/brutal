@@ -390,6 +390,10 @@ pub(super) async fn attach(
     .await
 }
 
+pub(super) async fn observe_dock(view: &Webview) -> Result<(), String> {
+    install(view, None, None, |_| {}, None::<fn(Url)>).await
+}
+
 pub(super) async fn constrain_popup(view: &Webview, target: Url) -> Result<(), String> {
     install(view, Some(target), None, |_| {}, None::<fn(Url)>).await
 }

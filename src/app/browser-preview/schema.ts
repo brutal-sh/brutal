@@ -116,6 +116,7 @@ export const previewStatusSchema = v.object({
   captureAvailable: v.boolean(),
   documentRelative: v.optional(v.boolean()),
   loading: v.optional(v.boolean(), false),
+  navigationFailed: v.optional(v.boolean()),
   canGoBack: v.optional(v.boolean()),
   canGoForward: v.optional(v.boolean())
 })

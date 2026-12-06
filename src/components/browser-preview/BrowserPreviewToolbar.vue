@@ -81,7 +81,9 @@ defineExpose({ focusAddress })
   <div role="toolbar" aria-label="Browser View controls" :class="ui.toolbar()">
     <div :class="ui.navigation()">
       <BrowserPreviewPickerButton
-        :disabled="busy || !status || status.loading || !!status.documentRelative"
+        :disabled="
+          busy || !status || status.loading || status.navigationFailed || !!status.documentRelative
+        "
       />
       <IconButton
         label="Back"
@@ -158,7 +160,14 @@ defineExpose({ focusAddress })
         :label="selected ? 'Import the selection as nodes (Enter)' : 'Import editable page'"
         :class="ui.importButton()"
         size="sm"
-        :disabled="busy || !status || status.loading || readOnly || !!status.documentRelative"
+        :disabled="
+          busy ||
+          !status ||
+          status.loading ||
+          status.navigationFailed ||
+          readOnly ||
+          !!status.documentRelative
+        "
         @click="emit('import')"
         ><icon-lucide-code-xml :class="ui.importGlyph()" /><span :class="ui.importLabel()"
           >Import</span
@@ -167,7 +176,9 @@ defineExpose({ focusAddress })
       <BrowserPreviewCapture
         :selected="!!selected"
         :prepare="prepare"
-        :disabled="busy || !status?.captureAvailable || status?.loading || readOnly"
+        :disabled="
+          busy || !status?.captureAvailable || status.loading || status.navigationFailed || readOnly
+        "
         @capture="emit('capture', $event)"
       />
       <span aria-hidden="true" :class="ui.separator()" />
@@ -197,7 +208,9 @@ defineExpose({ focusAddress })
         :zoom="zoom"
         :fixed="device.value !== 'desktop'"
         :disabled="busy"
-        :page-available="!!status && !status.loading && !status.documentRelative"
+        :page-available="
+          !!status && !status.loading && !status.navigationFailed && !status.documentRelative
+        "
         :clear-available="!attached"
         :worktree-available="supportsCanvasBrowsers && !readOnly && !attached"
         :prepare="prepare"
