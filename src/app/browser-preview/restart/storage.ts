@@ -50,7 +50,7 @@ function retainedHistory(history: DockRestartHistory): DockRestartHistory | unde
       (entry) => entry.url
     )
   )
-  const current = history.entries[history.index]
+  const current = history.entries.at(history.index)
   if (!current || !visits.has(current.url)) return undefined
   const back = history.entries.slice(0, history.index).filter((entry) => visits.has(entry.url))
   const forward = history.entries.slice(history.index + 1).filter((entry) => visits.has(entry.url))
@@ -72,7 +72,7 @@ export function forgetDockRestartVisits(url?: string) {
     url === undefined
       ? []
       : records().flatMap((record) => {
-          const cursor = record.history.entries[record.history.index]
+          const cursor = record.history.entries.at(record.history.index)
           if (!cursor || cursor.url === url) return []
           const history = retainedHistory(record.history)
           return history ? [{ document: record.document, history }] : []
@@ -91,8 +91,9 @@ export async function dockRestartDocumentKey(path: string | null) {
     !Number.isSafeInteger(info.dev)
   )
     return null
-  if (!globalThis.crypto?.subtle) return null
-  return hashNativeSource(new TextEncoder().encode(JSON.stringify([path, info.dev, info.ino])))
+  return hashNativeSource(
+    new TextEncoder().encode(JSON.stringify([path, info.dev, info.ino]))
+  ).catch(() => null)
 }
 
 export function savedDockRestart(document: string) {

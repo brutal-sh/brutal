@@ -159,11 +159,7 @@ export function createBrowserPreviewNative(
         const history =
           !opened && restart?.entries[restart.index]?.url === url ? restart : undefined
         restart = undefined
-        const options: {
-          url: string
-          dockSession?: string
-          restartHistory?: DockRestartHistory
-        } & NonNullable<ReturnType<typeof nativePreviewViewport>> = { url, ...requireBounds() }
+        const options: Record<string, unknown> = { url, ...requireBounds() }
         if (id) options.dockSession = id
         if (history) options.restartHistory = history
         const status = v.parse(
