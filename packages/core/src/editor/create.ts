@@ -365,6 +365,7 @@ export function createEditor(options?: EditorOptions) {
     renderer.fontGraph = _graph
     _renderers.add(renderer)
     _textEditor ??= new TextEditor(ck)
+    _textEditor.setRenderer(renderer)
     uninstallTextMeasurer?.()
     uninstallTextMeasurer =
       typeof renderer.measureTextNode === 'function'
@@ -383,6 +384,7 @@ export function createEditor(options?: EditorOptions) {
     _renderers.delete(renderer)
     if (_renderer === renderer) {
       _renderer = _renderers.values().next().value ?? null
+      _textEditor?.setRenderer(_renderer)
     }
     if (_renderers.size === 0) releaseTextMeasurer()
   }

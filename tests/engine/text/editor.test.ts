@@ -1,6 +1,12 @@
 import { describe, test, expect } from 'bun:test'
 
-import type { CanvasKit, LineMetrics, Paragraph, RectWithDirection } from 'canvaskit-wasm'
+import type {
+  CanvasKit,
+  LineMetrics,
+  Paragraph,
+  RectWithDirection,
+  TypefaceFontProvider
+} from 'canvaskit-wasm'
 
 import { TextEditor } from '@open-pencil/core/text'
 import type { SceneNode } from '@open-pencil/scene-graph'
@@ -10,6 +16,8 @@ import { TextLayout } from '#core/canvas/text/layout'
 
 import { expectDefined } from '#tests/helpers/assert'
 import { asDouble } from '#tests/helpers/doubles'
+
+const fontProvider = asDouble<TypefaceFontProvider>({})
 
 const mockCk = asDouble<CanvasKit>({
   RectHeightStyle: { Max: 0 },
@@ -66,6 +74,7 @@ function createParagraphEditor(textAlignVertical: SceneNode['textAlignVertical']
         },
         node.text.length
       ),
+    fontProvider,
     fontGeneration: 1
   })
   const editor = new TextEditor(mockCk)
@@ -224,6 +233,7 @@ describe('TextEditor', () => {
       asDouble<Parameters<TextEditor['setRenderer']>[0]>({
         buildParagraph: (node: SceneNode) =>
           node.text === '' ? layoutOf(empty, 0) : layoutOf(space, 1),
+        fontProvider,
         fontGeneration: 1
       })
     )
@@ -256,6 +266,7 @@ describe('TextEditor', () => {
             node.text.length
           )
         },
+        fontProvider,
         fontGeneration: 1
       })
     )

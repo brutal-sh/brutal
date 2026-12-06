@@ -140,10 +140,7 @@ export function createTextActions(ctx: EditorContext) {
     activeSession = createTextEditSession(node)
     ctx.state.editingTextId = nodeId
     restoreEmptyLabel = fitEmptyLabelToPlaceholder(ctx, node)
-    if (te) {
-      te.setRenderer(ctx.getRenderer())
-      te.start(node)
-    }
+    te?.start(node)
     ctx.requestRender()
   }
 

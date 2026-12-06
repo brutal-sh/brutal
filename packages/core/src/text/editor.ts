@@ -121,15 +121,11 @@ export class TextEditor {
   /** The editing state with its layout brought up to date with the node and its fonts. */
   private current(): TextEditorState | null {
     const state = this._state
-    if (state && this.staleNode) this.rebuildParagraph(this.staleNode)
-    if (
-      state &&
-      this.renderer &&
-      this.paragraphNode &&
-      state.paragraphFontGeneration !== this.renderer.fontGeneration
-    ) {
-      this.rebuildParagraph(this.paragraphNode)
-    }
+    const node = this.staleNode ?? this.paragraphNode
+    const renderer = this.renderer
+    const fontsChanged =
+      renderer?.fontProvider && state?.paragraphFontGeneration !== renderer.fontGeneration
+    if (state && node && (this.staleNode || fontsChanged)) this.rebuildParagraph(node)
     return state
   }
 
@@ -142,7 +138,15 @@ export class TextEditor {
   }
 
   setRenderer(renderer: SkiaRenderer | null): void {
+    if (renderer === this.renderer) return
     this.renderer = renderer
+    if (this._state) this.releaseParagraph(this._state)
+  }
+
+  private releaseParagraph(state: TextEditorState): void {
+    state.paragraph?.delete()
+    state.paragraph = null
+    state.paragraphFontGeneration = -1
   }
 
   start(node: SceneNode): void {
@@ -177,14 +181,18 @@ export class TextEditor {
   }
 
   rebuildParagraph(node: SceneNode): void {
-    const s = this._state
+    const state = this._state
+    const renderer = this.renderer
     this.staleNode = null
-    if (!s || !this.renderer) return
-    s.paragraph?.delete()
+    if (!state) return
+    this.releaseParagraph(state)
     this.paragraphNode = node
-    s.textDirection = resolveNodeTextDirection(node)
-    s.paragraph = this.renderer.buildParagraph({ ...node, text: s.text })
-    s.paragraphFontGeneration = this.renderer.fontGeneration
+    state.textDirection = resolveNodeTextDirection(node)
+    // Keep the text session alive during surface replacement. The next read
+    // rebuilds its caret and line layout once the new provider is available.
+    if (!renderer?.fontProvider) return
+    state.paragraph = renderer.buildParagraph({ ...node, text: state.text })
+    state.paragraphFontGeneration = renderer.fontGeneration
   }
 
   /** Takes the node's text back after it changed outside the editor, as an undo does. */

@@ -71,6 +71,7 @@ export function useTextEditingSession({
           resetComposition()
         })
       }
-    }
+    },
+    { immediate: true }
   )
 }
