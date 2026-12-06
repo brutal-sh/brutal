@@ -27,7 +27,13 @@ use tauri::{Emitter, EventTarget, Manager, Webview};
 use tokio::sync::oneshot;
 use url::{Origin, Url};
 
-use super::{canvas::canvas_browser_target, viewport, worktrees::WorktreePreviews};
+use super::{
+    canvas::canvas_browser_target,
+    dock_history::{DockHistory, DockSetup, RestartEntry, RestartHistory},
+    dock_resume::Scroll,
+    viewport,
+    worktrees::WorktreePreviews,
+};
 
 type ResponseHandler = block2::Block<dyn Fn(WKNavigationResponsePolicy)>;
 
@@ -42,7 +48,7 @@ struct NavigationState {
     close_committed: RefCell<Option<oneshot::Sender<()>>>,
     failed: RefCell<Option<Url>>,
     committed_page_ready: Cell<bool>,
-    dock_get: Option<RefCell<Option<Url>>>,
+    dock_history: Option<RefCell<DockHistory>>,
     playback_suspended: Cell<bool>,
     editor_dev_url: Option<Url>,
     approved_origin: Option<Origin>,
@@ -96,7 +102,7 @@ define_class!(
                 },));
                 return;
             }
-            if let Some(dock_get) = &state.dock_get {
+            if let Some(dock_history) = &state.dock_history {
                 let request = unsafe { action.request() };
                 if unsafe { action.targetFrame() }.is_some_and(|frame| unsafe { frame.isMainFrame() })
                 {
@@ -107,7 +113,7 @@ define_class!(
                         .and_then(|url| super::dock_resume::restart_target(
                             &url.to_string(), state.editor_dev_url.as_ref()
                         ));
-                    dock_get.replace(target);
+                    dock_history.borrow_mut().set_request(target, unsafe { action.navigationType() });
                 }
             }
             if let Some(open_link) = &state.open_link {
@@ -237,6 +243,9 @@ define_class!(
             }
             if self.matches(navigation) {
                 self.ivars().navigation.borrow_mut().take();
+                if let Some(history) = &self.ivars().dock_history {
+                    history.borrow_mut().observe_commit(view);
+                }
                 self.ivars().committed_page_ready.set(true);
                 self.ivars().failed.borrow_mut().take();
                 (self.ivars().report)("ready");
@@ -394,7 +403,7 @@ pub(super) async fn attach(
         view,
         approved_target,
         worktree,
-        false,
+        None,
         move |status| {
             let _ = app.emit_to(editor_target.clone(), &status_event, status);
         },
@@ -406,19 +415,19 @@ pub(super) async fn attach(
     .await
 }
 
-pub(super) async fn observe_dock(view: &Webview) -> Result<(), String> {
-    install(view, None, None, true, |_| {}, None::<fn(Url)>).await
+pub(super) async fn observe_dock(view: &Webview, setup: DockSetup) -> Result<(), String> {
+    install(view, None, None, Some(setup), |_| {}, None::<fn(Url)>).await
 }
 
 pub(super) async fn constrain_popup(view: &Webview, target: Url) -> Result<(), String> {
-    install(view, Some(target), None, false, |_| {}, None::<fn(Url)>).await
+    install(view, Some(target), None, None, |_| {}, None::<fn(Url)>).await
 }
 
 async fn install(
     view: &Webview,
     approved_target: Option<Url>,
     worktree: Option<(WorktreePreviews, String)>,
-    observe_dock: bool,
+    dock_history: Option<DockSetup>,
     report: impl Fn(&'static str) + Send + 'static,
     open_link: Option<impl Fn(Url) + Send + 'static>,
 ) -> Result<(), String> {
@@ -427,6 +436,7 @@ async fn install(
     viewport::with_view(view, move |native, mtm| {
         let original = unsafe { native.navigationDelegate() }
             .ok_or("The browser navigation delegate is unavailable.")?;
+        let dock_history = dock_history.map(|setup| RefCell::new(DockHistory::new(setup)));
         let delegate = mtm.alloc::<CanvasNavigation>().set_ivars(NavigationState {
             original,
             navigation: RefCell::new(None),
@@ -436,7 +446,7 @@ async fn install(
             close_committed: RefCell::new(None),
             failed: RefCell::new(None),
             committed_page_ready: Cell::new(false),
-            dock_get: observe_dock.then(RefCell::default),
+            dock_history,
             playback_suspended: Cell::new(false),
             editor_dev_url,
             approved_origin,
@@ -586,9 +596,9 @@ pub(super) async fn retire(view: &Webview) -> Result<(), String> {
         .map_err(|_| "The browser closed before retiring its page.".to_owned())
 }
 
-pub(super) async fn settled_dock_get(view: &Webview) -> Result<Option<Url>, String> {
+pub(super) async fn settled_dock_history(view: &Webview) -> Result<Option<RestartHistory>, String> {
     viewport::with_view(view, |native, _| {
-        let target = delegate(native).and_then(|delegate| {
+        let history = delegate(native).and_then(|delegate| {
             let state = delegate.ivars();
             if state.closing.get()
                 || !state.committed_page_ready.get()
@@ -597,10 +607,53 @@ pub(super) async fn settled_dock_get(view: &Webview) -> Result<Option<Url>, Stri
             {
                 return None;
             }
-            state.dock_get.as_ref()?.borrow().clone()
+            state.dock_history.as_ref()?.borrow().snapshot(native)
         });
-        let current = unsafe { native.URL() }.and_then(|url| url.absoluteString());
-        Ok(target.filter(|target| current.is_some_and(|url| url.to_string() == target.as_str())))
+        Ok(history)
+    })
+    .await
+}
+
+pub(super) async fn dock_history_availability(
+    view: &Webview,
+) -> Result<Option<(bool, bool)>, String> {
+    viewport::with_view(view, |native, _| {
+        Ok(delegate(native).and_then(|delegate| {
+            delegate
+                .ivars()
+                .dock_history
+                .as_ref()?
+                .borrow()
+                .availability()
+        }))
+    })
+    .await
+}
+
+pub(super) async fn dock_history_destination(
+    view: &Webview,
+    back: bool,
+    position: Option<Scroll>,
+) -> Result<Option<Option<RestartEntry>>, String> {
+    viewport::with_view(view, move |native, _| {
+        Ok(delegate(native).and_then(|delegate| {
+            delegate
+                .ivars()
+                .dock_history
+                .as_ref()?
+                .borrow_mut()
+                .destination(back, position.as_ref())
+        }))
+    })
+    .await
+}
+
+pub(super) async fn cancel_dock_history_step(view: &Webview) -> Result<(), String> {
+    viewport::with_view(view, |native, _| {
+        if let Some(history) = delegate(native).and_then(|d| d.ivars().dock_history.as_ref()) {
+            history.borrow_mut().cancel_step()
+        }
+        Ok(())
     })
     .await
 }

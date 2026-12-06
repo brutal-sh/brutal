@@ -20,13 +20,20 @@ const safeAddressSchema = v.pipe(
   })
 )
 const coordinateSchema = v.pipe(v.number(), v.finite())
-const positionSchema = v.object({
+const entrySchema = v.object({
   url: safeAddressSchema,
-  offset: v.tuple([coordinateSchema, coordinateSchema])
+  offset: v.nullable(v.tuple([coordinateSchema, coordinateSchema]))
 })
+const historySchema = v.pipe(
+  v.object({
+    entries: v.pipe(v.array(entrySchema), v.minLength(1), v.maxLength(32)),
+    index: v.pipe(v.number(), v.integer(), v.minValue(0))
+  }),
+  v.check(({ entries, index }) => index < entries.length)
+)
 const recordSchema = v.object({
   document: v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/)),
-  position: positionSchema
+  history: historySchema
 })
 const recordsSchema = v.pipe(
   v.string(),
@@ -35,12 +42,19 @@ const recordsSchema = v.pipe(
   v.maxLength(maxRecords)
 )
 
-export type DockRestartPosition = v.InferOutput<typeof positionSchema>
+export type DockRestartHistory = v.InferOutput<typeof historySchema>
 
-function hasVisit(url: string) {
-  return parseBrowserHistory(localStorage.getItem(BROWSER_HISTORY_STORAGE_KEY) ?? '[]').some(
-    (entry) => entry.url === url
+function retainedHistory(history: DockRestartHistory): DockRestartHistory | undefined {
+  const visits = new Set(
+    parseBrowserHistory(localStorage.getItem(BROWSER_HISTORY_STORAGE_KEY) ?? '[]').map(
+      (entry) => entry.url
+    )
   )
+  const current = history.entries[history.index]
+  if (!current || !visits.has(current.url)) return undefined
+  const back = history.entries.slice(0, history.index).filter((entry) => visits.has(entry.url))
+  const forward = history.entries.slice(history.index + 1).filter((entry) => visits.has(entry.url))
+  return { entries: [...back, current, ...forward], index: back.length }
 }
 
 function records() {
@@ -48,14 +62,22 @@ function records() {
   return result.success ? result.output : []
 }
 
-function removeRecords(keep: (record: v.InferOutput<typeof recordSchema>) => boolean) {
-  const retained = records().filter(keep)
+function writeRecords(retained: v.InferOutput<typeof recordSchema>[]) {
   if (retained.length) localStorage.setItem(storageKey, JSON.stringify(retained))
   else localStorage.removeItem(storageKey)
 }
 
 export function forgetDockRestartVisits(url?: string) {
-  removeRecords((record) => url !== undefined && record.position.url !== url)
+  writeRecords(
+    url === undefined
+      ? []
+      : records().flatMap((record) => {
+          const cursor = record.history.entries[record.history.index]
+          if (!cursor || cursor.url === url) return []
+          const history = retainedHistory(record.history)
+          return history ? [{ document: record.document, history }] : []
+        })
+  )
 }
 
 export async function dockRestartDocumentKey(path: string | null) {
@@ -75,8 +97,8 @@ export async function dockRestartDocumentKey(path: string | null) {
 
 export function savedDockRestart(document: string) {
   try {
-    const position = records().find((record) => record.document === document)?.position
-    return position && hasVisit(position.url) ? position : undefined
+    const history = records().find((record) => record.document === document)?.history
+    return history ? retainedHistory(history) : undefined
   } catch (reason) {
     console.warn('[Browser preview] Could not read the restart position', reason)
     return undefined
@@ -84,27 +106,25 @@ export function savedDockRestart(document: string) {
 }
 
 export function forgetDockRestart(document: string) {
-  removeRecords((record) => record.document !== document)
+  writeRecords(records().filter((record) => record.document !== document))
 }
 
 export async function captureDockRestart(callNative: typeof invoke) {
   const result = v.safeParse(
-    v.nullable(positionSchema),
-    await callNative('browser_preview_restart_position')
+    v.nullable(historySchema),
+    await callNative('browser_preview_restart_history')
   )
   return result.success ? result.output : null
 }
 
-export function saveDockRestart(document: string, position: DockRestartPosition | null) {
-  if (!position || !hasVisit(position.url)) {
+export function saveDockRestart(document: string, captured: DockRestartHistory | null) {
+  const history = captured ? retainedHistory(captured) : undefined
+  if (!history) {
     forgetDockRestart(document)
     return
   }
   const retained = records().filter((record) => record.document !== document)
-  localStorage.setItem(
-    storageKey,
-    JSON.stringify([{ document, position }, ...retained.slice(0, maxRecords - 1)])
-  )
+  writeRecords([{ document, history }, ...retained.slice(0, maxRecords - 1)])
 }
 
 let activeCheckpoint: (() => Promise<void>) | undefined

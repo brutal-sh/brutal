@@ -12,7 +12,7 @@ import { validateExtractedPage, type ExtractedPage } from './dom/schema'
 import { nativePreviewViewport } from './layout'
 import type { BrowserPickerNative } from './picker/controller'
 import { validateBrowserPicker } from './picker/schema'
-import { captureDockRestart, saveDockRestart, type DockRestartPosition } from './restart'
+import { captureDockRestart, saveDockRestart, type DockRestartHistory } from './restart'
 import { captureBytes, previewStatusSchema } from './schema'
 import type { PreviewAction, PreviewPreset, PreviewStatus } from './schema'
 
@@ -57,7 +57,7 @@ export function createBrowserPreviewNative(
   let pendingDocumentHTML: string | undefined
   let activeDocumentHTML: string | undefined
   let openingDocumentHTML = false
-  let restart: DockRestartPosition | undefined
+  let restart: DockRestartHistory | undefined
   const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
     const next = pendingPreviewOperation.catch(() => undefined).then(operation)
     pendingPreviewOperation = next
@@ -156,7 +156,8 @@ export function createBrowserPreviewNative(
       enqueue(async () => {
         if (sidebar) return navigateSidebar(url)
         const id = dockSession?.()
-        const scroll = !opened && restart?.url === url ? restart.offset : undefined
+        const history =
+          !opened && restart?.entries[restart.index]?.url === url ? restart : undefined
         restart = undefined
         const status = v.parse(
           previewStatusSchema,
@@ -164,7 +165,7 @@ export function createBrowserPreviewNative(
             url,
             ...requireBounds(),
             ...(id ? { dockSession: id } : {}),
-            ...(scroll ? { restartScroll: scroll } : {})
+            ...(history ? { restartHistory: history } : {})
           })
         )
         opened = true

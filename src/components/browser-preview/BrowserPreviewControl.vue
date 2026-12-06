@@ -399,9 +399,10 @@ onMounted(async () => {
     if (disposed || path !== restartDocumentPath() || address.value.trim()) return
     if (!session.url) {
       const saved = document ? savedDockRestart(document) : undefined
-      if (!saved) return
+      const current = saved?.entries[saved.index]
+      if (!saved || !current) return
       bridge.restoreRestart(saved)
-      session.url = saved.url
+      session.url = current.url
     }
   }
   address.value = session.url

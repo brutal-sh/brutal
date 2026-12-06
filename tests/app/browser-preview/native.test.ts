@@ -339,7 +339,7 @@ test('dock disposal cancels a screenshot before the queued status and close oper
   ])
 })
 
-test('a saved dock position is offered only on the first matching native open', async () => {
+test('saved dock history is offered only on the first matching native open', async () => {
   const url = 'http://127.0.0.1:61872/orchid/second'
   const other = 'http://127.0.0.1:61872/citrus/first'
   const requests: Array<Parameters<typeof invoke>[1]> = []
@@ -360,19 +360,26 @@ test('a saved dock position is offered only on the first matching native open', 
   })
   const preset = PREVIEW_PRESETS[0]
   const first = createBrowserPreviewNative(viewport, callNative)
-  first.restoreRestart({ url, offset: [0, 740] })
+  const history = {
+    entries: [
+      { url: other, offset: null },
+      { url, offset: [0, 740] as [number, number] }
+    ],
+    index: 1
+  }
+  first.restoreRestart(history)
   await first.native.open(url, preset)
   await first.native.open(url, preset)
   const second = createBrowserPreviewNative(viewport, callNative)
-  second.restoreRestart({ url, offset: [0, 740] })
+  second.restoreRestart(history)
   await second.native.open(other, preset)
   await second.native.open(url, preset)
 
-  expect(requests.map((request) => request && 'restartScroll' in request)).toEqual([
+  expect(requests.map((request) => request && 'restartHistory' in request)).toEqual([
     true,
     false,
     false,
     false
   ])
-  expect(requests[0]).toMatchObject({ url, restartScroll: [0, 740] })
+  expect(requests[0]).toMatchObject({ url, restartHistory: history })
 })

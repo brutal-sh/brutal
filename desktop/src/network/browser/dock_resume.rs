@@ -15,7 +15,10 @@ use objc2_web_kit::{WKContentWorld, WKWebView};
 use tauri::Webview;
 use url::Url;
 
-use super::{policy, viewport, NAVIGATION_GENERATION};
+use super::{
+    dock_history::{DockSetup, RestartHistory},
+    policy, viewport, NAVIGATION_GENERATION,
+};
 
 const MAX_SNAPSHOT_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SNAPSHOTS: usize = 32;
@@ -83,6 +86,7 @@ pub(super) fn restore_scroll_when_ready(view: &Webview, location: &super::page_u
 pub(super) struct Snapshot {
     state: Vec<u8>,
     pub(super) scroll: Scroll,
+    pub(super) dock_setup: DockSetup,
     generation: u64,
 }
 
@@ -94,6 +98,14 @@ pub(super) struct Scroll {
 impl Scroll {
     pub(super) fn matches(&self, url: &Url) -> bool {
         &self.url == url
+    }
+
+    pub(super) fn matches_text(&self, url: &str) -> bool {
+        self.url.as_str() == url
+    }
+
+    pub(super) fn offset(&self) -> [f64; 2] {
+        self.offset
     }
 
     pub(super) fn apply(&self, view: &Webview, ticket: u64) {
@@ -134,25 +146,27 @@ pub(super) fn restart_target(input: &str, dev: Option<&Url>) -> Option<Url> {
     (target.query().is_none() && target.fragment().is_none()).then_some(target)
 }
 
-#[derive(serde::Serialize)]
-pub struct RestartPosition {
-    pub url: String,
-    pub offset: [f64; 2],
-}
-
-pub(super) async fn restart_position(view: &Webview) -> Option<RestartPosition> {
+pub(super) async fn current_scroll(view: &Webview, url: Url) -> Option<Scroll> {
     let generation = NAVIGATION_GENERATION.load(Ordering::SeqCst);
-    let url = super::canvas_navigation::settled_dock_get(view)
-        .await
-        .ok()??;
     let offset = read_scroll(view, &url).await?;
     if generation != NAVIGATION_GENERATION.load(Ordering::SeqCst) {
         return None;
     }
-    Some(RestartPosition {
-        url: url.into(),
-        offset,
-    })
+    Some(Scroll { url, offset })
+}
+
+pub(super) async fn restart_history(view: &Webview) -> Option<RestartHistory> {
+    let generation = NAVIGATION_GENERATION.load(Ordering::SeqCst);
+    let mut history = super::canvas_navigation::settled_dock_history(view)
+        .await
+        .ok()??;
+    let url = Url::parse(&history.current().url).ok()?;
+    let position = current_scroll(view, url).await?;
+    if generation != NAVIGATION_GENERATION.load(Ordering::SeqCst) {
+        return None;
+    }
+    history.update_scroll(position.offset);
+    Some(history)
 }
 
 impl Scroll {
@@ -260,6 +274,31 @@ pub(super) async fn suspend(view: &Webview, id: &str, dev: Option<Url>) {
     let Some(offset) = read_scroll(view, &url).await else {
         return;
     };
+    let mut history = super::canvas_navigation::settled_dock_history(view)
+        .await
+        .ok()
+        .flatten();
+    if let Some(history) = &mut history {
+        if history.current().url == url.as_str() {
+            history.update_scroll(offset);
+        }
+    }
+    let logical = super::canvas_navigation::dock_history_availability(view)
+        .await
+        .ok()
+        .flatten()
+        .is_some();
+    let dock_setup = if logical {
+        DockSetup {
+            logical: history,
+            archived_native: None,
+        }
+    } else {
+        DockSetup {
+            archived_native: history,
+            logical: None,
+        }
+    };
     if generation != NAVIGATION_GENERATION.load(Ordering::SeqCst) {
         return;
     }
@@ -278,6 +317,7 @@ pub(super) async fn suspend(view: &Webview, id: &str, dev: Option<Url>) {
             Snapshot {
                 state,
                 scroll: Scroll { url, offset },
+                dock_setup,
                 generation,
             },
         );

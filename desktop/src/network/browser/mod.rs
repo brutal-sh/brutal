@@ -7,6 +7,8 @@ mod canvas_navigation;
 mod capture;
 mod clear;
 #[cfg(target_os = "macos")]
+mod dock_history;
+#[cfg(target_os = "macos")]
 mod dock_resume;
 #[cfg(target_os = "macos")]
 mod document_grants;
@@ -77,13 +79,21 @@ async fn status(
     let Some(url) = location.url.or_else(|| failed.clone()) else {
         return Ok(None);
     };
+    #[cfg(target_os = "macos")]
+    let logical = if view.label() == PREVIEW_LABEL {
+        canvas_navigation::dock_history_availability(view).await?
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "macos"))]
+    let logical: Option<(bool, bool)> = None;
     let can_go_back = if failed
         .as_ref()
         .is_some_and(|target| target != &url && matches!(url.scheme(), "http" | "https"))
     {
         Some(true)
     } else {
-        location.can_go_back
+        logical.map(|(back, _)| back).or(location.can_go_back)
     };
     #[cfg(target_os = "macos")]
     let document_address = if url.scheme() == document_html::SCHEME {
@@ -124,7 +134,9 @@ async fn status(
         loading: location.loading,
         navigation_failed: failed.is_some(),
         can_go_back,
-        can_go_forward: location.can_go_forward,
+        can_go_forward: logical
+            .map(|(_, forward)| forward)
+            .or(location.can_go_forward),
     }))
 }
 
@@ -146,7 +158,7 @@ pub async fn browser_preview_open(
     zoom: Option<f64>,
     viewport: Option<viewport::Size>,
     dock_session: Option<String>,
-    restart_scroll: Option<[f64; 2]>,
+    restart_history: Option<serde_json::Value>,
 ) -> Result<PreviewStatus, String> {
     require_editor(webview.label())?;
     let target = exports::target(&url, app.config().build.dev_url.as_ref())?;
@@ -157,15 +169,11 @@ pub async fn browser_preview_open(
         .and_then(dock_resume::forget)
         .filter(|snapshot| snapshot.scroll.matches(&target));
     #[cfg(target_os = "macos")]
-    let persisted_scroll = if snapshot.is_none() {
-        restart_scroll.and_then(|offset| {
-            dock_resume::Scroll::from_restart(&target, offset, app.config().build.dev_url.as_ref())
-        })
-    } else {
-        None
-    };
+    let restart = restart_history
+        .and_then(|history| serde_json::from_value::<dock_history::RestartHistory>(history).ok())
+        .and_then(|history| history.validated(&target, app.config().build.dev_url.as_ref()));
     #[cfg(not(target_os = "macos"))]
-    let _ = (dock_session, restart_scroll);
+    let _ = (dock_session, restart_history);
     open_target(
         &app,
         &webview,
@@ -176,7 +184,7 @@ pub async fn browser_preview_open(
         #[cfg(target_os = "macos")]
         snapshot,
         #[cfg(target_os = "macos")]
-        persisted_scroll,
+        restart,
     )
     .await
 }
@@ -189,7 +197,7 @@ async fn open_target(
     zoom: Option<f64>,
     viewport: Option<viewport::Size>,
     #[cfg(target_os = "macos")] snapshot: Option<dock_resume::Snapshot>,
-    #[cfg(target_os = "macos")] persisted_scroll: Option<dock_resume::Scroll>,
+    #[cfg(target_os = "macos")] restart: Option<dock_history::RestartHistory>,
 ) -> Result<PreviewStatus, String> {
     #[cfg(target_os = "macos")]
     let restore_ticket = dock_resume::next_ticket();
@@ -294,8 +302,15 @@ async fn open_target(
                 let _ = child.close();
                 return Err(error);
             }
+            let setup = snapshot.as_ref().map_or_else(
+                || dock_history::DockSetup {
+                    logical: restart.clone(),
+                    archived_native: None,
+                },
+                |snapshot| snapshot.dock_setup.clone(),
+            );
             if matches!(target.scheme(), "http" | "https") {
-                if let Err(error) = canvas_navigation::observe_dock(&child).await {
+                if let Err(error) = canvas_navigation::observe_dock(&child, setup).await {
                     let _ = child.close();
                     return Err(error);
                 }
@@ -312,8 +327,14 @@ async fn open_target(
             };
             if !restored {
                 let ticket = dock_resume::next_ticket();
-                if let Some(scroll) = persisted_scroll {
-                    dock_resume::schedule_scroll(ticket, scroll);
+                if let Some(offset) = restart.and_then(|history| history.current().offset) {
+                    if let Some(scroll) = dock_resume::Scroll::from_restart(
+                        &target,
+                        offset,
+                        app.config().build.dev_url.as_ref(),
+                    ) {
+                        dock_resume::schedule_scroll(ticket, scroll);
+                    }
                 }
                 if let Err(error) = child.navigate(target.clone()) {
                     let _ = child.close();
@@ -339,15 +360,15 @@ async fn open_target(
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
-pub async fn browser_preview_restart_position(
+pub async fn browser_preview_restart_history(
     app: tauri::AppHandle,
     webview: Webview,
-) -> Result<Option<dock_resume::RestartPosition>, String> {
+) -> Result<Option<dock_history::RestartHistory>, String> {
     require_editor(webview.label())?;
     let Some(view) = app.get_webview(PREVIEW_LABEL) else {
         return Ok(None);
     };
-    Ok(dock_resume::restart_position(&view).await)
+    Ok(dock_resume::restart_history(&view).await)
 }
 
 #[tauri::command]
@@ -491,14 +512,50 @@ pub async fn browser_preview_action(
     {
         return viewport::navigate_history(&view, matches!(action, PreviewAction::Back)).await;
     }
-    match action {
-        PreviewAction::Back => {
-            #[cfg(target_os = "macos")]
-            if canvas_navigation::recover_previous_page(&view).await? {
+    #[cfg(target_os = "macos")]
+    if matches!(action, PreviewAction::Back | PreviewAction::Forward) {
+        let back = matches!(action, PreviewAction::Back);
+        if back && canvas_navigation::recover_previous_page(&view).await? {
+            canvas_navigation::cancel_dock_history_step(&view).await?;
+            return Ok(());
+        }
+        let location = page_url::read(&view).await?;
+        if canvas_navigation::dock_history_availability(&view)
+            .await?
+            .is_some()
+        {
+            if location.loading {
                 return Ok(());
             }
-            view.eval("history.back()")
+            let position = match location.url {
+                Some(url) => dock_resume::current_scroll(&view, url).await,
+                None => None,
+            };
+            if let Some(destination) =
+                canvas_navigation::dock_history_destination(&view, back, position).await?
+            {
+                if let Some(destination) = destination {
+                    let dev = app.config().build.dev_url.as_ref();
+                    let url = dock_resume::restart_target(&destination.url, dev)
+                        .ok_or("The saved browser address is no longer available.")?;
+                    let ticket = dock_resume::next_ticket();
+                    if let Some(scroll) = destination
+                        .offset
+                        .and_then(|offset| dock_resume::Scroll::from_restart(&url, offset, dev))
+                    {
+                        dock_resume::schedule_scroll(ticket, scroll);
+                    }
+                    if let Err(error) = view.navigate(url) {
+                        canvas_navigation::cancel_dock_history_step(&view).await?;
+                        return Err(error.to_string());
+                    }
+                }
+                return Ok(());
+            }
         }
+    }
+    match action {
+        PreviewAction::Back => view.eval("history.back()"),
         PreviewAction::Forward => view.eval("history.forward()"),
         PreviewAction::Reload => {
             #[cfg(target_os = "macos")]
