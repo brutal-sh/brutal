@@ -8,7 +8,7 @@ const TAB_COUNT = 20
 function tabRowState(page: Page) {
   return page.evaluate(() => {
     const tabBar = document.querySelector('[data-slot="tab-bar"]')
-    const scroller = tabBar?.querySelector('[role="tablist"]')?.parentElement
+    const scroller = tabBar?.querySelector('[data-slot="document-tab-scroller"]')
     const active = tabBar?.querySelector('[data-slot="tab-item"][data-active]')
     const newTab = tabBar?.querySelector('[data-test-id="tabbar-new"]')
     if (!scroller || !active || !newTab) throw new Error('Tab bar is missing')
@@ -27,9 +27,7 @@ function tabRowState(page: Page) {
 /** Scroll the tab row to its start and report where it is two frames later. */
 function scrollTabsToStart(page: Page) {
   return page.evaluate(async () => {
-    const scroller = document
-      .querySelector('[data-slot="tab-bar"]')
-      ?.querySelector('[role="tablist"]')?.parentElement
+    const scroller = document.querySelector('[data-slot="document-tab-scroller"]')
     if (!scroller) throw new Error('Tab bar is missing')
     scroller.scrollLeft = 0
     for (let frame = 0; frame < 2; frame++) {
