@@ -87,7 +87,12 @@ function clearDraft(state: DraftState): void {
 
 function restoreDraft(state: DraftState, submission: ChatSubmission): void {
   state.images.value = [...submission.images, ...state.images.value]
-  state.textFiles.value = [...(submission.files ?? []), ...state.textFiles.value]
+  const files = submission.files ?? []
+  const hasBrowserElement = state.textFiles.value.some((file) => file.source === 'browser-element')
+  state.textFiles.value = [
+    ...files.filter((file) => !hasBrowserElement || file.source !== 'browser-element'),
+    ...state.textFiles.value
+  ]
 }
 
 function removeImage(state: DraftState, index: number): void {
@@ -133,6 +138,13 @@ export function createChatDraft() {
       } finally {
         state.pending.value--
       }
+    },
+    setBrowserElement(file: File, text: string) {
+      if (disposed) return
+      state.textFiles.value = [
+        ...state.textFiles.value.filter((attachment) => attachment.source !== 'browser-element'),
+        { file, text, source: 'browser-element' }
+      ]
     },
     take: () => takeDraft(state),
     restore: (submission: ChatSubmission) => restoreDraft(state, submission),

@@ -24,6 +24,8 @@ import theme from '@/theme/browser-picker'
 
 import { useBrowserPicker } from './use'
 
+const { canAttach } = defineProps<{ canAttach: boolean }>()
+const emit = defineEmits<{ attach: [] }>()
 const picker = useBrowserPicker()
 const messages = usePanelMessages()
 const pick = computed(() => picker.state.value?.pick)
@@ -55,6 +57,12 @@ async function copyValue(value: string, label: string) {
 
 <template>
   <div v-if="pick" role="toolbar" aria-label="Selected element styles" :class="ui.styles()">
+    <AppButton
+      :class="ui.value()"
+      :disabled="!canAttach || picker.pending.value"
+      @click="emit('attach')"
+      >Add to chat</AppButton
+    >
     <Tip as-child :label="messages.copyAllStyles"
       ><AppButton
         :class="ui.value()"

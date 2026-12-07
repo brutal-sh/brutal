@@ -25,22 +25,27 @@ export function createBrowserPickerController(
     state.value = null
     error.value = ''
   }
-  async function update(action: BrowserPickerAction, index?: number) {
+  async function update(
+    action: BrowserPickerAction,
+    index?: number
+  ): Promise<BrowserPickerState | null> {
     const target = url()
-    if (disposed || !target || busy() || (action === 'read' && pending.value)) return
+    if (disposed || !target || busy() || (action === 'read' && pending.value)) return null
     const started = ++revision
     requests++
     pending.value = true
     if (action !== 'read') error.value = ''
     try {
       const result = await native(target, action, index)
-      if (target !== url() || started !== revision) return
+      if (target !== url() || started !== revision) return null
       error.value = ''
       state.value = result
       if (result.action) perform(result.action)
+      return result
     } catch {
       if (target === url() && started === revision)
         error.value = 'The element selection could not be updated. Try selecting it again.'
+      return null
     } finally {
       pending.value = --requests > 0
     }
@@ -54,6 +59,7 @@ export function createBrowserPickerController(
     stop: () => update('stop'),
     select: (index: number) => update('select', index),
     refresh: () => update('read'),
+    readContext: () => update('context'),
     dispose() {
       disposed = true
       reset()

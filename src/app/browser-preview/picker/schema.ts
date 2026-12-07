@@ -10,6 +10,7 @@ const selectionSchema = v.strictObject({
   tag: tagSchema,
   id: idSchema,
   classes: v.pipe(v.string(), v.maxLength(2048)),
+  selector: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2048))),
   box: v.strictObject({
     x: coordinateSchema,
     y: coordinateSchema,
@@ -43,7 +44,7 @@ export const browserPickerSchema = v.strictObject({
 })
 export type BrowserPickerState = v.InferOutput<typeof browserPickerSchema>
 export type BrowserSelection = NonNullable<BrowserPickerState['pick']>
-export type BrowserPickerAction = 'start' | 'stop' | 'read' | 'select'
+export type BrowserPickerAction = 'start' | 'stop' | 'read' | 'select' | 'context'
 
 export function validateBrowserPicker(
   input: unknown,

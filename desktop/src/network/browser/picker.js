@@ -50,6 +50,18 @@ function controlPicker(command) {
       }
       return path
     }
+    function selectionSelector(path) {
+      if (path[0]?.parentElement !== document.documentElement) return null
+      const segments = path.map(element => {
+        let index = 1
+        for (let sibling = element.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
+          index++
+        }
+        return `${CSS.escape(element.localName)}:nth-child(${index})`
+      })
+      const selector = [':root', ...segments].join(' > ')
+      return selector.length <= 2048 ? selector : null
+    }
     function draw() {
       const picked = dragScope ? pickedForDrag : selected
       const target = hovered?.isConnected ? hovered : picked?.isConnected ? picked : null
@@ -199,18 +211,21 @@ function controlPicker(command) {
         return selected
       },
       stage(value) { suspended = value; hovered = null; draw() },
-      read() {
+      read(includeSelector) {
         if (selected && !selected.isConnected) { selected = null; draw() }
         let pick = null
         if (selected) {
           const rect = selected.getBoundingClientRect()
           const styles = getComputedStyle(selected)
+          const path = ancestors()
+          const selector = includeSelector ? selectionSelector(path) : null
           pick = {
             tag: tag(selected), id: selected.id.slice(0, 256),
             classes: (selected.getAttribute('class') ?? '').slice(0, 2048),
             box: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
             styles: Object.fromEntries(properties.map(name => [name, styles.getPropertyValue(name).slice(0, 2048)])),
-            path: ancestors().map(element => ({ tag: tag(element), id: element.id.slice(0, 256) }))
+            path: path.map(element => ({ tag: tag(element), id: element.id.slice(0, 256) })),
+            ...(selector ? { selector } : {})
           }
         }
         const next = action
@@ -253,5 +268,5 @@ function controlPicker(command) {
   else if (command.action === 'suspend') picker?.stage(true)
   else if (command.action === 'resume') picker?.stage(false)
   return { requestId: command.requestId, url: location.href,
-    ...(picker?.read() ?? { picking: false, pick: null, action: null }) }
+    ...(picker?.read(command.action === 'context') ?? { picking: false, pick: null, action: null }) }
 }

@@ -9,6 +9,7 @@ pub enum PickerAction {
     Stop,
     Read,
     Select,
+    Context,
 }
 
 pub(super) async fn update(

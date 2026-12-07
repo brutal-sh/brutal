@@ -64,6 +64,33 @@ test('picks and repicks real elements while preventing the page action', async (
   expect(new URL(page.url()).hash).toBe('')
 })
 
+test('reads exact selectors on demand for sibling elements without IDs', async ({ page }) => {
+  await page.locator('section').evaluate((section) => {
+    for (const label of ['First choice', 'Second choice']) {
+      const button = document.createElement('button')
+      button.textContent = label
+      section.append(button)
+    }
+  })
+  await control(page, 'start')
+  const first = page.getByRole('button', { name: 'First choice' })
+  const second = page.getByRole('button', { name: 'Second choice' })
+  await first.click()
+  expect((await control(page, 'read')).pick?.selector).toBeUndefined()
+  const firstSelection = (await control(page, 'context')).pick?.selector
+  if (!firstSelection) throw new Error('First selector missing')
+  await expect(page.locator(firstSelection)).toHaveText('First choice')
+
+  await second.click()
+  const secondSelection = (await control(page, 'context')).pick?.selector
+  if (!secondSelection) throw new Error('Second selector missing')
+  expect(secondSelection).not.toEqual(firstSelection)
+  await expect(page.locator(secondSelection)).toHaveText('Second choice')
+
+  await page.keyboard.press('Escape')
+  expect((await control(page, 'context')).pick).toBeNull()
+})
+
 test('navigates parents, remembered children and siblings and delivers keyboard actions once', async ({
   page
 }) => {

@@ -245,6 +245,42 @@ async function importPage() {
   await preview.importPage(!!picker.state.value?.pick, limit)
   if (notice.value && picker.state.value?.pick) await picker.stop()
 }
+const canAttachElement = computed(
+  () =>
+    !disposed &&
+    sidebarIsCurrent() &&
+    activeStore.value === store &&
+    !busy.value &&
+    !store.state.readOnly &&
+    !!status.value &&
+    !status.value.loading
+)
+async function attachElementToChat() {
+  const page = status.value?.url
+  if (!page || !canAttachElement.value || !picker.state.value?.pick) return
+  const result = await picker.readContext()
+  if (!result || !canAttachElement.value || status.value?.url !== page) return
+
+  const pick = result.pick
+  if (!pick?.selector) {
+    toast.error('The element is no longer available. Select it again.')
+    return
+  }
+  const address = new URL(result.url)
+  const name = `${pick.selector.split(' > ').at(-1) ?? pick.tag}.browser-element.json`
+  const text = JSON.stringify({
+    page:
+      address.protocol === 'http:' || address.protocol === 'https:'
+        ? address.origin + address.pathname
+        : undefined,
+    selector: pick.selector,
+    tag: pick.tag,
+    id: pick.id || undefined,
+    bounds: pick.box
+  })
+  store.chatDraft.setBrowserElement(new File([text], name, { type: 'application/json' }), text)
+  toast.info('Element added to chat.')
+}
 async function resetHeight() {
   if (busy.value) return
   clipHeight.value = null
@@ -498,7 +534,7 @@ onScopeDispose(() => {
     <span v-if="status" class="sr-only" aria-live="polite"
       >{{ status.width }} × {{ status.height }}</span
     >
-    <BrowserPreviewPickerStyles />
+    <BrowserPreviewPickerStyles :can-attach="canAttachElement" @attach="attachElementToChat" />
     <WorktreePreviewDialog
       v-if="supportsCanvasBrowsers && !canvasBrowser"
       :open="worktreeDialog"
