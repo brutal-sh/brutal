@@ -343,6 +343,69 @@ test('scrolls to the final compact browser action inside the menu', async ({ pag
     })
 })
 
+test('drops an old canvas still when returning from a completed sidebar navigation', async ({
+  page
+}) => {
+  const fixture = await openBrowserFixture(page)
+  fixture.finishInitialLoad()
+  fixture.allowBackdropCapture()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.evaluate(
+    (entry) => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('Editor unavailable')
+      store.graph.createNode('FRAME', store.state.currentPageId, {
+        name: 'Sidebar browser',
+        x: 0,
+        y: 0,
+        width: 380,
+        height: 180,
+        fills: [],
+        pluginData: [entry]
+      })
+      store.clearSelection()
+      store.centerOn(190, 90, 1)
+      store.requestRender()
+    },
+    pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl, address)
+  )
+
+  await page.getByRole('button', { name: 'Open browser', exact: true }).press('Enter')
+  await page.clock.runFor(450)
+  await expect
+    .poll(() => fixture.actions.some(({ command }) => command === 'canvas_browser_frame'))
+    .toBe(true)
+  const openSidebar = page.getByRole('button', { name: 'Open in sidebar' })
+  const returnToCanvas = page.getByRole('button', { name: 'Return to canvas' })
+  const still = page
+    .locator('[data-compact]')
+    .filter({
+      has: page.getByText('Sidebar browser', { exact: true })
+    })
+    .locator('..')
+    .locator('img[src^="blob:"]')
+  await openSidebar.press('Enter')
+  await expect(still).toBeVisible()
+  const resumeOriginal = fixture.holdCanvasPlacement()
+  try {
+    await returnToCanvas.press('Enter')
+    await expect(still).toBeVisible()
+  } finally {
+    resumeOriginal()
+  }
+
+  await openSidebar.press('Enter')
+  await expect(still).toBeVisible()
+  await fixture.completeNavigation(address)
+  const resumeNavigated = fixture.holdCanvasPlacement()
+  try {
+    await returnToCanvas.press('Enter')
+    await expect(still).toHaveCount(0, { timeout: 1500 })
+  } finally {
+    resumeNavigated()
+  }
+})
+
 test('keeps sidebar viewport choices with the browser that owns them', async ({ page }) => {
   const { actions, finishInitialLoad } = await openBrowserFixture(page)
   finishInitialLoad()

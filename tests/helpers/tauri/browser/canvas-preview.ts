@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test'
 
+import { createDeferred } from '@/app/runtime/deferred'
+
 import { extractedFixture } from '#tests/helpers/browser-preview/extracted-page'
 import { mockOfficialCloudDiscovery } from '#tests/helpers/cloud/discovery'
 
@@ -18,6 +20,7 @@ export async function openBrowserFixture(
   let allowCanvasBackdrop = false
   let dockURL: string | null = null
   let dockNavigationFailed = false
+  let pendingCanvasPlacement: Promise<void> | undefined
   function dockCall(command: string, args: unknown) {
     if (command === 'take_browser_preview_visits')
       throw new Error('Fixture history connection failed')
@@ -64,7 +67,8 @@ export async function openBrowserFixture(
     if (command === 'plugin:event|listen') return 1
     if (command === 'canvas_browser_frame') return canvasFrame(args)
     if (command === 'browser_preview_choose_document_html') return confirmLocalHTML?.()
-    if (command === 'canvas_browser_sync') return !holdInitialLoad
+    if (command === 'canvas_browser_sync')
+      return pendingCanvasPlacement?.then(() => !holdInitialLoad) ?? !holdInitialLoad
     if (
       command === 'browser_preview_extract' &&
       args &&
@@ -107,6 +111,14 @@ export async function openBrowserFixture(
       const session = sessions.get(event.detail)
       const id = session && eventCallbacks.get(`canvas-browser-input:${session}`)
       if (typeof id === 'number') callbacks.get(id)?.({ payload: { kind: 'focused' } })
+    })
+    window.addEventListener('qa-canvas-browser-navigation', (event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+      const session = sessions.get(event.detail)
+      const id = session && eventCallbacks.get(`canvas-browser-status:${session}`)
+      if (typeof id !== 'number') return
+      callbacks.get(id)?.({ payload: 'loading' })
+      callbacks.get(id)?.({ payload: 'ready' })
     })
     const record = Reflect.get(window, 'ownedNativeBrowserCall') as (
       command: string,
@@ -168,6 +180,21 @@ export async function openBrowserFixture(
   }
   return {
     actions,
+    holdCanvasPlacement() {
+      const { promise, resolve } = createDeferred<void>()
+      pendingCanvasPlacement = promise
+      return () => {
+        pendingCanvasPlacement = undefined
+        resolve()
+      }
+    },
+    completeNavigation(address: string) {
+      return page.evaluate(
+        (url) =>
+          window.dispatchEvent(new CustomEvent('qa-canvas-browser-navigation', { detail: url })),
+        address
+      )
+    },
     allowBackdropCapture() {
       allowCanvasBackdrop = true
     },

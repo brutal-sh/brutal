@@ -64,6 +64,7 @@ function createEntry(
   const permissionError = ref('')
   let permissionRevision = 0
   let sidebarViewport: SidebarViewport | undefined
+  let pageRevision = 0
   const live = local
     ? computed({
         get: () => enabled.value,
@@ -121,6 +122,12 @@ function createEntry(
     url,
     session,
     isOpen: () => live.value,
+    get pageRevision() {
+      return pageRevision
+    },
+    discardOlderBackdrop(previousPageRevision: number) {
+      if (previousPageRevision !== pageRevision) backdrop.clear()
+    },
     getSidebarViewport() {
       sidebarViewport ??= { ...browserViewportPreferences.value }
       return sidebarViewport
@@ -154,6 +161,7 @@ function createEntry(
           listening ??= session
             .listen(
               (next) => {
+                if (next === 'ready' && status.value === 'loading') pageRevision++
                 status.value = next
               },
               (event) => handlers?.input(event),
@@ -193,7 +201,7 @@ export function createCanvasBrowserPool(editor: Editor) {
   const generation = ref(0)
   const focusedId = shallowRef<string>()
   const presentedIds = ref<readonly string[]>([])
-  const sidebar = shallowRef<CanvasBrowserSidebar | null>(null)
+  const sidebar = shallowRef<(CanvasBrowserSidebar & { pageRevision: number }) | null>(null)
   const textImports = shallowReactive(new Map<string, TextImport>())
   let cancelPicker: ((source?: 'editor-escape') => boolean) | undefined
   let frameBrowserSelection: (() => boolean) | undefined
@@ -208,6 +216,7 @@ export function createCanvasBrowserPool(editor: Editor) {
   function closeSidebar() {
     const current = sidebar.value
     if (!current) return
+    entries.get(current.id)?.discardOlderBackdrop(current.pageRevision)
     void current.session
       .preview('browser_preview_action', { action: 'cancelcapture' })
       .catch((reason: unknown) => console.warn('[Browser sidebar]', reason))
@@ -223,8 +232,9 @@ export function createCanvasBrowserPool(editor: Editor) {
     if (sidebar.value?.id === id) return true
     closeSidebar()
     cancelPicker?.()
-    const binding: CanvasBrowserSidebar = {
+    const binding: CanvasBrowserSidebar & { pageRevision: number } = {
       id,
+      pageRevision: entry.pageRevision,
       session: entry.session,
       viewport: entry.getSidebarViewport(),
       isCurrent: () => sidebar.value === binding,
