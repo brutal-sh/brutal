@@ -163,6 +163,42 @@ describe('hitTestSelectable', () => {
     expect(click(420, 70, [nodes.group.id])).toBe('Group')
   })
 
+  test('looks through a locked leaf and returns it again after unlock', () => {
+    const { click, graph, page, nodes } = setup()
+    const overlay = graph.createNode('RECTANGLE', nodes.top.id, {
+      x: 400,
+      y: 400,
+      width: 60,
+      height: 60,
+      name: 'Overlay',
+      locked: true
+    })
+
+    expect(click(430, 430, [overlay.id])).toBe('Direct')
+    expect(graph.hitTestDeep(430, 430, page)?.id).toBe(overlay.id)
+    graph.updateNode(overlay.id, { locked: false })
+    expect(click(430, 430)).toBe('Overlay')
+  })
+
+  test('looks through a locked container and skips its descendants in an entered scope', () => {
+    const { click, graph, page, nodes } = setup()
+    const behind = graph.createNode('RECTANGLE', nodes.top.id, {
+      x: 50,
+      y: 50,
+      width: 300,
+      height: 300,
+      name: 'Behind'
+    })
+    graph.insertChildAt(behind.id, nodes.top.id, 0)
+    graph.updateNode(nodes.nested.id, { locked: true })
+
+    expect(click(130, 130, [nodes.leaf.id])).toBe('Behind')
+    expect(graph.hitTestDeep(130, 130, page, 0, false)?.id).toBe(behind.id)
+    expect(graph.hitTestDeep(130, 130, page)?.id).toBe(nodes.nested.id)
+    expect(graph.hitTestSelectable(130, 130, nodes.nested.id, new Set())).toBeNull()
+    expect(graph.hitTestOpenContainer(130, 130, nodes.nested.id)).toBeNull()
+  })
+
   test('finds the open container a marquee starts in', () => {
     const { graph, page, nodes } = setup()
     expect(graph.hitTestOpenContainer(20, 450, page)?.name).toBe('Top')

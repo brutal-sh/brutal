@@ -100,8 +100,7 @@ function catalogHitTest(kind: 'section' | 'component' | 'frame') {
     for (let i = candidates.length - 1; i >= 0; i--) {
       const candidate = candidates[i]
       const node = graph.getNode(candidate.nodeId)
-      // Locked frames cannot be selected on the canvas, by their name either.
-      if (!node?.visible || (kind === 'frame' && node.locked)) continue
+      if (!node?.visible || graph.isLockedInTree(node.id)) continue
       const hit = hitLabel(
         node,
         graph,

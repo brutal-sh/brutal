@@ -260,6 +260,10 @@ export class SceneGraph {
     return this.closest(childId, (node) => node.id === ancestorId) !== undefined
   }
 
+  isLockedInTree(id: string): boolean {
+    return this.closest(id, (node) => node.locked) !== undefined
+  }
+
   /**
    * The node itself or its nearest ancestor that matches. The walk visits at most as many nodes
    * as the graph holds, so a parent cycle in bad data cannot hang it.
@@ -493,8 +497,8 @@ export class SceneGraph {
   }
 
   /** `pad`, in canvas units, grows each shape's box, as Figma takes clicks just outside one. */
-  hitTestDeep(px: number, py: number, scopeId?: string, pad = 0): SceneNode | null {
-    return HitTest.hitTestDeep(this, px, py, scopeId, pad)
+  hitTestDeep(px: number, py: number, scopeId?: string, pad = 0, includeLocked = true) {
+    return HitTest.hitTestDeep(this, px, py, scopeId, pad, includeLocked)
   }
 
   hitTestSelectable(

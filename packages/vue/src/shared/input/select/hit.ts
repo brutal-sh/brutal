@@ -27,8 +27,9 @@ export function tinySelectionAt(cx: number, cy: number, editor: Editor): SceneNo
   const zoom = editor.renderer?.zoom ?? 1
   for (const id of editor.state.selectedIds) {
     const node = editor.graph.getNode(id)
-    const point = node && geometry.toLocal(node, { x: cx, y: cy })
-    if (node && point && pressesTinyLayer(point, selectionHandleRect(node), zoom)) return node
+    if (!node || editor.graph.isLockedInTree(id)) continue
+    const point = geometry.toLocal(node, { x: cx, y: cy })
+    if (point && pressesTinyLayer(point, selectionHandleRect(node), zoom)) return node
   }
   return null
 }

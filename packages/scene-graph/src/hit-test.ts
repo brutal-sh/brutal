@@ -81,18 +81,22 @@ function containsPoint(
   )
 }
 
+interface HitTestMode {
+  deep: boolean
+  pad: number
+  includeLocked?: boolean
+}
+
 function hitTestOpaqueContainer(
   graph: SceneGraph,
   px: number,
   py: number,
   child: SceneNode,
-  childId: string,
-  deep: boolean,
-  transformCache: Map<string, boolean>,
-  pad: number
+  mode: HitTestMode,
+  transformCache: Map<string, boolean>
 ): SceneNode | null {
   if (!containsPoint(px, py, child, graph, transformCache)) return null
-  const childHit = hitTestChildren(graph, px, py, childId, deep, transformCache, pad)
+  const childHit = hitTestChildren(graph, px, py, child.id, mode, transformCache)
   if (childHit) return child
   if (hasVisibleFillOrStroke(child)) return child
   return null
@@ -102,20 +106,18 @@ function hitTestTransparentContainer(
   px: number,
   py: number,
   child: SceneNode,
-  childId: string,
-  deep: boolean,
-  transformCache: Map<string, boolean>,
-  pad: number
+  mode: HitTestMode,
+  transformCache: Map<string, boolean>
 ): SceneNode | null {
   if (child.type === 'GROUP') {
     // A group fits its layers, so a padded click on one at its edge falls just outside it.
-    if (!containsPoint(px, py, child, graph, transformCache, pad)) return null
-    const childHit = hitTestChildren(graph, px, py, childId, deep, transformCache, pad)
-    if (childHit) return deep ? childHit : child
+    if (!containsPoint(px, py, child, graph, transformCache, mode.pad)) return null
+    const childHit = hitTestChildren(graph, px, py, child.id, mode, transformCache)
+    if (childHit) return mode.deep ? childHit : child
     return containsPoint(px, py, child, graph, transformCache) ? child : null
   }
 
-  const childHit = hitTestChildren(graph, px, py, childId, deep, transformCache, pad)
+  const childHit = hitTestChildren(graph, px, py, child.id, mode, transformCache)
   if (childHit) {
     if (child.locked) return child
     return childHit
@@ -138,9 +140,8 @@ function hitTestChildren(
   px: number,
   py: number,
   parentId: string,
-  deep = false,
-  transformCache = new Map<string, boolean>(),
-  pad = 0
+  mode: HitTestMode,
+  transformCache = new Map<string, boolean>()
 ): SceneNode | null {
   const parent = graph.nodes.get(parentId)
   if (!parent) return null
@@ -152,33 +153,30 @@ function hitTestChildren(
   for (let i = parent.childIds.length - 1; i >= 0; i--) {
     const childId = parent.childIds[i]
     const child = graph.nodes.get(childId)
-    if (!child || child.internalOnly || !child.visible) continue
+    if (
+      !child ||
+      child.internalOnly ||
+      !child.visible ||
+      (mode.includeLocked === false && child.locked)
+    )
+      continue
     if (CONTAINER_TYPES.has(child.type)) {
-      if (OPAQUE_CONTAINER_TYPES.has(child.type) && !deep) {
-        const hit = hitTestOpaqueContainer(graph, px, py, child, childId, deep, transformCache, pad)
+      if (OPAQUE_CONTAINER_TYPES.has(child.type) && !mode.deep) {
+        const hit = hitTestOpaqueContainer(graph, px, py, child, mode, transformCache)
         if (hit) return hit
         continue
       }
 
-      const hit = hitTestTransparentContainer(
-        graph,
-        px,
-        py,
-        child,
-        childId,
-        deep,
-        transformCache,
-        pad
-      )
+      const hit = hitTestTransparentContainer(graph, px, py, child, mode, transformCache)
       if (hit) return hit
       continue
     }
 
     if (child.type === 'CONNECTOR') {
-      if (hitsConnectorLine(graph, child, px, py, pad)) return child
+      if (hitsConnectorLine(graph, child, px, py, mode.pad)) return child
       continue
     }
-    if (containsPoint(px, py, child, graph, transformCache, pad)) return child
+    if (containsPoint(px, py, child, graph, transformCache, mode.pad)) return child
   }
 
   return null
@@ -191,7 +189,7 @@ export function hitTest(
   scopeId?: string
 ): SceneNode | null {
   const scope = scopeId ?? graph.rootId
-  return hitTestChildren(graph, px, py, scope, false)
+  return hitTestChildren(graph, px, py, scope, { deep: false, pad: 0 })
 }
 
 export function hitTestDeep(
@@ -199,10 +197,12 @@ export function hitTestDeep(
   px: number,
   py: number,
   scopeId?: string,
-  pad = 0
+  pad = 0,
+  includeLocked = true
 ): SceneNode | null {
   const scope = scopeId ?? graph.rootId
-  return hitTestChildren(graph, px, py, scope, true, new Map(), pad)
+  if (!includeLocked && graph.isLockedInTree(scope)) return null
+  return hitTestChildren(graph, px, py, scope, { deep: true, pad, includeLocked })
 }
 
 /**
@@ -230,7 +230,8 @@ function frameChildAt(
   const transformCache = new Map<string, boolean>()
   for (let i = container.childIds.length - 1; i >= 0; i--) {
     const child = graph.nodes.get(container.childIds[i])
-    if (!child || child.internalOnly || !child.visible || child.type !== 'FRAME') continue
+    if (!child || child.internalOnly || !child.visible || child.locked || child.type !== 'FRAME')
+      continue
     // A board, such as a top-level frame in a section, keeps its empty area as background.
     if (opensByItself(graph, child) && !ownsItsEmptyArea(graph, child)) continue
     if (containsPoint(px, py, child, graph, transformCache)) return child
@@ -283,7 +284,8 @@ export function hitTestSelectable(
   selectedIds: ReadonlySet<string>,
   pad = 0
 ): SceneNode | null {
-  const deepest = hitTestChildren(graph, px, py, scopeId, true, new Map(), pad)
+  if (graph.isLockedInTree(scopeId)) return null
+  const deepest = hitTestChildren(graph, px, py, scopeId, { deep: true, pad, includeLocked: false })
   if (!deepest) {
     const scope = graph.nodes.get(scopeId)
     return scope ? frameChildAt(graph, scope, px, py) : null
@@ -298,8 +300,6 @@ export function hitTestSelectable(
   const opened = openedBySelection(graph, selectedIds, scopeId)
 
   for (const node of chain) {
-    // A locked layer stands in for everything inside it.
-    if (node.locked) return node
     if (!opened.has(node.id) && !opensByItself(graph, node)) return node
   }
   const last = chain.at(-1)
@@ -326,7 +326,7 @@ export function hitTestOpenContainer(
   py: number,
   scopeId: string
 ): SceneNode | null {
-  const deepest = hitTestChildren(graph, px, py, scopeId, true)
+  const deepest = hitTestDeep(graph, px, py, scopeId, 0, false)
   for (let node: SceneNode | undefined = deepest ?? undefined; node && node.id !== scopeId;) {
     if (!opensByItself(graph, node) || ownsItsEmptyArea(graph, node)) return null
     node = node.parentId ? graph.nodes.get(node.parentId) : undefined
