@@ -224,16 +224,33 @@ impl DockHistory {
 
     pub(super) fn destination(
         &mut self,
+        view: &WKWebView,
         back: bool,
         current: Option<&Scroll>,
     ) -> Option<Option<RestartEntry>> {
-        let restored = self.restored.as_mut()?;
         if let Some(current) = current {
-            if current.matches_text(&restored.history.current().url) {
-                restored.history.update_scroll(current.offset());
-            }
+            self.remember_scroll(view, current);
         }
-        Some(restored.destination(back))
+        Some(self.restored.as_mut()?.destination(back))
+    }
+
+    fn remember_scroll(&mut self, view: &WKWebView, scroll: &Scroll) {
+        if let Some(restored) = &mut self.restored {
+            if scroll.matches_text(&restored.history.current().url) {
+                restored.history.update_scroll(scroll.offset());
+            }
+            return;
+        }
+        // A native Back/Forward step leaves the current item in WebKit's list.
+        // Keep its offset with that exact eligible item for the restart snapshot.
+        let Some(current) = (unsafe { view.backForwardList().currentItem() }) else {
+            return;
+        };
+        if let Some((_, entry)) = self.visited.iter_mut().find(|(seen, entry)| {
+            std::ptr::eq(&**seen, &*current) && scroll.matches_text(&entry.url)
+        }) {
+            entry.offset = Some(scroll.offset());
+        }
     }
 
     pub(super) fn snapshot(&self, view: &WKWebView) -> Option<RestartHistory> {

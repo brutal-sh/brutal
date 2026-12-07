@@ -642,7 +642,7 @@ pub(super) async fn dock_history_destination(
                 .dock_history
                 .as_ref()?
                 .borrow_mut()
-                .destination(back, position.as_ref())
+                .destination(native, back, position.as_ref())
         }))
     })
     .await

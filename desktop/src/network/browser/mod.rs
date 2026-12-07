@@ -520,13 +520,14 @@ pub async fn browser_preview_action(
             return Ok(());
         }
         let location = page_url::read(&view).await?;
-        if canvas_navigation::dock_history_availability(&view)
-            .await?
-            .is_some()
+        if location.loading
+            && canvas_navigation::dock_history_availability(&view)
+                .await?
+                .is_some()
         {
-            if location.loading {
-                return Ok(());
-            }
+            return Ok(());
+        }
+        if !location.loading {
             let position = match location.url {
                 Some(url) => dock_resume::current_scroll(&view, url).await,
                 None => None,
