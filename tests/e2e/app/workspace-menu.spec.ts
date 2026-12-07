@@ -46,8 +46,16 @@ test('brand menu toggles real theme and UI visibility', async ({ page }) => {
   await trigger.click()
   await page.getByRole('menuitem', { name: /Show\/Hide UI/ }).click()
   await expect(page.getByTestId('toolbar')).toBeHidden()
-  await expect(page.getByTestId('editor-show-ui')).toBeVisible()
-  await page.getByTestId('editor-show-ui').click()
+  const restoreControls = page.getByTestId('editor-show-ui')
+  await expect(restoreControls).toBeVisible()
+  await expect
+    .poll(async () => {
+      const button = await restoreControls.boundingBox()
+      const canvas = await page.getByTestId('canvas-element').boundingBox()
+      return !!button && !!canvas && button.y + button.height <= canvas.y
+    })
+    .toBe(true)
+  await restoreControls.click()
   await expect(page.getByTestId('toolbar')).toBeVisible()
 })
 

@@ -536,13 +536,6 @@ watch(
         @reset="store.resetPlay()"
         @leave="store.stopPlay()"
       />
-      <WorkspacePill
-        v-else-if="!isMobile"
-        mode="collapsed"
-        :document-name="store.state.documentName"
-        :shortcut="formatShortcut(appMenuShortcut('toggle-ui')) ?? ''"
-        @show-ui="store.state.showUI = true"
-      />
     </div>
   </div>
 
@@ -552,6 +545,25 @@ watch(
       <ActiveRoomOverlay />
     </div>
   </div>
+
+  <Teleport
+    v-if="
+      headerActions &&
+      showChrome &&
+      !isMobile &&
+      !roomPending &&
+      !playingAlone &&
+      !store.state.showUI
+    "
+    :to="headerActions"
+  >
+    <WorkspacePill
+      mode="collapsed"
+      :document-name="store.state.documentName"
+      :shortcut="formatShortcut(appMenuShortcut('toggle-ui')) ?? ''"
+      @show-ui="store.state.showUI = true"
+    />
+  </Teleport>
 
   <Teleport
     v-if="browserOpen && showChrome && store.state.showUI && !playingAlone && !roomPending"

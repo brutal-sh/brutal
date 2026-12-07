@@ -10,7 +10,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The pill of the canvas-only layout. Hiding the UI shows the way back to the panels; preview says so, resets the controls, and leaves preview.'
+          'Hiding the editor controls leaves a way back in the window header. Preview includes Reset and Leave preview controls.'
       }
     }
   }
