@@ -15,5 +15,5 @@
   "leavePreview": "退出预览 ({shortcut})",
   "startPreview": "预览 ({shortcut})",
   "browserImportHeight": "浏览器导入高度",
-  "browserImportHeightHint": "拖动以裁剪导入高度，双击以导入整个页面。"
+  "browserImportHeightHint": "拖动可调整预览大小。双击可恢复预览高度。"
 }

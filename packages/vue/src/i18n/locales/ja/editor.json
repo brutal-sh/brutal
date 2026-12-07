@@ -15,5 +15,5 @@
   "leavePreview": "プレビューを終了 ({shortcut})",
   "startPreview": "プレビュー ({shortcut})",
   "browserImportHeight": "ブラウザーのインポートの高さ",
-  "browserImportHeightHint": "ドラッグしてインポートの高さを切り取り、ダブルクリックしてページ全体をインポートします。"
+  "browserImportHeightHint": "ドラッグしてプレビューのサイズを調整します。ダブルクリックで高さを元に戻します。"
 }

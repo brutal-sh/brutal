@@ -15,5 +15,5 @@
   "leavePreview": "Zakończ podgląd ({shortcut})",
   "startPreview": "Podgląd ({shortcut})",
   "browserImportHeight": "Wysokość importu z przeglądarki",
-  "browserImportHeightHint": "Przeciągnij, aby przyciąć wysokość importu. Kliknij dwukrotnie, aby zaimportować całą stronę."
+  "browserImportHeightHint": "Przeciągnij, aby zmienić rozmiar podglądu. Kliknij dwukrotnie, aby przywrócić jego wysokość."
 }

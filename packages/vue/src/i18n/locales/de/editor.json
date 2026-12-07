@@ -15,5 +15,5 @@
   "leavePreview": "Vorschau verlassen ({shortcut})",
   "startPreview": "Vorschau ({shortcut})",
   "browserImportHeight": "Importhöhe des Browsers",
-  "browserImportHeightHint": "Ziehen, um die Importhöhe zu begrenzen. Doppelklicken, um die ganze Seite zu importieren."
+  "browserImportHeightHint": "Ziehen, um die Vorschau zu vergrößern oder zu verkleinern. Doppelklicken, um ihre Höhe zurückzusetzen."
 }
