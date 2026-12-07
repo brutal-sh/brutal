@@ -1,7 +1,10 @@
+import { readFile } from 'node:fs/promises'
+
 import { expect, test, type Page } from '@playwright/test'
 
 import { CanvasHelper } from '#tests/helpers/canvas'
 import { mockGoogleFonts } from '#tests/helpers/fonts/google'
+import { testPath } from '#tests/helpers/paths'
 
 async function openTypographyForText(page: Page) {
   await page.goto('/')
@@ -28,36 +31,34 @@ async function searchFonts(page: Page, query: string) {
 
 test('font picker selects local fonts without browser web-font access', async ({ page }) => {
   const fonts = await mockGoogleFonts(page)
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'queryLocalFonts', {
-      configurable: true,
-      value: async () => [
-        {
-          family: 'Inter',
-          fullName: 'Inter Regular',
-          postscriptName: 'Inter-Regular',
-          style: 'Regular'
-        },
-        {
-          family: 'OpenPencil Local Font',
-          fullName: 'OpenPencil Local Font Regular',
-          postscriptName: 'OpenPencilLocalFont-Regular',
-          style: 'Regular'
-        }
-      ]
-    })
-  })
+  const bytes = await readFile(testPath('fixtures', 'fonts', 'NotoSansCJK-Test.otf'))
+  const family = 'Noto Sans CJK SC'
+  await page.addInitScript(
+    ({ family, bytes }) => {
+      Object.defineProperty(window, 'queryLocalFonts', {
+        configurable: true,
+        value: async () => [
+          {
+            family,
+            fullName: 'Noto Sans CJK SC Regular',
+            postscriptName: 'NotoSansCJKsc-Regular',
+            style: 'Regular',
+            blob: async () => new Blob([Uint8Array.from(bytes)], { type: 'font/otf' })
+          }
+        ]
+      })
+    },
+    { family, bytes: [...bytes] }
+  )
 
   const textId = await openTypographyForText(page)
   await openFontPicker(page)
-  await searchFonts(page, 'OpenPencil Local Font')
+  await searchFonts(page, family)
 
-  await expect(
-    page.getByTestId('font-picker-item').filter({ hasText: 'OpenPencil Local Font' })
-  ).toBeVisible()
-  await page.getByTestId('font-picker-item').filter({ hasText: 'OpenPencil Local Font' }).click()
+  await expect(page.getByTestId('font-picker-item').filter({ hasText: family })).toBeVisible()
+  await page.getByTestId('font-picker-item').filter({ hasText: family }).click()
 
-  await expect(page.getByTestId('font-picker-trigger')).toContainText('OpenPencil Local Font')
+  await expect(page.getByTestId('font-picker-trigger')).toContainText(family)
   await expect
     .poll(async () =>
       page.evaluate((id) => {
@@ -66,8 +67,21 @@ test('font picker selects local fonts without browser web-font access', async ({
         return node?.type === 'TEXT' ? node.fontFamily : null
       }, textId)
     )
-    .toBe('OpenPencil Local Font')
-  expect(fonts.counts.metadata).toBe(0)
+    .toBe(family)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (name) =>
+          [...document.fonts].some((face) => face.family === name && face.status === 'loaded'),
+        family
+      )
+    )
+    .toBe(true)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.getByTestId('font-picker-trigger')).toContainText('Inter')
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect(page.getByTestId('font-picker-trigger')).toContainText(family)
+  expect(fonts.counts).toEqual({ metadata: 0, previews: 0 })
 })
 
 test('font picker keeps bundled fonts when local and web fonts are unavailable', async ({
