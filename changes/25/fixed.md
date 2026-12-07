@@ -1,0 +1,1 @@
+- Document tabs show more of each name, and hovering or focusing a tab reveals the full name.
