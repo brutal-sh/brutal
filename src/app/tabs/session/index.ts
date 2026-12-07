@@ -3,7 +3,14 @@ import { uniq } from 'es-toolkit'
 import { openFileFromPath } from '@/app/shell/menu/files'
 import { isTauri } from '@/app/tauri/env'
 
-import { activeTab, getTabsSnapshot, switchTab, type Tab } from '../lifecycle'
+import {
+  activeTab,
+  getActiveTabId,
+  getTabById,
+  getTabsSnapshot,
+  switchTab,
+  type Tab
+} from '../lifecycle'
 import { isSavedDocumentPath, readDocumentTabSession, writeDocumentTabSession } from './storage'
 
 function savedPath(tab: Tab): string | null {
@@ -37,19 +44,19 @@ export async function restoreDocumentTabSession(): Promise<void> {
   const restored = new Map<string, string>()
   let expectedActiveId = home.id
   for (const path of uniq(session.paths)) {
-    if (activeTab.value?.id !== expectedActiveId) return
+    if (getActiveTabId() !== expectedActiveId) return
     try {
       await openFileFromPath(path)
     } catch {
       // A file can be missing or outside the current filesystem scope.
       continue
     }
-    const opened = activeTab.value
+    const opened = getTabById(getActiveTabId())
     if (!opened || savedPath(opened) !== path) return
     restored.set(path, opened.id)
     expectedActiveId = opened.id
   }
-  if (activeTab.value?.id !== expectedActiveId) return
+  if (getActiveTabId() !== expectedActiveId) return
   if (session.activePath === null) switchTab(home.id)
   else switchTab(restored.get(session.activePath) ?? restored.values().next().value ?? home.id)
 }
