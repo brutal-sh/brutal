@@ -14,7 +14,7 @@ import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-grap
 import { canPlaceCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas/layers'
 import { presentBrowsers } from '@/app/browser-preview/canvas/presentation'
 import { frameCanvasBrowser } from '@/app/browser-preview/canvas/viewport'
-import { hasPreviewOverlay } from '@/app/browser-preview/dock'
+import { hasPreviewOverlay, previewNotificationBounds } from '@/app/browser-preview/dock'
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { canvasOverlayObstacles, canvasViewportRect } from '@/app/editor/canvas/obstacles'
 import { isEditing, overlayHandlesKeyboard } from '@/app/shell/keyboard/focus'
@@ -43,7 +43,11 @@ const visibility = useDocumentVisibility()
 const overlay = ref(false)
 const presentationCovered = ref(false)
 function measureChrome() {
-  return { viewport: canvasViewportRect(canvas), obstacles: canvasOverlayObstacles(canvas) }
+  return {
+    viewport: canvasViewportRect(canvas),
+    obstacles: canvasOverlayObstacles(canvas),
+    notifications: previewNotificationBounds()
+  }
 }
 const chromeGeometry = shallowRef(measureChrome())
 
@@ -156,6 +160,10 @@ if (supportsCanvasBrowsers) {
   watch(browsers, refreshChrome, { flush: 'post' })
   useResizeObserver(() => canvas, refreshChrome)
   useEventListener(window, 'resize', refreshChrome)
+  useEventListener(document, 'animationend', (event) => {
+    if (event.target instanceof Element && event.target.matches('[data-slot="toast"]'))
+      refreshChrome()
+  })
   useMutationObserver(
     document.body,
     () => {

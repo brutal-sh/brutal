@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useElementBounding, useTimeoutFn } from '@vueuse/core'
+import { isEqual } from 'es-toolkit'
 import {
   computed,
   inject,
@@ -71,7 +72,7 @@ const {
   canvas: HTMLCanvasElement
   view: ViewportTransform
   suspended: boolean
-  chromeGeometry: { viewport: Rect; obstacles: Rect[] }
+  chromeGeometry: { viewport: Rect; obstacles: Rect[]; notifications: Rect[] }
   drag: ReturnType<typeof useCanvasBrowserDrag>
   readOnly: boolean
   presentationTarget?: HTMLElement
@@ -217,7 +218,17 @@ function presentationPlacement() {
     windowHeight: window.innerHeight,
     zoom: 1
   })
-  return placement && { bounds: placement.bounds, viewport: placement.viewport }
+  return avoidNotificationOverlap(
+    placement && { bounds: placement.bounds, viewport: placement.viewport }
+  )
+}
+
+function avoidNotificationOverlap(placement: CanvasBrowserPlacement | null) {
+  if (!placement || !chromeGeometry.notifications.length) return placement
+  const exposed = placement.clip ?? placement.bounds
+  const clip = visibleCanvasBrowserBounds(placement.bounds, exposed, chromeGeometry.notifications)
+  if (!clip) return null
+  return isEqual(clip, exposed) ? placement : { ...placement, clip }
 }
 
 function placementAfterReveal() {
@@ -252,7 +263,7 @@ function placementAfterReveal() {
     // Let the viewport watcher reschedule with the new canvas transform.
     return undefined
   }
-  return placement
+  return placement === 'offscreen' ? placement : avoidNotificationOverlap(placement)
 }
 
 let frame = 0

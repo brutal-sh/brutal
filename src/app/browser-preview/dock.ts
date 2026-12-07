@@ -81,11 +81,21 @@ export function hasDockPreviewOverlay(viewport: PreviewViewport | null): boolean
   if (hasPreviewOverlay()) return true
   if (!viewport) return false
   const { x, y, width, height } = viewport.bounds
-  for (const toast of document.querySelectorAll('[data-slot="toast"][data-state="open"]')) {
-    const box = toast.getBoundingClientRect()
-    if (box.left < x + width && box.right > x && box.top < y + height && box.bottom > y) return true
-  }
-  return false
+  return previewNotificationBounds().some(
+    (box) =>
+      box.x < x + width && box.x + box.width > x && box.y < y + height && box.y + box.height > y
+  )
+}
+
+/** Transient editor notifications in window coordinates, above native browser content. */
+export function previewNotificationBounds(): Rect[] {
+  return Array.from(
+    document.querySelectorAll('[data-slot="toast"][data-state="open"]'),
+    (toast) => {
+      const { x, y, width, height } = toast.getBoundingClientRect()
+      return { x, y, width, height }
+    }
+  ).filter(({ width, height }) => width > 0 && height > 0)
 }
 
 export function hasPreparedPreviewPopup(): boolean {
