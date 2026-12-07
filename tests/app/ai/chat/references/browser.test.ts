@@ -21,7 +21,7 @@ test('only explicit browser shares authorize a live read', async () => {
     ]
   ])
   const tool = sharedBrowserTool(() => allowed)
-  const options = { toolCallId: 'live-read', messages: [] }
+  const options = { toolCallId: 'live-read', messages: [], context: {} }
   expect(await tool.execute?.({ id: 'citrus' }, options)).toMatchObject({
     error: expect.any(String)
   })
