@@ -29,7 +29,7 @@ const LIST = {
  * A provider over a fake API that serves `SET`, `CATALOGUE`, and `LIST`, counting its requests.
  * `failing` lists paths that answer 500 until removed.
  */
-function setup() {
+function setup(bundledLucide = false) {
   const requests: string[] = []
   const failing = new Set<string>()
   const fetcher = async (input: RequestInfo | URL) => {
@@ -41,12 +41,38 @@ function setup() {
     return Response.json(SET)
   }
   const provider = createIconifyProvider(
-    createIconifyAPIClient(fetcher as typeof fetch, 'https://icons.test')
+    createIconifyAPIClient(fetcher as typeof fetch, 'https://icons.test'),
+    { bundledLucide }
   )
   return { provider, requests, failing }
 }
 
 describe('Iconify provider', () => {
+  test('bundled Lucide glyphs and aliases remain available when a remote request fails', async () => {
+    const { provider, requests, failing } = setup(true)
+    failing.add('/lucide.json')
+    failing.add('/test.json')
+    const names = ['lucide:ellipsis', 'lucide:more-horizontal']
+    const glyphs = await provider.icons([...names, 'lucide:absent-test-icon', 'test:square'], 48)
+    expect([...glyphs.keys()]).toEqual(names)
+    expect(glyphs.get('lucide:ellipsis')).toMatchObject({ width: 48, height: 48 })
+    expect(glyphs.get('lucide:ellipsis')?.paths).toHaveLength(3)
+    expect(glyphs.get('lucide:more-horizontal')?.paths).toEqual(
+      glyphs.get('lucide:ellipsis')?.paths
+    )
+    expect(requests.slice().sort()).toEqual([
+      '/lucide.json?icons=absent-test-icon',
+      '/test.json?icons=square'
+    ])
+
+    const previews = await provider.previews(names)
+    expect(previews.get('lucide:more-horizontal')).toBe(previews.get('lucide:ellipsis'))
+    expect(requests).toHaveLength(2)
+    await expect(provider.icons(['test:square'], 48)).rejects.toThrow('500')
+    failing.clear()
+    expect((await provider.icons(['test:square'], 48)).has('test:square')).toBe(true)
+  })
+
   test('previews draw each icon in its own box, with the color left to the page', async () => {
     const { provider } = setup()
     const previews = await provider.previews(['test:square', 'test:wide', 'test:box', 'test:gone'])

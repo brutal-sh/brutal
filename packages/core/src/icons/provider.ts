@@ -5,7 +5,13 @@ import type { IconOptions } from '@open-pencil/scene-graph/icons'
 
 import { createIconifyAPIClient } from './api'
 import { buildIconData } from './svg'
-import type { IconCollection, IconData, IconifyIconEntry, IconSearchResult } from './types'
+import type {
+  IconCollection,
+  IconData,
+  IconifyIconEntry,
+  IconifyResponse,
+  IconSearchResult
+} from './types'
 
 export interface IconSearchOptions {
   limit?: number
@@ -51,13 +57,16 @@ export function parseIconName(name: string): { prefix: string; iconName: string 
 const NAMES_PER_REQUEST = 100
 
 /** An icon's body and box, with the set's default box filled in. */
-type IconEntry = Required<IconifyIconEntry>
+type IconEntry = Required<IconifyIconEntry> & { bundled: boolean }
 
 /**
- * Icons from the Iconify API, fetched one request per set and cached by name, so search
- * previews and placed icons share what was loaded.
+ * Icons from Iconify, optionally served from the bundled Lucide set first. Previews and
+ * placed icons share the named glyph cache.
  */
-export function createIconifyProvider(client = createIconifyAPIClient()): IconProvider {
+export function createIconifyProvider(
+  client = createIconifyAPIClient(),
+  { bundledLucide = false } = {}
+): IconProvider {
   const entries = new Map<string, IconEntry>()
   const built = new Map<string, IconData>()
   // Shared answers; a failed one is dropped so the next call asks again.
@@ -74,21 +83,41 @@ export function createIconifyProvider(client = createIconifyAPIClient()): IconPr
   /** Requests on their way, by the names they ask for, so overlapping calls share them. */
   const loading = new Map<string, Promise<void>>()
 
-  async function request(prefix: string, iconNames: string[]): Promise<void> {
-    const collection = await client.fetchCollection(prefix, iconNames)
+  function cacheEntries(
+    prefix: string,
+    iconNames: string[],
+    collection: IconifyResponse,
+    bundled = false
+  ): string[] {
+    const missing: string[] = []
     for (const iconName of iconNames) {
       const parent = collection.aliases?.[iconName]?.parent
-      const entry = collection.icons[iconName] ?? (parent ? collection.icons[parent] : undefined)
-      const name = `${prefix}:${iconName}`
+      const key = Object.hasOwn(collection.icons, iconName) ? iconName : parent
+      const entry = key && Object.hasOwn(collection.icons, key) ? collection.icons[key] : undefined
       if (!entry) {
-        absent.add(name)
+        missing.push(iconName)
         continue
       }
-      entries.set(name, {
+      entries.set(`${prefix}:${iconName}`, {
         body: entry.body,
         width: entry.width ?? collection.width ?? 24,
-        height: entry.height ?? collection.height ?? 24
+        height: entry.height ?? collection.height ?? 24,
+        bundled
       })
+    }
+    return missing
+  }
+
+  async function request(prefix: string, iconNames: string[]): Promise<void> {
+    let remaining = iconNames
+    if (bundledLucide && prefix === 'lucide') {
+      const local = await import('@iconify-json/lucide').catch(() => undefined)
+      if (local) remaining = cacheEntries(prefix, iconNames, local.icons, true)
+    }
+    if (remaining.length === 0) return
+    const collection = await client.fetchCollection(prefix, remaining)
+    for (const name of cacheEntries(prefix, remaining, collection)) {
+      absent.add(`${prefix}:${name}`)
     }
   }
 
@@ -122,7 +151,14 @@ export function createIconifyProvider(client = createIconifyAPIClient()): IconPr
         waiting.add(pending)
       }
     }
-    await Promise.all(waiting)
+    if (!bundledLucide) {
+      await Promise.all(waiting)
+      return
+    }
+    // An unavailable remote glyph must not hide a bundled glyph in the same document.
+    const failures = await Promise.allSettled(waiting)
+    const failed = failures.find((result) => result.status === 'rejected')
+    if (failed && !names.some((name) => entries.get(name)?.bundled)) throw failed.reason
   }
 
   return {

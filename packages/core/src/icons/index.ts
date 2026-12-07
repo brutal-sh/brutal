@@ -31,13 +31,16 @@ export {
 /** Iconify's icons, every set as Iconify serves it. */
 export const iconify: IconProvider = createIconifyProvider()
 
+const defaultIconify = createIconifyProvider(undefined, { bundledLucide: true })
+
 /** Iconify's copies of Material Symbols: one fixed weight each, without the fonts' axes. */
 const ICONIFY_MATERIAL_SYMBOLS = ['material-symbols', 'material-symbols-light']
 
 /**
  * Icons from Iconify, with Material Symbols drawn from Google's variable fonts at any of their
- * axes in place of Iconify's copies. `fetcher` reaches Google, as a host's web fonts do; `sources`
- * adds sets only some hosts draw, such as SF Symbols on a Mac.
+ * axes in place of Iconify's copies. Lucide glyphs and previews are available offline.
+ * `fetcher` reaches Google, as a host's web fonts do; `sources` adds sets only some hosts draw,
+ * such as SF Symbols on a Mac.
  */
 export function createIconProvider(
   fetcher: typeof globalThis.fetch = globalThis.fetch,
@@ -48,7 +51,7 @@ export function createIconProvider(
       { prefixes: MATERIAL_SYMBOLS_PREFIXES, provider: createMaterialSymbolsProvider(fetcher) },
       ...sources
     ],
-    fallback: iconify,
+    fallback: defaultIconify,
     replaced: ICONIFY_MATERIAL_SYMBOLS
   })
 }
