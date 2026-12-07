@@ -72,12 +72,15 @@ pub(super) fn restore_scroll_when_ready(view: &Webview, location: &super::page_u
     else {
         return;
     };
-    let scheduled = PENDING_SCROLL
-        .lock()
-        .ok()
-        .and_then(|mut pending| pending.take());
+    let scheduled = PENDING_SCROLL.lock().ok().and_then(|mut pending| {
+        let (_, scroll) = pending.as_ref()?;
+        if !scroll.matches(url) {
+            return None;
+        }
+        pending.take()
+    });
     if let Some((ticket, scroll)) = scheduled {
-        if current_ticket(ticket) && scroll.matches(url) {
+        if current_ticket(ticket) {
             scroll.apply(view, ticket);
         }
     }
@@ -148,7 +151,16 @@ pub(super) fn restart_target(input: &str, dev: Option<&Url>) -> Option<Url> {
 
 pub(super) async fn current_scroll(view: &Webview, url: Url) -> Option<Scroll> {
     let generation = NAVIGATION_GENERATION.load(Ordering::SeqCst);
-    let offset = read_scroll(view, &url).await?;
+    // A dock action can checkpoint a settled page before the status poll
+    // restores its position. Capture the pending offset instead of WebKit's zero.
+    let pending = PENDING_SCROLL.lock().ok().and_then(|pending| {
+        let (ticket, scroll) = pending.as_ref()?;
+        (current_ticket(*ticket) && scroll.matches(&url)).then(|| scroll.offset())
+    });
+    let offset = match pending {
+        Some(offset) => offset,
+        None => read_scroll(view, &url).await?,
+    };
     if generation != NAVIGATION_GENERATION.load(Ordering::SeqCst) {
         return None;
     }
@@ -271,7 +283,7 @@ pub(super) async fn suspend(view: &Webview, id: &str, dev: Option<Url>) {
     let Ok(Some((url, state))) = result else {
         return;
     };
-    let Some(offset) = read_scroll(view, &url).await else {
+    let Some(scroll) = current_scroll(view, url).await else {
         return;
     };
     let mut history = super::canvas_navigation::settled_dock_history(view)
@@ -279,8 +291,8 @@ pub(super) async fn suspend(view: &Webview, id: &str, dev: Option<Url>) {
         .ok()
         .flatten();
     if let Some(history) = &mut history {
-        if history.current().url == url.as_str() {
-            history.update_scroll(offset);
+        if scroll.matches_text(&history.current().url) {
+            history.update_scroll(scroll.offset());
         }
     }
     let logical = super::canvas_navigation::dock_history_availability(view)
@@ -316,7 +328,7 @@ pub(super) async fn suspend(view: &Webview, id: &str, dev: Option<Url>) {
             id.to_owned(),
             Snapshot {
                 state,
-                scroll: Scroll { url, offset },
+                scroll,
                 dock_setup,
                 generation,
             },
