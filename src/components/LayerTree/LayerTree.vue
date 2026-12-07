@@ -62,7 +62,21 @@ const store = useEditorStore()
 const viewport = useTemplateRef<HTMLElement>('viewport')
 /** How far the rows are scrolled, for the pinned top-level row. */
 const { y: scrollTop } = useScroll(viewport)
-const rename = useInlineRename((id, name) => store.renameNode(id, name))
+const rename = useInlineRename((id, name) => {
+  if (!store.state.readOnly) store.renameNode(id, name)
+})
+
+function startRename(id: string, name: string) {
+  if (!store.state.readOnly) rename.start(id, name)
+}
+
+watch(
+  () => store.state.readOnly,
+  (readOnly) => {
+    if (readOnly) rename.cancel()
+  },
+  { flush: 'sync' }
+)
 
 /** Issue marks follow the canvas markers' View → Design issues toggle. */
 const issueMarks = computed(() => {
@@ -83,16 +97,17 @@ watch(
     if (!id) return
     const node = store.graph.getNode(id)
     store.state.renameNodeId = null
-    if (node) rename.start(node.id, node.name)
+    if (node) startRename(node.id, node.name)
   },
   { immediate: true }
 )
 
 /** Rename the pinned layer on its own row: scroll the list back to it, then start. */
 async function renamePinned(id: string, name: string, index: number) {
+  if (store.state.readOnly) return
   if (viewport.value) viewport.value.scrollTop = index * LAYER_TREE_ROW_HEIGHT
   await nextTick()
-  rename.start(id, name)
+  startRename(id, name)
 }
 
 function onLayerRightClick(e: MouseEvent) {
@@ -281,7 +296,7 @@ function onFocusOut(event: FocusEvent, actions: LayerTreeRootActions) {
                           instructionTargetId
                         })
                       "
-                      @rename-start="rename.start"
+                      @rename-start="startRename"
                     />
                   </LayerTreeItem>
                 </TreeItem>
