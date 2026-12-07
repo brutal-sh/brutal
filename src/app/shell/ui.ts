@@ -1,5 +1,5 @@
-import { useEventListener } from '@vueuse/core'
-import { ref } from 'vue'
+import { useEventListener, useMutationObserver } from '@vueuse/core'
+import { ref, shallowRef } from 'vue'
 
 import { ReadOnlyDocumentError } from '@open-pencil/core'
 
@@ -94,6 +94,21 @@ export function toastDuration(entry: Toast): number {
   if (entry.progress || persistentToastAction(entry)) return 0
   // A toast that offers an action stays long enough to reach it.
   return entry.variant === 'error' || entry.action ? ERROR_TOAST_DURATION : TOAST_DURATION
+}
+
+/** Place the viewport inside the modal focus scope of a live browser presentation. */
+export function usePresentationToastTarget() {
+  const presentation = shallowRef<HTMLElement | null>(null)
+  useMutationObserver(
+    document.body,
+    () => {
+      presentation.value = document.querySelector<HTMLElement>(
+        '[data-browser-presentation][data-state="open"]'
+      )
+    },
+    { subtree: true, childList: true, attributes: true, attributeFilter: ['data-state'] }
+  )
+  return presentation
 }
 
 function startProgress(

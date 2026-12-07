@@ -99,4 +99,18 @@ test('clips only the live canvas browser under a notification and restores its f
   await expect(notice).toBeHidden()
   await expect.poll(() => placements(address).at(-1)).toEqual(initial)
   expect(placements(siblingAddress)).toHaveLength(siblingCount)
+
+  await page.getByText('Covered test browser', { exact: true }).dblclick()
+  const presentation = page.getByRole('dialog', { name: 'Live browser presentation' })
+  await expect(presentation).toBeVisible()
+  await page.evaluate(async (path) => {
+    const { toast } = (await import(path)) as typeof ShellUI
+    toast.error('The presentation is still open after an export warning. '.repeat(24))
+  }, '/src/app/shell/ui.ts')
+  await expect(notice).toBeVisible()
+  await notice.getByRole('button', { name: 'Close', exact: true }).click({ timeout: 2500 })
+  await expect(notice).toBeHidden()
+  await expect(presentation).toBeVisible()
+  await presentation.getByRole('button', { name: 'Stop presenting' }).click()
+  await expect(presentation).toBeHidden()
 })
