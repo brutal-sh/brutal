@@ -134,4 +134,26 @@ test('keeps canvas browser wake available when the parked capture is rejected', 
   await resume.click()
   await expect(resume).toHaveCount(0)
   await expect.poll(() => actions.slice(finalWakeStart)).toContainEqual(focusCommand)
+
+  await focusBrowserPair()
+  await page.clock.fastForward(5_100)
+  await expect(resume).toBeVisible()
+  const header = page.locator('[data-compact]').filter({
+    has: page.getByText('Source browser', { exact: true })
+  })
+  await header.getByRole('button', { name: 'More browser actions' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Open in sidebar' }).press('Enter')
+  const returnToCanvas = page.getByRole('button', { name: 'Return to canvas' })
+  await expect(returnToCanvas).toBeVisible()
+  const returnStart = actions.length
+  await returnToCanvas.press('Enter')
+  await expect(page.getByTestId('canvas-element')).toBeFocused()
+  await expect(resume).toHaveCount(0, { timeout: 1_500 })
+  await expect
+    .poll(() => actions.slice(returnStart))
+    .toContainEqual({
+      command: 'canvas_browser_sync',
+      args: expect.objectContaining({ session, url: address, placement: expect.any(Object) })
+    })
+  expect(actions.slice(returnStart)).not.toContainEqual(focusCommand)
 })
