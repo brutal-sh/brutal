@@ -1,0 +1,1 @@
+- Keep more browser previews visible behind editor dialogs when many live views park together.
