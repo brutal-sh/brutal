@@ -67,6 +67,45 @@ test('restores the dock page after switching tabs and clears it on explicit clos
   expect(actions.filter(({ command }) => command === 'browser_preview_open')).toHaveLength(2)
 })
 
+test('keeps the dock address focused while moving between wide and compact layouts', async ({
+  page
+}) => {
+  const { actions } = await openBrowserFixture(page, undefined, true)
+  await page
+    .getByTestId('recent-files-home')
+    .getByRole('button', { name: 'Import from browser' })
+    .click()
+  const dock = page.getByRole('region', { name: 'Browser preview', exact: true })
+  const field = dock.getByRole('textbox', { name: 'Web address' })
+  await field.fill(address)
+  await field.evaluate((input) => {
+    if (!(input instanceof HTMLInputElement)) throw new Error('Missing address field')
+    input.setSelectionRange(7, 16, 'backward')
+  })
+
+  for (const [width, height] of [
+    [560, 400],
+    [1024, 640]
+  ]) {
+    await page.setViewportSize({ width, height })
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue(address)
+    expect(
+      await field.evaluate((input) => {
+        if (!(input instanceof HTMLInputElement)) throw new Error('Missing address field')
+        return [input.selectionStart, input.selectionEnd, input.selectionDirection]
+      })
+    ).toEqual([7, 16, 'backward'])
+  }
+
+  expect(actions.filter(({ command }) => command === 'browser_preview_open')).toHaveLength(0)
+  await field.press('Enter')
+  await expect
+    .poll(() => actions.filter(({ command }) => command === 'browser_preview_open'))
+    .toHaveLength(1)
+})
+
 test('shows a failed navigation inside the dock and leaves Reload usable', async ({ page }) => {
   const { actions, failDockNavigation } = await openBrowserFixture(page, undefined, true)
   await page

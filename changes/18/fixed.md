@@ -1,0 +1,1 @@
+- Keep the browser address draft focused when resizing switches between compact and split layouts.

@@ -208,6 +208,7 @@ watch([clipHeight, heightDragging, heightPreparing], () => {
 watch([clipHeight, heightDragging], syncSurface, { flush: 'post' })
 watch([open, codingMode], () => surfaceView.value?.cancel())
 defineExpose({
+  captureAddressFocus: () => toolbar.value?.captureAddressFocus(),
   async openPage(url: string) {
     if (busy.value) throw new Error('Wait for the browser operation to finish, then export again.')
     address.value = url
