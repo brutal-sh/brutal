@@ -1,0 +1,1 @@
+- Document tabs reveal their full names on hover and focus and keep the active Close button visible beside a widened browser dock.
