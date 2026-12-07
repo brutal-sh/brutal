@@ -142,6 +142,7 @@ const { selectedDevice, nextDevice, setZoom, cycleDevice } = viewport
 const {
   backdrop,
   backdropStyle,
+  boundsError,
   syncSurface,
   prepareBackdrop,
   prepareDragBackdrop,
@@ -234,7 +235,8 @@ const browserError = computed(
     (status.value?.navigationFailed ? 'Could not load this page. Reload to try again.' : '') ||
     picker.error.value ||
     browserHistoryError.value ||
-    browserViewportPreferenceError.value
+    browserViewportPreferenceError.value ||
+    boundsError.value
 )
 const browserFeedback = computed(
   () =>

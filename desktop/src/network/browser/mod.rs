@@ -29,7 +29,7 @@ mod screenshot;
 mod viewport;
 pub(crate) mod worktrees;
 
-use policy::{require_editor, DockBounds, PREVIEW_LABEL};
+use policy::{require_editor, DockBounds, DockBoundsError, PREVIEW_LABEL};
 use preview_scope::{existing, preview_operation, preview_view};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{
@@ -145,13 +145,18 @@ async fn status(
     }))
 }
 
-fn validate_bounds(view: &Webview, bounds: &DockBounds) -> Result<(), String> {
+fn editor_window_size(view: &Webview) -> Result<LogicalSize<f64>, String> {
     let window = view.window();
-    let size = window
-        .inner_size()
-        .map_err(|e| e.to_string())?
-        .to_logical::<f64>(window.scale_factor().map_err(|e| e.to_string())?);
-    bounds.validate(size.width, size.height)
+    let size = window.inner_size().map_err(|e| e.to_string())?;
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    Ok(size.to_logical(scale))
+}
+
+fn validate_bounds(view: &Webview, bounds: &DockBounds) -> Result<(), String> {
+    let window = editor_window_size(view)?;
+    bounds
+        .validate(window.width, window.height)
+        .map_err(Into::into)
 }
 
 #[tauri::command]
@@ -721,27 +726,36 @@ pub async fn browser_preview_layout(
     bounds: Option<DockBounds>,
     zoom: Option<f64>,
     viewport: Option<viewport::Size>,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     require_editor(webview.label())?;
     let zoom = policy::preview_zoom(zoom)?;
     let Some(view) = app.get_webview(PREVIEW_LABEL) else {
-        return Ok(());
+        return Ok(None);
     };
     if let Some(bounds) = bounds {
-        validate_bounds(&webview, &bounds)?;
+        let window = editor_window_size(&webview)?;
+        let fit = bounds.validate(window.width, window.height);
+        if fit == Err(DockBoundsError::Invalid) {
+            return Err(DockBoundsError::Invalid.into());
+        }
         let size = viewport
             .unwrap_or(viewport::Size {
                 width: bounds.width / zoom,
                 height: bounds.height / zoom,
             })
             .validate()?;
+        if let Err(reason) = fit {
+            // The editor and native window can report different frames while resizing.
+            return Ok(Some(reason.into()));
+        }
         viewport::set_bounds(&view, bounds, size).await?;
-        viewport::visible(&view, true).await
+        viewport::visible(&view, true).await?;
     } else {
         // Hiding a focused WKWebView does not return keyboard ownership to the editor.
         viewport::visible(&view, false).await?;
-        webview.set_focus().map_err(|e| e.to_string())
+        webview.set_focus().map_err(|e| e.to_string())?;
     }
+    Ok(None)
 }
 
 #[tauri::command]

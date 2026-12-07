@@ -22,6 +22,7 @@ export async function openBrowserFixture(
   let dockURL: string | null = null
   let canvasLocation: string | null = null
   let dockFailedURL: string | undefined
+  let dockLayoutWarning: string | undefined
   let pendingCanvasPlacement: Promise<void> | undefined
   function dockCall(command: string, args: unknown) {
     if (command === 'take_browser_preview_visits')
@@ -63,7 +64,13 @@ export async function openBrowserFixture(
     await pendingCanvasPlacement
     return !holdInitialLoad
   }
-  const canvasCalls = new Map<string, (args: unknown) => unknown>([
+  function dockLayout(args: unknown) {
+    if (args && typeof args === 'object' && 'bounds' in args && args.bounds)
+      return dockLayoutWarning ?? null
+    return null
+  }
+  const browserCalls = new Map<string, (args: unknown) => unknown>([
+    ['browser_preview_layout', dockLayout],
     ['canvas_browser_frame', canvasFrame],
     ['canvas_browser_sync', completeCanvasPlacement],
     ['canvas_browser_location', () => canvasLocation]
@@ -76,8 +83,8 @@ export async function openBrowserFixture(
     if (command === 'credential_status') return 'missing'
     if (command === 'plugin:event|listen') return 1
     if (command === 'browser_preview_choose_document_html') return confirmLocalHTML?.()
-    const canvasCall = canvasCalls.get(command)
-    if (canvasCall) return canvasCall(args)
+    const browserCall = browserCalls.get(command)
+    if (browserCall) return browserCall(args)
     if (
       command === 'browser_preview_extract' &&
       args &&
@@ -212,6 +219,12 @@ export async function openBrowserFixture(
     },
     allowParkedFallbackCapture() {
       allowParkedFallback = true
+    },
+    deferDockLayouts(warning: string) {
+      dockLayoutWarning = warning
+      return () => {
+        dockLayoutWarning = undefined
+      }
     },
     failDockNavigation(url: string) {
       dockFailedURL = url

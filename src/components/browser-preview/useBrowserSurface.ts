@@ -1,4 +1,9 @@
-import { useEventListener, useMutationObserver, useResizeObserver } from '@vueuse/core'
+import {
+  useEventListener,
+  useMutationObserver,
+  useResizeObserver,
+  useTimeoutFn
+} from '@vueuse/core'
 import { shallowRef, watch, type CSSProperties, type Ref } from 'vue'
 
 import { createBrowserBackdrop } from '@/app/browser-preview/backdrop'
@@ -9,6 +14,9 @@ import {
 } from '@/app/browser-preview/dock'
 import type { BrowserPreviewNative, createBrowserPreviewNative } from '@/app/browser-preview/native'
 import type { PreviewStatus } from '@/app/browser-preview/schema'
+
+const RESIZE_RETRY_INTERVAL_MS = 64
+const MAX_RESIZE_RETRIES = 3
 
 interface SurfaceOptions {
   bridge: Pick<ReturnType<typeof createBrowserPreviewNative>, 'syncBounds'> & {
@@ -29,6 +37,8 @@ interface SurfaceState {
   options: SurfaceOptions
   backdrop: ReturnType<typeof createBrowserBackdrop>
   style: Ref<CSSProperties>
+  boundsError: Ref<string>
+  resizeRetries: number
   queued: boolean
   lastLayout: string
   lastHidden: boolean
@@ -47,6 +57,8 @@ export function useBrowserSurface(options: SurfaceOptions) {
     options,
     backdrop,
     style: shallowRef<CSSProperties>({}),
+    boundsError: shallowRef(''),
+    resizeRetries: 0,
     queued: false,
     lastLayout: '',
     lastHidden: false,
@@ -54,7 +66,10 @@ export function useBrowserSurface(options: SurfaceOptions) {
     preparation: 0,
     disposed: false
   }
-  const syncSurface = () => sync(state)
+  const retry = useTimeoutFn(() => sync(state, retry, true), RESIZE_RETRY_INTERVAL_MS, {
+    immediate: false
+  })
+  const syncSurface = () => sync(state, retry)
   useResizeObserver(options.surface, syncSurface)
   watch(options.dragging, syncSurface, { flush: 'post' })
   watch(
@@ -78,11 +93,13 @@ export function useBrowserSurface(options: SurfaceOptions) {
   return {
     backdrop,
     backdropStyle: state.style,
+    boundsError: state.boundsError,
     syncSurface,
     prepareBackdrop: (whileHidden = false) => prepare(state, whileHidden),
     prepareDragBackdrop: () => prepare(state, false, 'drag'),
     disposeSurface() {
       state.disposed = true
+      retry.stop()
       backdrop.dispose()
     }
   }
@@ -172,8 +189,6 @@ function layout(state: SurfaceState) {
   if (!state.backdrop.src.value) state.style.value = projection(options)
   const overlay = hasDockPreviewOverlay(options.viewport())
   const hidden = overlay || options.dragging.value || !options.open.value
-  const restoring = state.lastHidden && !hidden
-  state.lastHidden = hidden
   const key = JSON.stringify([
     rect ? [rect.x, rect.y, rect.width, rect.height] : null,
     options.preset.value,
@@ -184,10 +199,14 @@ function layout(state: SurfaceState) {
     hidden,
     options.open.value
   ])
-  return { key, overlay, restoring }
+  return { key, overlay, hidden }
 }
 
-function sync(state: SurfaceState) {
+function sync(
+  state: SurfaceState,
+  retry: Pick<ReturnType<typeof useTimeoutFn>, 'start' | 'stop'>,
+  retrying = false
+) {
   if (state.queued || state.disposed) return
   state.queued = true
   // Native child focus can pause the editor's animation frames.
@@ -195,16 +214,35 @@ function sync(state: SurfaceState) {
     state.queued = false
     if (state.disposed) return
     const next = layout(state)
-    if (next.key === state.lastLayout) return
+    if (next.key !== state.lastLayout) {
+      retry.stop()
+      state.resizeRetries = 0
+    } else if (!retrying) {
+      return
+    }
     const revision = ++state.revision
     const request = state.preparation
     state.lastLayout = next.key
     void state.options.bridge
       .syncBounds()
-      .then(() => {
-        if (state.disposed || revision !== state.revision) return false
+      .then((deferred) => {
+        if (state.disposed) return false
+        if (deferred === null && next.hidden) state.lastHidden = true
+        if (revision !== state.revision) return false
+        if (deferred !== null) {
+          if (state.resizeRetries < MAX_RESIZE_RETRIES) {
+            state.resizeRetries++
+            retry.start()
+          } else {
+            state.boundsError.value = deferred
+          }
+          return false
+        }
+        const restoring = state.lastHidden && !next.hidden
+        state.lastHidden = next.hidden
+        state.boundsError.value = ''
         if (next.overlay && !hasPreparedPreviewPopup()) return prepare(state, true)
-        if (next.restoring) releaseFrame(state, request)
+        if (restoring) releaseFrame(state, request)
         return false
       })
       .catch((reason: unknown) => {

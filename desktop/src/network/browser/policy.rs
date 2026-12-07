@@ -54,8 +54,20 @@ pub struct DockBounds {
     pub height: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DockBoundsError {
+    Invalid,
+    OutsideWindow,
+}
+
+impl From<DockBoundsError> for String {
+    fn from(_: DockBoundsError) -> Self {
+        "The browser preview must fit inside its editor dock.".into()
+    }
+}
+
 impl DockBounds {
-    pub fn validate(&self, window_width: f64, window_height: f64) -> Result<(), String> {
+    pub fn validate(&self, window_width: f64, window_height: f64) -> Result<(), DockBoundsError> {
         if [self.x, self.y, self.width, self.height]
             .iter()
             .any(|n| !n.is_finite())
@@ -63,13 +75,13 @@ impl DockBounds {
             || self.y < 0.0
             || !(1.0..=1920.0).contains(&self.width)
             || !(1.0..=1200.0).contains(&self.height)
-            || self.x + self.width > window_width + 1.0
-            || self.y + self.height > window_height + 1.0
         {
-            Err("The browser preview must fit inside its editor dock.".into())
-        } else {
-            Ok(())
+            return Err(DockBoundsError::Invalid);
         }
+        if self.x + self.width > window_width + 1.0 || self.y + self.height > window_height + 1.0 {
+            return Err(DockBoundsError::OutsideWindow);
+        }
+        Ok(())
     }
 }
 
@@ -115,22 +127,29 @@ mod tests {
             height: 600.0,
         };
         assert!(bounds.validate(1280.0, 800.0).is_ok());
-        assert!(DockBounds { x: -1.0, ..bounds }
-            .validate(1280.0, 800.0)
-            .is_err());
-        assert!(DockBounds {
-            width: f64::INFINITY,
-            ..bounds
+        for invalid in [
+            DockBounds { x: -1.0, ..bounds },
+            DockBounds {
+                width: f64::INFINITY,
+                ..bounds
+            },
+            DockBounds {
+                width: 100000.0,
+                ..bounds
+            },
+        ] {
+            assert_eq!(
+                invalid.validate(1280.0, 800.0),
+                Err(DockBoundsError::Invalid)
+            );
         }
-        .validate(1280.0, 800.0)
-        .is_err());
-        assert!(DockBounds {
-            width: 100000.0,
-            ..bounds
-        }
-        .validate(1280.0, 800.0)
-        .is_err());
-        assert!(bounds.validate(1000.0, 800.0).is_err());
-        assert!(bounds.validate(1280.0, 400.0).is_err());
+        assert_eq!(
+            bounds.validate(1000.0, 800.0),
+            Err(DockBoundsError::OutsideWindow)
+        );
+        assert_eq!(
+            bounds.validate(1280.0, 400.0),
+            Err(DockBoundsError::OutsideWindow)
+        );
     }
 }

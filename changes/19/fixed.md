@@ -1,0 +1,1 @@
+- Keep the embedded browser visible when resizing between wide and compact layouts.
