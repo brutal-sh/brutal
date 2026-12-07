@@ -85,6 +85,8 @@ macro_rules! app_commands {
             crate::network::http::cancel_http_request,
             crate::files::recent::set_recent_files,
             #[cfg(target_os = "macos")]
+            crate::system::window::set_represented_document,
+            #[cfg(target_os = "macos")]
             crate::network::browser::worktrees::refs::worktree_local_branches,
             #[cfg(target_os = "macos")]
             crate::network::browser::worktrees::refs::worktree_change_branch,

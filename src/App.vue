@@ -14,6 +14,7 @@ import { useDocumentCloseProtection } from '@/app/document/close/use'
 import { useFollowingEditorStore } from '@/app/editor/active-store'
 import { animationsEnabled } from '@/app/shell/motion'
 import { usePointerStyle } from '@/app/shell/pointer'
+import { useRepresentedDocument } from '@/app/shell/represented-document'
 import { useAppTheme } from '@/app/shell/theme'
 import { toast } from '@/app/shell/ui'
 import { useRestartApprovals } from '@/app/shell/updater/approvals'
@@ -52,6 +53,7 @@ useHead({
 provideEditor(useFollowingEditorStore())
 useAppTheme()
 usePointerStyle()
+useRepresentedDocument()
 useDocumentCloseProtection()
 useRestartApprovals()
 useDeferredUpdateReminder(updates)

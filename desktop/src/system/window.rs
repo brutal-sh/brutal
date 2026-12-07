@@ -1,7 +1,7 @@
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2_app_kit::{NSButton, NSView, NSWindow, NSWindowButton, NSWindowStyleMask};
-use objc2_foundation::{NSNotificationCenter, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSNotificationCenter, NSPoint, NSRect, NSSize, NSString, NSURL};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
@@ -101,6 +101,26 @@ fn frame_in_visible_bounds(mut frame: NSRect, visible: NSRect, minimum: NSSize) 
         visible.origin.y + (visible.size.height - frame.size.height),
     );
     frame
+}
+
+#[tauri::command]
+pub fn set_represented_document(window: tauri::Window, path: Option<String>) -> Result<(), String> {
+    let path = path.filter(|path| std::path::Path::new(path).is_absolute() && !path.contains('\0'));
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let Ok(native) = target.ns_window() else {
+                return;
+            };
+            // The live AppKit window is borrowed only on the main thread.
+            if let Some(native) = unsafe { native.cast::<NSWindow>().as_ref() } {
+                let url = path.as_deref().map(|path| {
+                    NSURL::fileURLWithPath_isDirectory(&NSString::from_str(path), false)
+                });
+                native.setRepresentedURL(url.as_deref());
+            }
+        })
+        .map_err(|error| error.to_string())
 }
 
 pub fn position_main_window_controls(app: &tauri::AppHandle) {
