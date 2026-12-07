@@ -1,0 +1,1 @@
+- Cancel an active browser element picker when the document becomes read-only.
