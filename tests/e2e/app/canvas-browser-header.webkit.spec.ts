@@ -246,6 +246,10 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
 
     await editAddress()
     await field.fill('canvas & 布局')
+    await field.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 })
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue('canvas & 布局')
+    expect(navigations()).toHaveLength(0)
     await field.press('Enter')
     await expect.poll(navigations).toEqual([
       {
@@ -282,6 +286,34 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
     await expect(field).toBeHidden()
     expect(navigations()).toHaveLength(2)
     await expect(startURL).toHaveValue(address)
+  })
+
+  await test.step('submits the presented browser address once after composition', async () => {
+    await title.dblclick()
+    await expect(presentation).toBeVisible()
+    const field = presentation.getByRole('textbox', { name: 'Address for Covered browser' })
+    const before = actions.length
+    const navigations = () =>
+      actions.slice(before).filter(({ command }) => command === 'canvas_browser_navigate')
+
+    await field.click()
+    await field.fill(editedAddress)
+    await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await field.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 })
+    await field.dispatchEvent('keydown', { key: 'Enter', repeat: true })
+    await expect(field).toBeFocused()
+    await expect(field).toHaveValue(editedAddress)
+    expect(navigations()).toHaveLength(0)
+
+    await field.press('Enter')
+    await expect.poll(navigations).toEqual([
+      {
+        command: 'canvas_browser_navigate',
+        args: expect.objectContaining({ url: editedAddress })
+      }
+    ])
+    await presentation.getByRole('button', { name: 'Stop presenting' }).click()
+    await expect(inspector.getByRole('textbox', { name: 'Browser start URL' })).toHaveValue(address)
   })
 
   await pause.click()

@@ -17,6 +17,7 @@ import { isDocumentRelativeBrowserAddress } from '@open-pencil/scene-graph/plugi
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 
+import { shouldSubmitBrowserAddress } from '@/app/browser-preview/address-input'
 import {
   canvasBrowserPlacement,
   placeLiveCanvasBrowser,
@@ -529,7 +530,7 @@ function finishAddressEdit() {
 }
 
 async function submitBrowserAddress(event: KeyboardEvent) {
-  if (event.isComposing || event.repeat) return
+  if (!shouldSubmitBrowserAddress(event)) return
   event.preventDefault()
   event.stopPropagation()
   const address = String(addressDraft.value).trim()

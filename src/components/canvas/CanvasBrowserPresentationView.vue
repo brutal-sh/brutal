@@ -4,6 +4,7 @@ import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 
 import { isDocumentRelativeBrowserAddress } from '@open-pencil/scene-graph/plugin-data'
 
+import { shouldSubmitBrowserAddress } from '@/app/browser-preview/address-input'
 import type { CanvasBrowserSession, CanvasBrowserStatus } from '@/app/browser-preview/canvas/layers'
 import { PREVIEW_PRESETS, previewInputURL, type PreviewPreset } from '@/app/browser-preview/schema'
 import { appPreferences } from '@/app/settings/preferences/store'
@@ -81,9 +82,12 @@ function cycleDevice() {
   preset.value = PREVIEW_PRESETS[(index + 1) % PREVIEW_PRESETS.length].value
 }
 
-async function submitAddress() {
+async function submitAddress(event: KeyboardEvent) {
+  if (!shouldSubmitBrowserAddress(event)) return
   const address = String(edit.value).trim()
   if (local.value || !placed || !address) return
+  event.preventDefault()
+  event.stopPropagation()
   failure.value = ''
   try {
     const target = previewInputURL(address, appPreferences.value.browser.searchEngine)
