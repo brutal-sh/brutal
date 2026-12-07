@@ -1,0 +1,1 @@
+- The Layers panel closes a pending rename and prevents new renames when a document becomes read-only.
