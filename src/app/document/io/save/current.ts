@@ -1,4 +1,3 @@
-import { documentAssetReader } from '@/app/document/io/assets'
 import { downloadBlob } from '@/app/document/io/browser'
 import { DEFAULT_DOCUMENT_EXTENSION } from '@/app/document/io/names'
 import { IS_TAURI } from '@/constants'
@@ -27,13 +26,7 @@ async function saveWritableDocument(
   const fileHandle = context.getFileHandle()
   const storageBinding = context.getStorageBinding()
   const path = filePath ?? undefined
-  const readExistingLinkedImage = format === 'pen' ? documentAssetReader(path) : undefined
-  const { data, assets, version } = await buildVersionedFile(
-    context,
-    format,
-    path,
-    readExistingLinkedImage
-  )
+  const { data, assets, version } = await buildVersionedFile(context, format, path)
   beforeWrite?.()
   if (
     context.getFilePath() !== filePath ||
