@@ -22,11 +22,20 @@ export async function openBrowserFixture(
   let dockURL: string | null = null
   let canvasLocation: string | null = null
   let dockFailedURL: string | undefined
+  let dockLayoutWarning: string | undefined
   let pendingCanvasPlacement: Promise<void> | undefined
   function dockCall(command: string, args: unknown) {
     if (command === 'take_browser_preview_visits')
       throw new Error('Fixture history connection failed')
     if (args && typeof args === 'object') {
+      if (
+        command === 'browser_preview_layout' &&
+        'bounds' in args &&
+        args.bounds &&
+        dockLayoutWarning
+      ) {
+        return dockLayoutWarning
+      }
       if (command === 'browser_preview_action' && 'action' in args) {
         if (args.action === 'reload' && dockFailedURL) dockURL = dockFailedURL
         if (args.action === 'back' || args.action === 'reload') dockFailedURL = undefined
@@ -212,6 +221,12 @@ export async function openBrowserFixture(
     },
     allowParkedFallbackCapture() {
       allowParkedFallback = true
+    },
+    deferDockLayouts(warning: string) {
+      dockLayoutWarning = warning
+      return () => {
+        dockLayoutWarning = undefined
+      }
     },
     failDockNavigation(url: string) {
       dockFailedURL = url

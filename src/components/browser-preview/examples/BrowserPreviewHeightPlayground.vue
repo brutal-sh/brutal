@@ -45,6 +45,7 @@ const frame = useBrowserSurface({
     native: { backdrop: captureFrame },
     syncBounds: async () => {
       nativeVisible.value = open.value && !dragging.value
+      return null
     }
   },
   surface,

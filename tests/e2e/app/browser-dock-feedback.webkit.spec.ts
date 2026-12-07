@@ -106,6 +106,40 @@ test('keeps the dock address focused while moving between wide and compact layou
     .toHaveLength(1)
 })
 
+test('retries a deferred native dock layout without navigating', async ({ page }) => {
+  const { actions, deferDockLayouts } = await openBrowserFixture(page, undefined, true)
+  await page.getByRole('button', { name: 'Import from browser' }).click()
+  const dock = page.getByRole('region', { name: 'Browser preview', exact: true })
+  const field = dock.getByRole('textbox', { name: 'Web address' })
+  await field.fill(address)
+  await field.press('Enter')
+  await expect(dock.getByRole('button', { name: 'Reload', exact: true })).toBeEnabled()
+  const compactLayouts = () =>
+    actions.filter(({ command, args }) => {
+      if (command !== 'browser_preview_layout' || !args || typeof args !== 'object') return false
+      if (!('bounds' in args) || !args.bounds || typeof args.bounds !== 'object') return false
+      return (
+        'width' in args.bounds && typeof args.bounds.width === 'number' && args.bounds.width > 500
+      )
+    })
+  const now = await page.evaluate(() => Date.now())
+  await page.clock.pauseAt(new Date(now + 1000))
+  const warning = 'The native window is still resizing.'
+  const allowLayout = deferDockLayouts(warning)
+  await page.setViewportSize({ width: 560, height: 400 })
+  await page.clock.runFor(64)
+  await expect.poll(() => compactLayouts().length).toBeGreaterThan(0)
+
+  const beforeRecovery = compactLayouts().length
+  allowLayout()
+  await page.clock.runFor(250)
+  await expect.poll(() => compactLayouts().length).toBeGreaterThan(beforeRecovery)
+  expect(compactLayouts().at(-1)?.args).toEqual(compactLayouts()[beforeRecovery - 1]?.args)
+  await expect(dock.getByRole('alert').filter({ hasText: warning })).toBeHidden()
+  await expect(field).toHaveValue(/127\.0\.0\.1:62832/)
+  expect(actions.filter(({ command }) => command === 'browser_preview_open')).toHaveLength(1)
+})
+
 test('shows a failed navigation inside the dock and leaves Reload usable', async ({ page }) => {
   const { actions, failDockNavigation } = await openBrowserFixture(page, undefined, true)
   await page

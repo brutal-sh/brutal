@@ -49,9 +49,7 @@ test('uses the same projected CSS rectangle for native open, resize and layout',
   ): Promise<T> => {
     requests.push({ command, args })
     return (
-      command === 'browser_preview_open' || command === 'browser_preview_status'
-        ? status
-        : undefined
+      command === 'browser_preview_open' || command === 'browser_preview_status' ? status : null
     ) as T
   }
   const bridge = createBrowserPreviewNative(() => projected, callNative)

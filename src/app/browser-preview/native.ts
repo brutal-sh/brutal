@@ -282,11 +282,14 @@ export function createBrowserPreviewNative(
     },
     syncBounds: () =>
       enqueue(async () => {
-        if (!isCurrent()) return
+        if (!isCurrent()) return null
         const current = nativePreviewViewport(viewport())
-        if (sidebar)
+        if (sidebar) {
           await sidebar.sync(current && { bounds: current.bounds, viewport: current.viewport })
-        else await callNative('browser_preview_layout', current ? { ...current } : { bounds: null })
+          return null
+        }
+        const result = await callNative('browser_preview_layout', current ?? { bounds: null })
+        return v.parse(v.nullable(v.string()), result)
       }),
     dispose: (restartDocument?: Promise<string | null>) => {
       disposed = true
