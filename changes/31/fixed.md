@@ -1,0 +1,1 @@
+- Imported Lucide icons keep their glyphs through offline edits, undo, and Save As.
