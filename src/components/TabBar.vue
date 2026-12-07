@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
 import { tv } from 'tailwind-variants'
-import { computed, normalizeClass, ref, useTemplateRef, watch, type HTMLAttributes } from 'vue'
+import {
+  computed,
+  nextTick,
+  normalizeClass,
+  ref,
+  useTemplateRef,
+  watch,
+  type HTMLAttributes
+} from 'vue'
 
 import { IS_TAURI } from '@open-pencil/core/constants'
 import { shortcutPlatform } from '@open-pencil/vue/editor/commands'
@@ -47,7 +55,13 @@ watch(
 // The active tab follows changes to the row width, even if the row was already overflowing.
 // Browsing the hidden tabs by scrolling alone keeps the user's scroll position.
 watch(
-  [viewportWidth, activeTabId, () => tabs.value.findIndex((tab) => tab.isActive), overflowing, draggingId],
+  [
+    viewportWidth,
+    activeTabId,
+    () => tabs.value.findIndex((tab) => tab.isActive),
+    overflowing,
+    draggingId
+  ],
   () => {
     const row = scroller.value
     const active = row?.querySelector('[data-slot="tab-item"][data-active]')
@@ -74,6 +88,21 @@ const modelValue = computed({
   get: () => activeTabId.value,
   set: (id: string) => switchTab(id)
 })
+
+// WebKit can restore focus to the previous tab when the window becomes active again.
+async function activateKeyboardTab(event: KeyboardEvent): Promise<void> {
+  const { currentTarget, target } = event
+  if (!(currentTarget instanceof HTMLElement) || !(target instanceof HTMLElement)) return
+  if (!event.defaultPrevented || !target.matches('[role="tab"]')) return
+
+  // Reka cancels the navigation key and moves focus on the next tick.
+  await nextTick()
+  const focused = document.activeElement
+  if (!(focused instanceof HTMLElement) || focused === target || !currentTarget.contains(focused))
+    return
+  const tabId = focused.dataset.tabId
+  if (tabId) switchTab(tabId)
+}
 
 /** A new design in a tab of its own, as Figma's + does; Home stays pinned first. */
 function createNewTab(event: MouseEvent): void {
@@ -102,17 +131,18 @@ function onClose(e: MouseEvent, tabId: string) {
     data-slot="tab-bar"
     data-tauri-drag-region
     :data-macos="(IS_TAURI && shortcutPlatform() === 'mac') || undefined"
-    activation-mode="automatic"
+    activation-mode="manual"
     :class="baseStyles.root({ class: normalizeClass(className) })"
   >
     <WorkspaceMenu v-if="!isMobile" />
-    <TabsList :class="baseStyles.navigation()">
+    <TabsList :class="baseStyles.navigation()" @keydown="activateKeyboardTab">
       <div
         v-if="home"
         :class="tabBarStyles({ active: home.isActive, home: true, mobile: isMobile }).item()"
       >
         <TabsTrigger
           :value="home.id"
+          :data-tab-id="home.id"
           data-test-id="tabbar-tab"
           :class="tabBarStyles({ active: home.isActive, home: true, mobile: isMobile }).trigger()"
           :aria-label="files.home"
@@ -146,6 +176,7 @@ function onClose(e: MouseEvent, tabId: string) {
           >
             <TabsTrigger
               :value="tab.id"
+              :data-tab-id="tab.id"
               data-test-id="tabbar-tab"
               :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).trigger()"
               :data-active="tab.isActive || undefined"
@@ -156,7 +187,11 @@ function onClose(e: MouseEvent, tabId: string) {
               <icon-lucide-file v-else :class="baseStyles.icon()" />
               <span :class="baseStyles.label()">{{ tab.name }}</span>
               <Tip v-if="tab.isDirty" :label="files.unsavedChanges" side="bottom">
-                <span role="img" :aria-label="files.unsavedChanges" :class="baseStyles.dirtyDot()" />
+                <span
+                  role="img"
+                  :aria-label="files.unsavedChanges"
+                  :class="baseStyles.dirtyDot()"
+                />
               </Tip>
             </TabsTrigger>
             <Tip :label="files.closeTab({ name: tab.name })" side="bottom">
