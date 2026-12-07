@@ -1,0 +1,1 @@
+- Preserve verified relative image links when saving a .pen copy.
