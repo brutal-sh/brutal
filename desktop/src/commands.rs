@@ -6,6 +6,8 @@ macro_rules! app_commands {
             crate::network::browser::canvas::canvas_browser_attach_worktree,
             crate::network::browser::canvas::canvas_browser_sync,
             crate::network::browser::canvas::canvas_browser_frame,
+            #[cfg(target_os = "macos")]
+            crate::network::browser::read_text::canvas_browser_read_text,
             crate::network::browser::canvas::canvas_browser_action,
             crate::network::browser::canvas::canvas_browser_location,
             crate::network::browser::canvas::canvas_browser_navigate,

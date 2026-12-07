@@ -41,7 +41,8 @@ export function referenceCandidates(
   graph: Pick<SceneGraph, 'getPages' | 'getChildren'>,
   currentPageId: string,
   skills: readonly Skill[],
-  query = ''
+  query = '',
+  canShareBrowser?: (id: string) => boolean
 ): ReferenceCandidate[] {
   const needle = query.toLowerCase()
   const fits = (name: string) => name.toLowerCase().includes(needle)
@@ -60,6 +61,13 @@ export function referenceCandidates(
           detail: compact([parentName, pageName]).join(' · ') || null,
           node: child
         })
+        if (canShareBrowser?.(child.id) && layers.length < MAX_LAYERS) {
+          layers.push({
+            reference: { kind: 'browser', id: child.id, label: child.name },
+            detail: pageName,
+            node: null
+          })
+        }
       }
       walk(child.id, child.name, pageName)
     }

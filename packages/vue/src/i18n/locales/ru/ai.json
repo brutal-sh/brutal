@@ -369,6 +369,7 @@
   "chatAgentWorkingOn": "{agent} работает над «{page}»",
   "chatGoToPage": "Перейти к странице",
   "chatReferenceLayers": "Слои",
+  "chatReferenceLiveBrowser": "Поделиться текстом открытой страницы",
   "chatReferencePages": "Страницы",
   "chatReferenceSkills": "Навыки",
   "chatReferenceCommands": "Команды",

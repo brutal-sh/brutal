@@ -23,6 +23,7 @@ export function useComposerCompletions() {
   }
   const sections = () => ({
     node: ai.value.chatReferenceLayers,
+    browser: ai.value.chatReferenceLiveBrowser,
     page: ai.value.chatReferencePages,
     skill: ai.value.chatReferenceSkills,
     command: ai.value.chatReferenceCommands
@@ -42,7 +43,15 @@ export function useComposerCompletions() {
     referenceCompletion((query) => {
       const store = getActiveEditorStoreOrNull()
       if (!store) return []
-      return referenceCandidates(store.graph, store.state.currentPageId, enabledSkills.value, query)
+      return referenceCandidates(
+        store.graph,
+        store.state.currentPageId,
+        enabledSkills.value,
+        query,
+        acpAgentId() || providerID.value === 'harness:pi'
+          ? undefined
+          : store.canvasBrowsers.hasLiveTextTarget
+      )
     }, sections)
   ]
 }

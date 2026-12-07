@@ -50,7 +50,12 @@ let highlighted: { store: EditorStore; id: string } | null = null
 /** Pointing at a layer's chip outlines the layer on the canvas. */
 function highlight() {
   const store = activeStore.value
-  if (!store || reference.kind !== 'node' || !resolved.value.present) return
+  if (
+    !store ||
+    (reference.kind !== 'node' && reference.kind !== 'browser') ||
+    !resolved.value.present
+  )
+    return
   highlighted = { store, id: reference.id }
   store.setHoveredNode(reference.id)
 }
@@ -99,9 +104,10 @@ async function open() {
     @pointerenter="highlight"
     @pointerleave="clearHighlight"
   >
+    <icon-lucide-globe v-if="reference.kind === 'browser'" :class="ui.icon()" aria-hidden="true" />
     <component
       :is="sceneNodeIcon(resolved.node)"
-      v-if="resolved.node"
+      v-else-if="resolved.node"
       :class="ui.icon()"
       aria-hidden="true"
     />

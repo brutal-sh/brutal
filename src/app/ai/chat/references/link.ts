@@ -3,7 +3,7 @@
  * `brutal:` scheme: `[Hero](brutal://node/12:34)`. People insert them from the
  * composer and the model cites what it touched with them; the chat shows them as chips.
  */
-export type ChatReferenceKind = 'node' | 'page' | 'skill'
+export type ChatReferenceKind = 'node' | 'browser' | 'page' | 'skill'
 
 export interface ChatReference {
   kind: ChatReferenceKind
@@ -19,7 +19,7 @@ export interface ChatReferenceMatch {
   end: number
 }
 
-const KINDS: ReadonlySet<string> = new Set<ChatReferenceKind>(['node', 'page', 'skill'])
+const KINDS: ReadonlySet<string> = new Set<ChatReferenceKind>(['node', 'browser', 'page', 'skill'])
 
 /** A link whose label holds no unescaped `]` or line break and whose URL has no space. */
 const LINK = /\[((?:\\.|[^\]\\\n])*)\]\(([^)\s]+)\)/g

@@ -2,6 +2,7 @@ import { snapshotNodes } from '@/app/ai/attachment/node/snapshot'
 import { setMessageAttachments } from '@/app/ai/attachment/presentation/store'
 import { appendSkillContext } from '@/app/ai/chat/context'
 import { setVisibleMessageText } from '@/app/ai/chat/presentation'
+import { browserShareMetadata } from '@/app/ai/chat/references/browser'
 import { mentionedNodes } from '@/app/ai/chat/references/nodes'
 import { chatToResend } from '@/app/ai/chat/submission/resend'
 import type {
@@ -71,7 +72,11 @@ async function resend(context: ActionContext, messageId: string, text: string): 
   try {
     await withTurn(currentChat, () =>
       currentChat
-        .sendMessage({ messageId, text: appendSkillContext(note.text, skill) })
+        .sendMessage({
+          messageId,
+          text: appendSkillContext(note.text, skill),
+          metadata: browserShareMetadata(trimmed)
+        })
         .catch(() => undefined)
     )
     undone.reported(currentChat, note.reports, messageId)

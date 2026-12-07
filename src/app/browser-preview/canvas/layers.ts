@@ -267,6 +267,12 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
       if (disposed) return Promise.resolve()
       return enqueue(() => call('canvas_browser_action', { action }))
     },
+    async readText() {
+      if (disposed || localDocument) throw new Error('The shared browser is unavailable.')
+      const text = await call('canvas_browser_read_text', {})
+      if (typeof text !== 'string') throw new Error('The browser returned invalid text.')
+      return text
+    },
     async location() {
       if (disposed) return undefined
       const location = await call('canvas_browser_location', {})

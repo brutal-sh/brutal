@@ -369,6 +369,7 @@
   "chatAgentWorkingOn": "{agent} sta lavorando su «{page}»",
   "chatGoToPage": "Vai alla pagina",
   "chatReferenceLayers": "Livelli",
+  "chatReferenceLiveBrowser": "Condividi il testo del browser in tempo reale",
   "chatReferencePages": "Pagine",
   "chatReferenceSkills": "Skill",
   "chatReferenceCommands": "Comandi",

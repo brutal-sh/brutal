@@ -369,6 +369,7 @@
   "chatAgentWorkingOn": "{agent} pracuje nad „{page}”",
   "chatGoToPage": "Przejdź do strony",
   "chatReferenceLayers": "Warstwy",
+  "chatReferenceLiveBrowser": "Udostępnij tekst aktywnej przeglądarki",
   "chatReferencePages": "Strony",
   "chatReferenceSkills": "Umiejętności",
   "chatReferenceCommands": "Polecenia",

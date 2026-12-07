@@ -2,6 +2,8 @@ import { ALL_TOOLS, CORE_TOOLS, isToolExposed, toolChangesDocument } from '@open
 
 import type { ToolAccessEntry } from '@/app/automation/tool-access/types'
 
+import { browserTextToolDescription, browserTextToolName } from './browser'
+
 /** Preserve the compact shipped tool set as defaults, not as an availability restriction. */
 const defaultNames = new Set([
   ...CORE_TOOLS.map((tool) => tool.name),
@@ -24,16 +26,20 @@ const defaultNames = new Set([
   // Lets the model look at what it built.
   'export_image',
   'list_pages',
-  'create_page'
+  'create_page',
+  browserTextToolName
 ])
 
 export const aiToolDefinitions = ALL_TOOLS.filter((tool) => isToolExposed(tool, 'ai'))
 
-export const configurableAITools: ToolAccessEntry[] = aiToolDefinitions.map((tool) => ({
-  name: tool.name,
-  description: tool.description,
-  effect: toolChangesDocument(tool) ? 'write' : 'read'
-}))
+export const configurableAITools: ToolAccessEntry[] = [
+  ...aiToolDefinitions.map((tool): ToolAccessEntry => ({
+    name: tool.name,
+    description: tool.description,
+    effect: toolChangesDocument(tool) ? 'write' : 'read'
+  })),
+  { name: browserTextToolName, description: browserTextToolDescription, effect: 'read' }
+]
 
 export function isAIToolEnabled(name: string, overrides: Readonly<Record<string, boolean>>) {
   return overrides[name] ?? defaultNames.has(name)

@@ -14,6 +14,7 @@ import {
 import type { AttachmentPresentation } from '@/app/ai/attachment/presentation/types'
 import { textPresentations } from '@/app/ai/attachment/text/presentation'
 import { deleteVisibleMessageText, setVisibleMessageText } from '@/app/ai/chat/presentation'
+import { browserShareMetadata } from '@/app/ai/chat/references/browser'
 import { prepareSubmittedImages } from '@/app/ai/chat/submission/images'
 import type { ChatInstance, ChatSubmission } from '@/app/ai/chat/submission/types'
 import type { useUndoRecords } from '@/app/ai/reply/undo'
@@ -34,9 +35,11 @@ export async function sendAttachments(
   dispatch: () => void
 ): Promise<void> {
   const messageId = crypto.randomUUID()
+  const metadata = browserShareMetadata(submission.draftText ?? submission.displayText)
   const message: UIMessage = {
     id: messageId,
     role: 'user',
+    metadata,
     parts: [{ type: 'text', text: submission.modelText }]
   }
   const attachments: AttachmentPresentation[] = [
@@ -75,7 +78,7 @@ export async function sendAttachments(
     for (const image of submission.images) revokeImagePreviewURL(image.previewURL)
     await context.withTurn(currentChat, () =>
       currentChat
-        .sendMessage({ id: messageId, role: 'user', parts: [{ type: 'text', text: modelText }] })
+        .sendMessage({ ...message, parts: [{ type: 'text', text: modelText }] })
         .catch(() => undefined)
     )
   } finally {

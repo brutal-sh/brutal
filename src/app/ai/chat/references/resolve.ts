@@ -36,7 +36,7 @@ export function resolveReference(
     ...reference,
     name: node.name || reference.label,
     present: true,
-    node: reference.kind === 'node' ? node : null
+    node: reference.kind === 'page' ? null : node
   }
 }
 

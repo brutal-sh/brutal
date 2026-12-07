@@ -8,6 +8,7 @@ import type { AIProviderID, ReasoningEffort } from '@open-pencil/core/constants'
 
 import { resumableTransport } from '@/app/ai/chat/history/continuation'
 import { maxAgentSteps } from '@/app/ai/chat/preferences'
+import { sharedBrowserIds } from '@/app/ai/chat/references/browser'
 import SYSTEM_PROMPT from '@/app/ai/chat/system-prompt'
 import type { RunRecorder, RunRecording } from '@/app/ai/chat/trace/recorder'
 import { promptCachingOptions } from '@/app/ai/models/caching'
@@ -26,7 +27,8 @@ import {
   startRun,
   type AITools
 } from '@/app/ai/tools'
-import { enabledAIToolDefinitions } from '@/app/ai/tools/catalog'
+import { browserTextToolName, sharedBrowserTool } from '@/app/ai/tools/browser'
+import { enabledAIToolDefinitions, isAIToolEnabled } from '@/app/ai/tools/catalog'
 import { aiToolOverrides } from '@/app/ai/tools/preferences'
 import { recordModelStepCompleted } from '@/app/diagnostics/events'
 import type { AIDiagnosticContext } from '@/app/diagnostics/events/ai'
@@ -92,9 +94,11 @@ export function createToolLoopTransport({
 }: ToolLoopTransportOptions) {
   let run = currentRun(store)
   const getRun = () => run
+  const sharedBrowsers = new Map<string, () => Promise<string>>()
   const tools: AITools = {
     ...createAITools(store, diagnosticContext, getRun),
-    ...createSkillTools(() => offeredSkills)
+    ...createSkillTools(() => offeredSkills),
+    [browserTextToolName]: sharedBrowserTool(() => sharedBrowsers)
   }
   // Read again for each message, so skills installed or switched off since apply to the next one.
   // Only skills the model may load: one the user runs by name stays out of the listing and tools.
@@ -124,6 +128,9 @@ export function createToolLoopTransport({
         enabledAIToolDefinitions(aiToolOverrides.value).map((tool) => tool.name)
       )
       if (offeredSkills.length > 0) for (const name of SKILL_TOOL_NAMES) enabledNames.add(name)
+      if (sharedBrowsers.size > 0 && isAIToolEnabled(browserTextToolName, aiToolOverrides.value)) {
+        enabledNames.add(browserTextToolName)
+      }
       preview.clear()
       // Keep the full catalog for validating history; offer only enabled tools to this request.
       const offered = Object.fromEntries(
@@ -142,6 +149,7 @@ export function createToolLoopTransport({
     onFinish: () => {
       preview.clear()
       endRun(store, run)
+      sharedBrowsers.clear()
       recording?.end('completed')
     },
     onStepFinish: (step) => {
@@ -166,6 +174,7 @@ export function createToolLoopTransport({
   function handleError(error: unknown): string {
     preview.clear()
     endRun(store, run)
+    sharedBrowsers.clear()
     recording?.fail(error)
     onError?.(error)
     return 'The provider rejected the request.'
@@ -187,6 +196,12 @@ export function createToolLoopTransport({
         configuredModel?.name ?? effectiveModelID
       )
       run = started
+      sharedBrowsers.clear()
+      const message = options.messages.findLast((entry) => entry.role === 'user')
+      for (const id of sharedBrowserIds(message?.metadata)) {
+        const read = store.canvasBrowsers.shareTextReader(id)
+        if (read) sharedBrowsers.set(id, read)
+      }
       onRun?.(started)
       await skills.refresh()
       offeredSkills = modelSkills()

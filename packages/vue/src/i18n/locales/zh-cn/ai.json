@@ -369,6 +369,7 @@
   "chatAgentWorkingOn": "{agent} 正在处理“{page}”",
   "chatGoToPage": "转到页面",
   "chatReferenceLayers": "图层",
+  "chatReferenceLiveBrowser": "共享实时浏览器文本",
   "chatReferencePages": "页面",
   "chatReferenceSkills": "技能",
   "chatReferenceCommands": "命令",

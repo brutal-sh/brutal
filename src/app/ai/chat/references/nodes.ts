@@ -7,7 +7,7 @@ import { findReferences } from './link'
 /** The layers a message mentions that the document still has, which it carries as previews. */
 export function mentionedNodes(graph: SceneGraph, text: string): ReferencedNode[] {
   const ids = findReferences(text).flatMap(({ reference }) =>
-    reference.kind === 'node' ? [reference.id] : []
+    reference.kind === 'node' || reference.kind === 'browser' ? [reference.id] : []
   )
   return resolveReferencedNodes(graph, ids)
 }

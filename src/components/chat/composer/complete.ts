@@ -2,6 +2,7 @@ import type { Completion, CompletionContext, CompletionSource } from '@codemirro
 import type { Component } from 'vue'
 import IconBookOpen from '~icons/lucide/book-open'
 import IconFile from '~icons/lucide/file'
+import IconGlobe from '~icons/lucide/globe'
 import IconSquareSlash from '~icons/lucide/square-slash'
 
 import type { CommandCandidate, ReferenceCandidate } from '@/app/ai/chat/references/candidates'
@@ -19,6 +20,7 @@ export function isComposerCompletion(completion: Completion): completion is Comp
 
 export interface ComposerSections {
   node: string
+  browser: string
   page: string
   skill: string
   command: string
@@ -27,11 +29,12 @@ export interface ComposerSections {
 /** A layer shows its own kind's glyph; these stand in for the rest. */
 const KIND_ICONS: Record<ChatReferenceKind, Component> = {
   node: IconFile,
+  browser: IconGlobe,
   page: IconFile,
   skill: IconBookOpen
 }
 
-const SECTION_RANK: Record<ChatReferenceKind, number> = { node: 0, page: 1, skill: 2 }
+const SECTION_RANK: Record<ChatReferenceKind, number> = { node: 0, browser: 1, page: 2, skill: 3 }
 
 /** What may stand before an `@` that starts a reference: nothing, a space, or an opening bracket. */
 const REFERENCE_START = /^[\s([]?$/

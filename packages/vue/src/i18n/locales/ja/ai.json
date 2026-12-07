@@ -369,6 +369,7 @@
   "chatAgentWorkingOn": "{agent}が「{page}」で作業中",
   "chatGoToPage": "ページへ移動",
   "chatReferenceLayers": "レイヤー",
+  "chatReferenceLiveBrowser": "ライブブラウザーのテキストを共有",
   "chatReferencePages": "ページ",
   "chatReferenceSkills": "スキル",
   "chatReferenceCommands": "コマンド",

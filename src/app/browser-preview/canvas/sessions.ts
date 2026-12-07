@@ -122,6 +122,8 @@ function createEntry(
     url,
     session,
     isOpen: () => live.value,
+    canShareText: () => !local && live.value,
+    canReadText: () => !local && live.value && status.value === 'ready',
     get pageRevision() {
       return pageRevision
     },
@@ -335,6 +337,23 @@ export function createCanvasBrowserPool(editor: Editor) {
     setAddress,
     openSidebar,
     closeSidebar,
+    hasLiveTextTarget: (id: string) => entries.get(id)?.canShareText() ?? false,
+    shareTextReader(id: string) {
+      const entry = entries.get(id)
+      if (!entry?.canShareText()) return undefined
+      const revision = entry.pageRevision
+      const current = () => entries.get(id) === entry && entry.pageRevision === revision
+      return async () => {
+        if (!current()) throw new Error('The shared browser changed. Share the current view again.')
+        if (!entry.canReadText())
+          throw new Error('Resume the shared browser and let it finish loading.')
+        const text = await entry.session.readText()
+        if (!current() || !entry.canReadText()) {
+          throw new Error('The shared browser changed. Share the current view again.')
+        }
+        return text
+      }
+    },
     recordTextImport(
       browserId: string,
       session: CanvasBrowserSession,

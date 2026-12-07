@@ -169,6 +169,7 @@ export const aiSetupDefaults = {
   aiSetupRolesDescription:
     'Choose a model for each kind of work. We picked recommended ones from what you connected; anything else you configured stays as it is.',
   chatReferenceLayers: 'Layers',
+  chatReferenceLiveBrowser: 'Share live browser text',
   chatReferencePages: 'Pages',
   chatReferenceSkills: 'Skills',
   chatReferenceCommands: 'Commands',
