@@ -288,7 +288,10 @@ export function createBrowserPreviewNative(
           await sidebar.sync(current && { bounds: current.bounds, viewport: current.viewport })
           return null
         }
-        const result = await callNative('browser_preview_layout', current ?? { bounds: null })
+        const result = await callNative(
+          'browser_preview_layout',
+          current ? { ...current } : { bounds: null }
+        )
         return v.parse(v.nullable(v.string()), result)
       }),
     dispose: (restartDocument?: Promise<string | null>) => {
