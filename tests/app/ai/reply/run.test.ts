@@ -14,6 +14,7 @@ import { createToolLoopTransport } from '@/app/ai/transports/tool-loop'
 import * as figmaFactory from '@/app/automation/bridge/figma-factory'
 import { createEditorStore } from '@/app/editor/session/create'
 import { presenceOf } from '@/app/presence/registry'
+import { createDeferred } from '@/app/runtime/deferred'
 import { appPreferences } from '@/app/settings/preferences/store'
 
 import { expectDefined } from '#tests/helpers/assert'
@@ -120,6 +121,45 @@ const rectangle = {
   toolName: 'create_shape',
   input: { type: 'RECTANGLE', x: 0, y: 0, width: 10, height: 10 }
 }
+
+test('overlapping direct replies edit their own pages and account for their own steps', async () => {
+  await withStore(async (store, { a, b }) => {
+    const started = createDeferred<void>()
+    const release = createDeferred<void>()
+    const first = runMessage(store, [
+      async () => {
+        started.resolve()
+        await release.promise
+      },
+      rectangle
+    ])
+    await started.promise
+    const firstRun = currentRun(store)
+    try {
+      await store.switchPage(b)
+      await runMessage(store, [{ ...rectangle, input: { ...rectangle.input, x: 40 } }])
+      const secondRun = currentRun(store)
+      expect(secondRun).not.toBe(firstRun)
+      expect(secondRun.currentSteps).toBe(2)
+      expect(secondRun.undoCalls).toHaveLength(1)
+      expect(firstRun.currentSteps).toBe(0)
+      expect(firstRun.active).toBe(true)
+      const agentsAfterSecond = presenceOf(store).agents.value.map(({ status }) => status)
+      release.resolve()
+      await first
+      expect(store.graph.getChildren(a).map(({ x }) => x)).toEqual([0])
+      expect(store.graph.getChildren(b).map(({ x }) => x)).toEqual([40])
+      expect(firstRun.currentSteps).toBe(2)
+      expect(secondRun.currentSteps).toBe(2)
+      expect(firstRun.undoCalls).toHaveLength(1)
+      expect(agentsAfterSecond).toEqual(['thinking'])
+      expect(presenceOf(store).agents.value[0]?.status).toBe('idle')
+    } finally {
+      release.resolve()
+      await first
+    }
+  })
+})
 
 test("an edit that changes nothing adds no undo step and does not claim an earlier reply's", async () => {
   await withStore(async (store, { a }) => {

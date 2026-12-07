@@ -89,9 +89,20 @@ class RunState {
   run = new Run(DEFAULT_AGENT_STEPS, '')
   /** The built-in chat as other people see it; one per document, kept between replies. */
   agent: AgentHandle | null = null
+  primaryRun: Run | null = null
 }
 
 const runStates = new WeakMap<EditorStore, RunState>()
+const runAgents = new WeakMap<Run, { handle: AgentHandle; temporary: boolean }>()
+const chatRuns = new WeakMap<object, Run>()
+
+export function rememberChatRun(chat: object, run: Run): void {
+  chatRuns.set(chat, run)
+}
+
+export function runForChat(chat: object): Run | undefined {
+  return chatRuns.get(chat)
+}
 
 function getRunState(store?: EditorStore): RunState {
   const target = store ?? getActiveEditorStore()
@@ -106,10 +117,16 @@ function getRunState(store?: EditorStore): RunState {
 export function startRun(store: EditorStore, maxSteps: number, model?: string): Run {
   const state = getRunState(store)
   const pageId = store.state.currentPageId
-  state.run = new Run(maxSteps, pageId)
-  state.agent ??= addAgent(store, 'chat', model)
-  state.agent.update({ status: 'thinking', model, pageId })
-  return state.run
+  const run = new Run(maxSteps, pageId)
+  const temporary = state.primaryRun?.active === true
+  const handle = temporary
+    ? addAgent(store, 'chat', model, true)
+    : (state.agent ??= addAgent(store, 'chat', model))
+  if (!temporary) state.primaryRun = run
+  runAgents.set(run, { handle, temporary })
+  state.run = run
+  handle.update({ status: 'thinking', model, pageId })
+  return run
 }
 
 /** Each ACP chat's document, by the chat id its agent's MCP session carries. */
@@ -150,12 +167,16 @@ export function agentReplyRun(store: EditorStore, chat: string | undefined): Run
  * Only the first call counts, and a later run is not ended by an earlier one's late call.
  */
 export function endRun(store: EditorStore, run = currentRun(store)): void {
-  const state = getRunState(store)
   if (!run.active) return
   run.active = false
   clearAgentDraft(run)
-  if (state.run !== run || !run.presence) return
-  state.agent?.update({
+  const agent = runAgents.get(run)
+  runAgents.delete(run)
+  if (agent?.temporary) {
+    agent.handle.remove()
+    return
+  }
+  agent?.handle.update({
     status: 'idle',
     cursor: undefined,
     selection: undefined,
@@ -169,28 +190,31 @@ export function currentRun(store: EditorStore): Run {
 }
 
 /** Whether the agent may still show where it works: its run is the latest and still going. */
-function agentAtWork(store: EditorStore): AgentHandle | null {
-  const { agent, run } = getRunState(store)
-  return run.active && run.presence ? agent : null
+function agentAtWork(run: Run): AgentHandle | undefined {
+  return run.active ? runAgents.get(run)?.handle : undefined
 }
 
 /**
  * Point the run's agent at JSX it is still streaming: the element that appeared last, with
  * outlines of what it builds, until the tool runs and `markRunWork` names the real layers.
  */
-export function markRunPreview(store: EditorStore, focus: PreviewFocus): void {
-  agentAtWork(store)?.update({
+export function markRunPreview(
+  store: EditorStore,
+  focus: PreviewFocus,
+  run = currentRun(store)
+): void {
+  agentAtWork(run)?.update({
     status: 'editing',
-    cursor: { ...focus.cursor, pageId: runPageId(store) },
+    cursor: { ...focus.cursor, pageId: runPageId(store, run) },
     selection: undefined,
     outline: focus.outline
   })
 }
 
 /** Point the run's agent at nodes a tool just created or changed. */
-export function markRunWork(store: EditorStore, nodeIds: string[]): void {
-  const agent = agentAtWork(store)
-  const placement = agentPlacement(store, nodeIds, runPageId(store))
+export function markRunWork(store: EditorStore, nodeIds: string[], run = currentRun(store)): void {
+  const agent = agentAtWork(run)
+  const placement = agentPlacement(store, nodeIds, runPageId(store, run))
   if (!agent || !placement) return
   agent.update({ status: 'editing', ...placement })
 }
@@ -199,16 +223,20 @@ export function markRunWork(store: EditorStore, nodeIds: string[]): void {
  * Point the run's agent at the layers a call changed, on whichever page they are, for calls such
  * as `eval` whose result names none. Only the outermost of them are outlined.
  */
-export function markRunChange(store: EditorStore, change: DocumentChange): void {
-  markRunWork(store, changedLayerIds(store.graph, change))
+export function markRunChange(
+  store: EditorStore,
+  change: DocumentChange,
+  run = currentRun(store)
+): void {
+  markRunWork(store, changedLayerIds(store.graph, change), run)
 }
 
-export function recordStep(store?: EditorStore): void {
-  getRunState(store).run.currentSteps++
+export function recordStep(store?: EditorStore, run = getRunState(store).run): void {
+  run.currentSteps++
 }
 
-export function stepBudget(store: EditorStore): StepBudget {
-  const { currentSteps, maxSteps } = getRunState(store).run
+export function stepBudget(store: EditorStore, run = currentRun(store)): StepBudget {
+  const { currentSteps, maxSteps } = run
   return { current: currentSteps, max: maxSteps }
 }
 
@@ -217,8 +245,8 @@ export function didHitStepLimit(store?: EditorStore): boolean {
 }
 
 /** The run's page, or the viewed page when no run has started or its page was deleted. */
-export function runPageId(store: EditorStore): string {
-  const { pageId } = getRunState(store).run
+export function runPageId(store: EditorStore, run = currentRun(store)): string {
+  const { pageId } = run
   return pageId && store.graph.getNode(pageId)?.type === 'CANVAS'
     ? pageId
     : store.state.currentPageId
@@ -230,13 +258,14 @@ export async function moveRunToPage(store: EditorStore, run: Run, pageId: string
   // page change is its own MCP session's to show.
   if (!run.active || !run.presence) return
   run.pageId = pageId
-  getRunState(store).agent?.update({ pageId })
-  if (store.state.currentPageId !== pageId) await store.switchPage(pageId)
+  agentAtWork(run)?.update({ pageId })
+  if (currentRun(store) === run && store.state.currentPageId !== pageId)
+    await store.switchPage(pageId)
 }
 
 /** The built-in chat's agent in this document, once it has replied. */
-export function runAgentId(store: EditorStore): string | undefined {
-  return getRunState(store).agent?.id
+export function runAgentId(store: EditorStore, run = currentRun(store)): string | undefined {
+  return runAgents.get(run)?.handle.id
 }
 
 /** Keep `snapshot` as the run's starting state of its page unless the run already edited it. */
@@ -245,8 +274,12 @@ export function recordRunBaseline(run: Run, snapshot: PageSnapshot): void {
   if (pageId && !run.baselines.has(pageId)) run.baselines.set(pageId, snapshot)
 }
 
-export function runBaseline(store: EditorStore, pageId: string): PageSnapshot | null {
-  return getRunState(store).run.baselines.get(pageId) ?? null
+export function runBaseline(
+  store: EditorStore,
+  pageId: string,
+  run = currentRun(store)
+): PageSnapshot | null {
+  return run.baselines.get(pageId) ?? null
 }
 
 /**

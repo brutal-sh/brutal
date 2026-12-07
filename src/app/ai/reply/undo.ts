@@ -5,6 +5,7 @@ import type { Ref } from 'vue'
 import { appendUndoneCallsContext } from '@/app/ai/chat/context'
 import { undoOf, updateMessage, withUndo, type ReplyUndo } from '@/app/ai/chat/metadata'
 import type { ChatInstance } from '@/app/ai/chat/submission/types'
+import { runForChat } from '@/app/ai/reply/run'
 import {
   onTurnUndoChanged,
   recordReplyTurn,
@@ -55,7 +56,7 @@ export function useUndoRecords(options: UndoRecordOptions) {
     await send()
     const reply = lastAssistantId(chat)
     if (!reply || reply === previous) return
-    const undo = await recordReplyTurn(reply, editor)
+    const undo = await recordReplyTurn(reply, editor, runForChat(chat))
     if (!undo) return
     updateMessage(chat, reply, (message) => withUndo(message, undo))
   }

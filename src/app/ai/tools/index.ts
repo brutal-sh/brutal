@@ -41,7 +41,11 @@ function withUndoNote(result: unknown, note: string): unknown {
   return isPlainObject(result) ? { ...result, undoNote: note } : { result, undoNote: note }
 }
 
-export function createAITools(store: EditorStore, diagnosticContext?: AIDiagnosticContext) {
+export function createAITools(
+  store: EditorStore,
+  diagnosticContext?: AIDiagnosticContext,
+  getRun = () => currentRun(store)
+) {
   const libraryService = useLibraryService()
   libraryService.bindEditor(store)
   registerComponentCatalog(store.graph, libraryService)
@@ -50,29 +54,23 @@ export function createAITools(store: EditorStore, diagnosticContext?: AIDiagnost
     aiToolDefinitions,
     {
       getFigma: () => {
-        const figma = makeFigmaFromStore(store, runPageId(store))
+        const figma = makeFigmaFromStore(store, runPageId(store, getRun()))
+        const run = getRun()
         figma.changeBaseline = (pageId) => {
-          const baseline = runBaseline(store, pageId)
+          const baseline = runBaseline(store, pageId, run)
           return baseline ? graphFromPageSnapshot(store.graph, baseline) : null
         }
         return figma
       },
-      executeTool: async (def, figma, args, { toolCallId }) =>
-        withUndoNote(
-          // The call belongs to the reply that made it, even if a later one starts meanwhile.
-          await runEditorTool({
-            store,
-            figma,
-            def,
-            args,
-            reply: { run: currentRun(store), toolCallId }
-          }),
-          takeRunUndoNote(store)
-        ),
+      executeTool: async (def, figma, args, { toolCallId }) => {
+        const run = getRun()
+        const result = await runEditorTool({ store, figma, def, args, reply: { run, toolCallId } })
+        return withUndoNote(result, takeRunUndoNote(store, run))
+      },
       onAfterExecute: (def) => {
         if (def.mutates && !isAtomicTool(def)) store.requestRender()
       },
-      onFlashNodes: (nodeIds) => markRunWork(store, nodeIds),
+      onFlashNodes: (nodeIds) => markRunWork(store, nodeIds, getRun()),
       onToolLog: (entry) => {
         recordToolCompleted(
           {
@@ -85,7 +83,7 @@ export function createAITools(store: EditorStore, diagnosticContext?: AIDiagnost
           entry.cause
         )
       },
-      getStepBudget: () => stepBudget(store)
+      getStepBudget: () => stepBudget(store, getRun())
     },
     { tool }
   )

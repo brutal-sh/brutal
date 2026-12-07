@@ -14,6 +14,7 @@ import { promptCachingOptions } from '@/app/ai/models/caching'
 import { reasoningCallSettings, type AIProviderOptions } from '@/app/ai/models/reasoning/settings'
 import type { ThinkingLevel } from '@/app/ai/models/types'
 import { createRunPreview } from '@/app/ai/preview/run'
+import type { Run } from '@/app/ai/reply/run'
 import { skillCatalog } from '@/app/ai/skills/catalog'
 import { appSkillLibrary, type SkillLibrary } from '@/app/ai/skills/library'
 import { createSkillTools, SKILL_TOOL_NAMES } from '@/app/ai/skills/tools'
@@ -43,6 +44,7 @@ export type ToolLoopTransportOptions = {
   /** Read per request, so the composer's level applies to the next message. */
   thinkingLevel: () => ThinkingLevel
   onError?: (error: unknown) => void
+  onRun?: (run: Run) => void
   diagnosticContext?: AIDiagnosticContext
   /** Records each run so a saved trace can rebuild its requests. */
   recorder?: RunRecorder
@@ -82,13 +84,16 @@ export function createToolLoopTransport({
   maxOutputTokens,
   thinkingLevel,
   onError,
+  onRun,
   diagnosticContext = {},
   recorder,
   skills = appSkillLibrary,
   yieldWhen = () => false
 }: ToolLoopTransportOptions) {
+  let run = currentRun(store)
+  const getRun = () => run
   const tools: AITools = {
-    ...createAITools(store, diagnosticContext),
+    ...createAITools(store, diagnosticContext, getRun),
     ...createSkillTools(() => offeredSkills)
   }
   // Read again for each message, so skills installed or switched off since apply to the next one.
@@ -96,11 +101,9 @@ export function createToolLoopTransport({
   const modelSkills = () => skills.enabled().filter((skill) => skill.modelInvocable)
   let offeredSkills = modelSkills()
   let instructions = SYSTEM_PROMPT
-  // The reply in progress; a transport sends one message at a time.
-  let run = currentRun(store)
   // While JSX streams, the chat's agent moves through the elements as they appear, here and
   // on the screens of everyone else in the room.
-  const preview = createRunPreview(store)
+  const preview = createRunPreview(store, getRun)
   const renderTool = tools.render
   renderTool.onInputStart = ({ toolCallId, abortSignal }) => preview.start(toolCallId, abortSignal)
   renderTool.onInputDelta = ({ toolCallId, inputTextDelta }) =>
@@ -130,7 +133,7 @@ export function createToolLoopTransport({
       return {
         ...options,
         instructions,
-        stopWhen: [stepCountIs(currentRun(store).maxSteps), () => yieldWhen()],
+        stopWhen: [stepCountIs(run.maxSteps), () => yieldWhen()],
         tools: offered,
         maxOutputTokens,
         ...callSettings(providerID, cacheProviderOptions, thinkingLevel(), minReasoningEffort)
@@ -144,7 +147,7 @@ export function createToolLoopTransport({
     onStepFinish: (step) => {
       const { usage } = step
       preview.clear()
-      recordStep(store)
+      recordStep(store, run)
       recording?.step(step)
       recordModelStepCompleted(
         {
@@ -184,6 +187,7 @@ export function createToolLoopTransport({
         configuredModel?.name ?? effectiveModelID
       )
       run = started
+      onRun?.(started)
       await skills.refresh()
       offeredSkills = modelSkills()
       const catalog = skillCatalog(offeredSkills)

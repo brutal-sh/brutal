@@ -113,7 +113,7 @@ async function recordReplyCall(
     }
     // The agent shows where it edited, even on another page; layers the result names refine
     // this once the call returns.
-    markRunChange(store, change)
+    markRunChange(store, change, run)
   }
   // `switch_page` moves the run, and the user's view with it.
   if (figma.currentPageId !== viewPageId) await moveRunToPage(store, run, figma.currentPageId)

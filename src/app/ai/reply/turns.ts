@@ -97,9 +97,9 @@ export function recordTurn(
  */
 export async function recordReplyTurn(
   messageId: string,
-  store: EditorStore
+  store: EditorStore,
+  run = currentRun(store)
 ): Promise<ReplyUndo | null> {
-  const run = currentRun(store)
   await run.settled()
   recordTurn(messageId, store, run.undoCalls)
   const turn = turns.get(messageId)

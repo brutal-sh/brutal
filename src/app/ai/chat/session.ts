@@ -16,6 +16,7 @@ import { createAIModelRuntime, resolveModelConnectionAPIKey } from '@/app/ai/mod
 import { resolveLanguageModelID } from '@/app/ai/models/language-model'
 import { cloudCreditRefusal } from '@/app/ai/providers/openpencil/failure'
 import { OPENPENCIL_AI_PROVIDER } from '@/app/ai/providers/openpencil/provider'
+import { rememberChatRun, runForChat, type Run } from '@/app/ai/reply/run'
 import { settleMessage } from '@/app/ai/reply/settle'
 import { currentRun } from '@/app/ai/tools'
 import type { AgentTurnUsage } from '@/app/ai/transports/acp'
@@ -88,7 +89,7 @@ async function settleEndedReply(
   messageId: string,
   stopped: boolean
 ): Promise<void> {
-  const run = currentRun(store)
+  const run = runForChat(chat) ?? currentRun(store)
   await run.settled()
   updateMessage(chat, messageId, (message) =>
     settleMessage(message, { stopped, changed: (toolCallId) => run.changedCalls.has(toolCallId) })
@@ -228,7 +229,11 @@ export function createChatSessionManager({
     return transport as ChatTransport<UIMessage>
   }
 
-  async function createTransport(store: EditorStore, diagnosticContext: AIDiagnosticContext) {
+  async function createTransport(
+    store: EditorStore,
+    diagnosticContext: AIDiagnosticContext,
+    onRun: (run: Run) => void
+  ) {
     if (overrideTransport) return overrideTransport()
 
     await destroyAgentTransports()
@@ -250,6 +255,7 @@ export function createChatSessionManager({
       maxOutputTokens: runtime.role.profile.maxOutputTokens,
       thinkingLevel: () => chatThinkingLevel.value,
       onError: captureProviderError,
+      onRun,
       diagnosticContext,
       recorder: runRecorder,
       yieldWhen: hasSteeringMessage
@@ -275,6 +281,7 @@ export function createChatSessionManager({
       // Failures belong to the provider this chat was created for, even if the profile changes.
       const chatProviderID = providerID.value
       let transport: ChatTransport<UIMessage>
+      let owningChat: Chat<UIMessage> | undefined
       // An ACP or Pi chat's tool calls show as an agent of that kind (`src/app/automation/agents.ts`).
       let agentKind: 'acp' | 'harness' | null = null
       if (isACPProvider.value) {
@@ -289,7 +296,9 @@ export function createChatSessionManager({
         agentKind = 'harness'
         transport = await createActiveHarnessTransport(sessionId, diagnosticContext)
       } else {
-        transport = await createTransport(store, diagnosticContext)
+        transport = await createTransport(store, diagnosticContext, (run) => {
+          if (owningChat) rememberChatRun(owningChat, run)
+        })
       }
       const created: Chat<UIMessage> = new Chat<UIMessage>({
         transport: {
@@ -328,6 +337,7 @@ export function createChatSessionManager({
           }
         }
       })
+      owningChat = created
       chat = created
       currentChatStore = store
       transportDirty = false
