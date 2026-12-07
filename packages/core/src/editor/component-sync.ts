@@ -1,8 +1,7 @@
-import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import type { SceneGraph } from '@open-pencil/scene-graph'
+import { isInstanceDefinition, isReusableInstance } from '@open-pencil/scene-graph/instances'
 
 import { computeAllLayouts } from '#core/layout'
-
-const isComponent = (node: SceneNode) => node.type === 'COMPONENT'
 
 function componentSyncOrder(graph: SceneGraph, seeds: Set<string>): string[] {
   const dependents = new Map<string, Set<string>>()
@@ -11,7 +10,10 @@ function componentSyncOrder(graph: SceneGraph, seeds: Set<string>): string[] {
     const parents = new Set<string>()
     dependents.set(id, parents)
     for (const instance of graph.getInstances(id)) {
-      const parent = instance.parentId ? graph.closest(instance.parentId, isComponent) : undefined
+      if (isReusableInstance(instance)) parents.add(instance.id)
+      const parent = instance.parentId
+        ? graph.closest(instance.parentId, isInstanceDefinition)
+        : undefined
       if (parent) parents.add(parent.id)
     }
     for (const parent of parents) discover(parent)
@@ -76,12 +78,13 @@ export function createComponentSyncScheduler(
       const graph = getGraph()
       const componentIds = new Set<string>()
       for (const id of ids) {
-        const component = graph.closest(id, isComponent)
+        const component = graph.closest(id, isInstanceDefinition)
         if (component) componentIds.add(component.id)
       }
-      graph.syncInstancesTogether(componentSyncOrder(graph, componentIds))
+      const orderedIds = componentSyncOrder(graph, componentIds)
+      graph.syncInstancesTogether(orderedIds)
       if (componentIds.size > 0) {
-        const pageIds = affectedPageIds(graph, ids, componentIds)
+        const pageIds = affectedPageIds(graph, ids, orderedIds)
         if (pageIds.size === 0) computeLayouts(graph)
         else for (const pageId of pageIds) computeLayouts(graph, pageId)
         requestRender()

@@ -323,6 +323,24 @@ function instanceFields(ref: PenNode, component: PenNode | undefined): PenNode {
   return { ...inherited, ...own, theme, name: ref.name ?? component.name }
 }
 
+/** Resolve inherited fields while keeping the immediate authored source as a separate link. */
+export function reusableRefFields(
+  component: PenNode | undefined,
+  components: ReadonlyMap<string, PenNode>
+): PenNode | undefined {
+  const lineage: PenNode[] = []
+  const seen = new Set<string>()
+  let source = component
+  while (source?.type === 'ref') {
+    if (seen.has(source.id)) return undefined
+    seen.add(source.id)
+    lineage.push(source)
+    source = source.ref ? components.get(source.ref) : undefined
+  }
+  if (!source) return undefined
+  return lineage.reduceRight((base, ref) => instanceFields(ref, base), source)
+}
+
 function createMissingLibraryPlaceholder(
   pen: PenNode,
   parentId: string,
@@ -405,8 +423,9 @@ export function* createSceneNodeSteps(
     return placeholder
   }
   const component = pen.type === 'ref' && pen.ref ? build.components.get(pen.ref) : undefined
-  const instanceOf = pen.type === 'ref' && isLinkedComponent(component) ? component : undefined
-  const fields = pen.type === 'ref' ? instanceFields(pen, component) : pen
+  const inherited = reusableRefFields(component, build.components)
+  const instanceOf = pen.type === 'ref' && isLinkedComponent(inherited) ? component : undefined
+  const fields = pen.type === 'ref' ? instanceFields(pen, inherited) : pen
   const iconInstance = fields.type === 'icon' && insideComponent(build.graph, parentId)
   const leaveTheme = fields.theme ? build.ctx.enterTheme(fields.theme) : undefined
   try {
@@ -433,7 +452,14 @@ export function* createSceneNodeSteps(
     readPenMetadata(node, pen.metadata)
     yield
     if (instanceOf) {
-      build.graph.updateNode(node.id, { componentId: instanceOf.id })
+      build.graph.updateNode(node.id, {
+        componentId: instanceOf.id,
+        pluginData: withPluginData(
+          node.pluginData,
+          OPEN_PENCIL_PLUGIN_DATA.reusableInstance,
+          pen.reusable === true ? true : undefined
+        )
+      })
       build.instances.set(node.id, pen)
     } else {
       yield* createSceneChildSteps(pen, component, node.id, build)

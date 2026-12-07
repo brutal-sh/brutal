@@ -2,7 +2,11 @@ import type { SceneGraph } from '../graph'
 import { OPEN_PENCIL_PLUGIN_DATA, withoutPluginData, withPluginData } from '../plugin-data'
 import { ownsSlotContent, slotPropertyId } from '../slots/frames'
 import type { SceneNode } from '../types'
-import { instanceMainComponent, ownsInstanceChildren } from './main-component'
+import {
+  instanceSourceDefinition,
+  isReusableInstance,
+  ownsInstanceChildren
+} from './main-component'
 import {
   copiedComponentLayerId,
   createInstanceOverrideState,
@@ -23,7 +27,7 @@ function inheritedAuthoredChildren(graph: SceneGraph, instance: SceneNode): bool
 
 /** Keep the copied layers, but make their links relative to the surviving instance. */
 function retainInstance(graph: SceneGraph, instance: SceneNode, outer: SceneNode): boolean {
-  const mainId = instanceMainComponent(graph, instance)?.id
+  const mainId = instanceSourceDefinition(graph, instance)?.id
   if (!mainId) return false
   const overrides = createInstanceOverrideState()
   const previous = instance.instanceOverrides
@@ -104,10 +108,11 @@ export function detachInstance(graph: SceneGraph, instanceId: string): void {
 
   for (const child of graph.getChildren(instance.id)) detachLayer(child)
   graph.updateNode(instanceId, {
-    type: 'FRAME',
+    type: isReusableInstance(instance) ? 'COMPONENT' : 'FRAME',
     componentId: null,
     pluginData: withoutPluginData(instance.pluginData, [
-      OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren
+      OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren,
+      OPEN_PENCIL_PLUGIN_DATA.reusableInstance
     ]),
     instanceOverrides: createInstanceOverrideState()
   })

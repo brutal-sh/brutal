@@ -3,9 +3,12 @@ import { isEqual } from 'es-toolkit/predicate'
 
 import { generateId, type SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import {
+  canCreateInstance,
   detachInstance,
   findInstanceAncestor,
   INSTANCE_OVERRIDE_FIELDS,
+  instanceSourceDefinition,
+  isReusableInstance,
   ownsInstanceChildren,
   populateInstanceChildren,
   recordInstanceOverride,
@@ -26,7 +29,13 @@ import { claimSlotContent, slotPropertyId, slotScope } from '@open-pencil/scene-
 import { PenImportError } from './compatibility'
 import { fieldsSetBy } from './fields'
 import { PEN_FONT_SCOPE, type FontScopedPen } from './library-font-scope'
-import { applyPenProperties, createSceneNode, isLinkedComponent, type Build } from './nodes'
+import {
+  applyPenProperties,
+  createSceneNode,
+  isLinkedComponent,
+  reusableRefFields,
+  type Build
+} from './nodes'
 import { claimNoteContent, readNote } from './notes'
 import type { PenNode, PenOverride } from './schema'
 
@@ -123,8 +132,15 @@ function swapLayer(
   const { graph, effective, instances } = build
   const component =
     typeof replacement.ref === 'string' ? build.components.get(replacement.ref) : undefined
-  if (target.type !== 'INSTANCE' || replacement.type !== 'ref' || !isLinkedComponent(component))
+  const inherited = reusableRefFields(component, build.components)
+  if (
+    target.type !== 'INSTANCE' ||
+    replacement.type !== 'ref' ||
+    !component ||
+    !isLinkedComponent(inherited)
+  )
     return false
+  populate(component.id)
   for (const nested of instances.keys()) {
     if (graph.isDescendant(nested, component.id)) populate(nested)
   }
@@ -135,7 +151,7 @@ function swapLayer(
     reusable: _reusable,
     descendants: _descendants,
     ...fields
-  } = component
+  } = inherited
   effective.set(target.id, { ...fields, id: target.id })
   inheritCopyFields(build, target)
   const { ref: _ref, type: _type, id: _id, descendants, ...own } = replacement
@@ -269,6 +285,15 @@ function detachReplacingInstances(build: Build): void {
         }
       ])
     for (let node = graph.getNode(id); node;) {
+      if (isReusableInstance(node) || isReusableInstance(instanceSourceDefinition(graph, node)))
+        throw new PenImportError([
+          {
+            code: 'unsupported-component',
+            path: `/instances/${node.id}/descendants`,
+            nodeId: node.id,
+            message: 'A replacement would detach a derived component link.'
+          }
+        ])
       if (node.type === 'INSTANCE') detachInstance(graph, node.id)
       node = node.parentId ? graph.getNode(node.parentId) : undefined
     }
@@ -291,7 +316,12 @@ function applyDescendants(
   for (const [path, override] of Object.entries(descendants ?? {})) {
     const target = resolvePath(build.graph, instance, path)
     if (!target) {
-      if (override.children || libraryLayer)
+      if (
+        override.children ||
+        libraryLayer ||
+        isReusableInstance(instance) ||
+        isReusableInstance(component)
+      )
         throw new PenImportError([
           {
             code: 'unsupported-slot',
@@ -299,7 +329,7 @@ function applyDescendants(
             path: `/instances/${instance.id}/descendants/${path}`,
             message: libraryLayer
               ? 'The linked library no longer has the target of this override.'
-              : 'The target of this children replacement does not exist.'
+              : 'The target of this override does not exist.'
           }
         ])
       continue
@@ -360,10 +390,25 @@ export function populateInstances(build: Build): void {
     if (!instance?.componentId || !ref) return
     const component = graph.getNode(instance.componentId)
     if (!component) return
+    if (
+      (isReusableInstance(instance) || isReusableInstance(component)) &&
+      instance.parentId &&
+      !canCreateInstance(graph, component.id, instance.parentId)
+    ) {
+      throw new PenImportError([
+        {
+          code: 'unsupported-component',
+          path: `/instances/${instance.id}/ref`,
+          nodeId: instance.id,
+          message: 'This placement would create a component cycle.'
+        }
+      ])
+    }
+    populate(component.id)
     for (const nested of instances.keys()) {
       if (graph.isDescendant(nested, component.id)) populate(nested)
     }
-    const rootSlot = slotPropertyId(component)
+    const rootSlot = slotPropertyId(component, graph)
     if (ref.children === undefined || rootSlot)
       populateInstanceChildren(graph, instance.id, component.id)
     const fields = build.effective.get(instance.id)

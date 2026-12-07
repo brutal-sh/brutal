@@ -1,6 +1,7 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
 
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { isInstanceDefinition } from '@open-pencil/scene-graph/instances'
 import { createDefaultNode } from '@open-pencil/scene-graph/node-defaults'
 
 import type { EditorStore } from '@/app/editor/active-store'
@@ -47,7 +48,7 @@ export function useAssetCatalog(
   }))
   const assetNodes = computed(() =>
     graphNodes.value.nodes.filter(
-      (node) => node.type === 'COMPONENT' || node.type === 'COMPONENT_SET'
+      (node) => node.type === 'COMPONENT_SET' || isInstanceDefinition(node)
     )
   )
   const pages = computed(() => assetPages(editor, assetNodes.value))

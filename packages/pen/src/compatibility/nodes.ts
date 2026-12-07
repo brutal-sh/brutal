@@ -36,13 +36,13 @@ interface InspectionContext {
   doc: PenDocument
   diagnostics: PenImportDiagnostic[]
   add: DiagnosticReporter
-  components: Set<string>
+  components: ReadonlyMap<string, PenOverride>
   ids?: Set<string>
 }
 
-function collectComponents(nodes: PenOverride[], components: Set<string>) {
+function collectComponents(nodes: PenOverride[], components: Map<string, PenOverride>) {
   for (const node of nodes) {
-    if (node.reusable && node.type === 'frame' && node.id) components.add(node.id)
+    if (node.reusable === true && node.id) components.set(node.id, node)
     if (node.children) collectComponents(node.children, components)
   }
 }
@@ -94,19 +94,39 @@ function inspectNodeType(node: PenOverride, location: NodeLocation, add: Diagnos
     add('unsupported-font', `${path}/type`, 'This legacy icon font would be saved as text.', nodeId)
 }
 
+function reusableFrame(
+  ref: string | undefined,
+  components: ReadonlyMap<string, PenOverride>
+): PenOverride | undefined {
+  const seen = new Set<string>()
+  while (ref && !seen.has(ref)) {
+    seen.add(ref)
+    const source = components.get(ref)
+    if (source?.type === 'frame') return source
+    ref = source?.type === 'ref' ? source.ref : undefined
+  }
+  return undefined
+}
+
 function inspectLocalInstanceChildren(
   node: PenOverride,
   { path, nodeId, override }: NodeLocation,
   { add, components }: InspectionContext
 ): void {
+  if (node.type !== 'ref') return
+  const source = reusableFrame(node.ref, components)
+  if (node.reusable === true && (override || !source)) {
+    add(
+      'unsupported-component',
+      `${path}/ref`,
+      'A derived component must reference a reusable frame through an acyclic chain.',
+      nodeId
+    )
+    return
+  }
   if (
-    node.type === 'ref' &&
     node.children !== undefined &&
-    (!node.ref ||
-      !components.has(node.ref) ||
-      node.reusable ||
-      override ||
-      Object.keys(node.descendants ?? {}).length > 0)
+    (!source || override || Object.keys(node.descendants ?? {}).length > 0)
   ) {
     add(
       'unsupported-component',
@@ -127,7 +147,13 @@ function inspectReusable(node: PenOverride, location: NodeLocation, add: Diagnos
     )
     return
   }
-  if (node.reusable && node.type !== 'frame' && node.type !== 'script' && node.type !== 'note') {
+  if (
+    node.reusable &&
+    node.type !== 'frame' &&
+    node.type !== 'script' &&
+    node.type !== 'note' &&
+    node.type !== 'ref'
+  ) {
     add(
       'unsupported-component',
       `${location.path}/reusable`,
@@ -250,7 +276,7 @@ export function inspectChildren(
   add: DiagnosticReporter,
   linkedDefinitionCount: number
 ) {
-  const components = new Set<string>()
+  const components = new Map<string, PenOverride>()
   collectComponents(doc.children, components)
   const paged = doc.version === PEN_PAGED_VERSION
   const context = { doc, diagnostics, add, components, ids: paged ? new Set<string>() : undefined }

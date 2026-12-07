@@ -1,4 +1,5 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { isInstanceDefinition } from '@open-pencil/scene-graph/instances'
 
 import type { EditorContext } from '#core/editor/types'
 import { createViewportActions } from '#core/editor/viewport'
@@ -18,7 +19,7 @@ export function createComponentFocusActions(ctx: EditorContext) {
   async function focusComponent(componentId: string, switchPage: SwitchPage) {
     const graph = ctx.graph
     const component = graph.getNode(componentId)
-    if (component?.type !== 'COMPONENT' && component?.type !== 'COMPONENT_SET') return false
+    if (component?.type !== 'COMPONENT_SET' && !isInstanceDefinition(component)) return false
 
     const pageId = pageOf(component)
     if (!pageId) return false

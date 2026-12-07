@@ -1,7 +1,7 @@
 import type { DerivedSymbolOverride } from '#fig/instance-overrides/types'
 
 import type { SceneNode } from '@open-pencil/scene-graph'
-import { ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
+import { isReusableInstance, ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
 import { slotPropertyId } from '@open-pencil/scene-graph/slots'
 
 import { snapshotInstanceGeometry } from '../instance/geometry'
@@ -114,17 +114,21 @@ function applyDerivedGeometry(
 export class FigAuthoredInstanceChildrenError extends Error {
   override name = 'FigAuthoredInstanceChildrenError'
 
-  constructor(layerName: string, rootSlot = false) {
-    const structure = rootSlot ? 'defines a slot at its root' : 'has its own child list'
+  constructor(layerName: string, structure: 'children' | 'root-slot' | 'derived' = 'children') {
+    const details = {
+      children: 'has its own child list',
+      'root-slot': 'defines a slot at its root',
+      derived: 'is a reusable component derived from another component'
+    }
     super(
-      `The linked layer "${layerName}" ${structure}. Use .pen or .brut to preserve its editable children and component link.`
+      `The linked layer "${layerName}" ${details[structure]}. Use .pen or .brut to preserve its editable children and component link.`
     )
   }
 }
 
 /** .fig cannot encode a Pen slot whose frame is the component itself. */
 export function requiresPenInstanceEncoding(node: SceneNode): boolean {
-  return ownsInstanceChildren(node) || definesRootSlot(node)
+  return isReusableInstance(node) || ownsInstanceChildren(node) || definesRootSlot(node)
 }
 
 function definesRootSlot(node: SceneNode): boolean {
@@ -132,8 +136,12 @@ function definesRootSlot(node: SceneNode): boolean {
 }
 
 export function assertFigInstanceChildren(node: SceneNode): void {
+  if (isReusableInstance(node)) throw new FigAuthoredInstanceChildrenError(node.name, 'derived')
   if (requiresPenInstanceEncoding(node))
-    throw new FigAuthoredInstanceChildrenError(node.name, definesRootSlot(node))
+    throw new FigAuthoredInstanceChildrenError(
+      node.name,
+      definesRootSlot(node) ? 'root-slot' : 'children'
+    )
 }
 
 export function applyInstancePayload(

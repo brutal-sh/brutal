@@ -5,7 +5,7 @@ import { OPEN_PENCIL_PLUGIN_DATA, withoutPluginData } from '../plugin-data'
 import { scriptOfNode } from '../scripts/model'
 import { slotPropertyId } from '../slots/frames'
 import type { SceneNode } from '../types'
-import { ownsInstanceChildren } from './main-component'
+import { isReusableInstance, ownsInstanceChildren } from './main-component'
 import { createInstanceOverrideState } from './overrides'
 import { sourceInTargetCoordinates } from './properties'
 
@@ -23,6 +23,10 @@ export function cloneChildInCoordinates(
   if (ownsInstanceChildren(src))
     properties.pluginData = withoutPluginData(properties.pluginData ?? [], [
       OPEN_PENCIL_PLUGIN_DATA.authoredInstanceChildren
+    ])
+  if (isReusableInstance(src))
+    properties.pluginData = withoutPluginData(properties.pluginData ?? [], [
+      OPEN_PENCIL_PLUGIN_DATA.reusableInstance
     ])
   const rootSlot = src.type === 'INSTANCE' && slotPropertyId(src, graph)
   if (rootSlot && properties.componentPropertyAssignments)

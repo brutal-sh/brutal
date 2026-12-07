@@ -36,6 +36,28 @@ test('opens a comment-bearing legacy .brut design', async () => {
   })
 })
 
+test('keeps derived component links through an ordinary native save', async () => {
+  const { graph } = await readBrut(
+    JSON.stringify({
+      version: '2.21',
+      children: [
+        { id: 'master', type: 'frame', reusable: true, width: 100, height: 50 },
+        { id: 'derived', type: 'ref', ref: 'master', reusable: true, width: 80 },
+        { id: 'occurrence', type: 'ref', ref: 'derived' }
+      ]
+    })
+  )
+  await expect(io.writeDocument('fig', graph)).rejects.toThrow(
+    'is a reusable component derived from another component'
+  )
+  const { graph: reopened } = await readBrut(await saveBrut(graph))
+  expect(reopened.getNode('derived')?.componentId).toBe('master')
+  expect(reopened.getNode('occurrence')?.componentId).toBe('derived')
+  reopened.updateNode('master', { height: 72 })
+  reopened.syncInstances('master')
+  expect(reopened.getNode('occurrence')).toMatchObject({ width: 80, height: 72 })
+})
+
 test('refuses an unknown native version and an invalid archive payload', async () => {
   await expect(readBrut('{"format":"brutal","version":2,"archive":"YQ=="}')).rejects.toThrow(
     'Unsupported Brutal document version.'

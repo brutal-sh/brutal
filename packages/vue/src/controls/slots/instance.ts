@@ -1,4 +1,5 @@
 import type { ComponentPropertyDefinition, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { isInstanceDefinition } from '@open-pencil/scene-graph/instances'
 import {
   instanceSlotFrames,
   isPreferredComponent,
@@ -85,7 +86,7 @@ export function slotInstanceOptions(
   definition: ComponentPropertyDefinition
 ): SlotInstanceOption[] {
   return [...graph.getAllNodes()]
-    .filter((node) => node.type === 'COMPONENT')
+    .filter(isInstanceDefinition)
     .map((node) => ({
       id: node.id,
       name: node.name,

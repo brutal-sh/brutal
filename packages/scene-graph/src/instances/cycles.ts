@@ -1,11 +1,11 @@
 import type { SceneGraph } from '../graph'
-import { instanceMainComponent } from './main-component'
+import { instanceMainComponent, isInstanceDefinition } from './main-component'
 
 /** Components at or above `parentId`, counting the component each enclosing instance shows. */
 function enclosingComponents(graph: SceneGraph, parentId: string): Set<string> {
   const ancestors = new Set<string>()
   graph.closest(parentId, (node) => {
-    if (node.type === 'COMPONENT') ancestors.add(node.id)
+    if (isInstanceDefinition(node)) ancestors.add(node.id)
     if (node.type === 'INSTANCE') {
       const main = instanceMainComponent(graph, node)
       if (main) ancestors.add(main.id)
@@ -48,7 +48,7 @@ export function canCreateInstance(
   componentId: string,
   parentId: string
 ): boolean {
-  if (graph.getNode(componentId)?.type !== 'COMPONENT') return false
+  if (!isInstanceDefinition(graph.getNode(componentId))) return false
   return !createsComponentCycle(graph, componentId, parentId)
 }
 

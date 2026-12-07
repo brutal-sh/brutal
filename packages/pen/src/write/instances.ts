@@ -2,7 +2,11 @@ import { isEqual } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { noteOfNode, noteBody } from '@open-pencil/scene-graph/generated'
-import { instanceMainComponent, ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
+import {
+  instanceSourceDefinition,
+  isReusableInstance,
+  ownsInstanceChildren
+} from '@open-pencil/scene-graph/instances'
 import { copiedComponentLayerId } from '@open-pencil/scene-graph/instances/overrides'
 import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
@@ -66,6 +70,24 @@ export function sourceLayerId(node: SceneNode): string {
   return readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryLayerId) ?? node.id
 }
 
+/** A derived definition uses its source’s child IDs until it owns a replacement list. */
+function childDefinition(graph: SceneGraph, source: SceneNode): SceneNode {
+  let definition = source
+  const seen = new Set<string>()
+  while (
+    isReusableInstance(definition) &&
+    !ownsInstanceChildren(definition) &&
+    !ownsSlotContent(graph, definition) &&
+    !seen.has(definition.id)
+  ) {
+    seen.add(definition.id)
+    const parent = instanceSourceDefinition(graph, definition)
+    if (!parent) break
+    definition = parent
+  }
+  return definition
+}
+
 /** Linked refs retain explicit overrides through nested component instances. */
 export function writeInstance(
   graph: SceneGraph,
@@ -78,13 +100,13 @@ export function writeInstance(
 ): PenNode {
   const add = (node: SceneNode, suffix: string, message: string) =>
     diagnostics.push({ nodeId: node.id, path: `${path}/${suffix}`, message })
-  const component = instanceMainComponent(graph, instance)
+  const component = instanceSourceDefinition(graph, instance)
   if (!component) {
     add(instance, 'ref', 'The instance has no available main component.')
     return { id: instance.id, type: 'ref', ref: '' }
   }
   const target = properties(instance, path, topLevel, true)
-  const source = properties(component, `${path}/component`, false, false)
+  const source = properties(component, `${path}/component`, false, isReusableInstance(component))
   const ownClaims = claimsFor(instance, undefined, instance, component)
   const own = delta(target, source, ownClaims, true)
   const descendants: Record<string, PenOverride> = {}
@@ -216,8 +238,8 @@ export function writeInstance(
       }
       if (Object.keys(override).length) descendants[key] = override
       if (copy.type === 'INSTANCE') {
-        const main = instanceMainComponent(graph, original)
-        if (!main || instanceMainComponent(graph, copy)?.id !== main.id) {
+        const main = instanceSourceDefinition(graph, original)
+        if (!main || instanceSourceDefinition(graph, copy)?.id !== main.id) {
           add(
             copy,
             `descendants/${key}`,
@@ -228,7 +250,9 @@ export function writeInstance(
         children(
           original,
           copy,
-          ownsInstanceChildren(original) || ownsSlotContent(graph, original) ? original : main,
+          ownsInstanceChildren(original) || ownsSlotContent(graph, original)
+            ? original
+            : childDefinition(graph, main),
           copy,
           original,
           `${key}/`
@@ -240,12 +264,9 @@ export function writeInstance(
     own.children = graph
       .getChildren(instance.id)
       .map((child, index) => write(child, `${path}/children/${index}`))
-  } else children(component, instance, component, instance)
-  return {
-    ...own,
-    id: instance.id,
-    type: 'ref',
-    ref: sourceLayerId(component),
-    ...(Object.keys(descendants).length ? { descendants } : {})
-  }
+  } else children(component, instance, childDefinition(graph, component), instance)
+  const result: PenNode = { ...own, id: instance.id, type: 'ref', ref: sourceLayerId(component) }
+  if (isReusableInstance(instance)) result.reusable = true
+  if (Object.keys(descendants).length) result.descendants = descendants
+  return result
 }

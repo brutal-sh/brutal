@@ -247,6 +247,7 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   mainAxisDistribution: textPluginDataField('mainAxisDistribution', 'content', ['SPACE_AROUND']),
   mainAxisGapMode: textPluginDataField('mainAxisGapMode', 'content', ['MINIMUM']),
   /** Opaque source file identity retained when an imported .pen document is saved again. */
+  reusableInstance: jsonPluginDataField('reusableInstance', 'content', v.literal(true)),
   penFileToken: jsonPluginDataField('penFileToken', 'format', v.string()),
   penSchemaVersion: textPluginDataField('penSchemaVersion', 'format', ['2.26']),
   penLibraryImports: jsonPluginDataField(

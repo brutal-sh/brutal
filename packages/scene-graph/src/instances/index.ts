@@ -16,7 +16,7 @@ import { keepOwnContentSize } from './content-size'
 import { createInstanceSyncContext, groupCopyRemovals, removeLeftoverCopies } from './copies'
 import { canCreateInstance } from './cycles'
 import { INSTANCE_OVERRIDE_FIELDS, INSTANCE_SYNC_PROPS } from './fields'
-import { ownsInstanceChildren } from './main-component'
+import { isInstanceDefinition, isReusableInstance, ownsInstanceChildren } from './main-component'
 import {
   cloneInstanceOverrideState,
   getInstanceOverride,
@@ -35,7 +35,13 @@ import { enclosingInstanceOverrideFields, syncChildren } from './sync'
 
 export { canCreateInstance, createsComponentCycle, cycleSafeParent } from './cycles'
 export { detachInstance } from './detach'
-export { instanceMainComponent, ownsInstanceChildren } from './main-component'
+export {
+  instanceMainComponent,
+  instanceSourceDefinition,
+  isInstanceDefinition,
+  isReusableInstance,
+  ownsInstanceChildren
+} from './main-component'
 export {
   INSTANCE_FOLLOWED_FIELDS,
   INSTANCE_OVERRIDE_FIELDS,
@@ -75,13 +81,14 @@ export function createInstance(
   overrides: Partial<SceneNode> = {}
 ): SceneNode | null {
   const component = graph.nodes.get(componentId)
-  if (component?.type !== 'COMPONENT' || !canCreateInstance(graph, componentId, parentId))
+  if (!isInstanceDefinition(component) || !canCreateInstance(graph, componentId, parentId))
     return null
 
   const props: Partial<SceneNode> = {
     ...copyInstanceComponentProps(component),
     name: component.name
   }
+  if (isReusableInstance(component)) props.visible = component.visible
 
   // The component checked above is the one the instance shows, whatever `overrides` holds.
   const instance = graph.createNode('INSTANCE', parentId, { ...props, ...overrides, componentId })
@@ -162,7 +169,7 @@ export function swapInstanceComponent(
 ): void {
   const instance = graph.nodes.get(instanceId)
   const component = graph.nodes.get(componentId)
-  if (!instance || component?.type !== 'COMPONENT' || instance.type !== 'INSTANCE') return
+  if (!instance || !isInstanceDefinition(component) || instance.type !== 'INSTANCE') return
   if (instance.parentId && !canCreateInstance(graph, componentId, instance.parentId)) return
   const rootAssignments = swappedRootSlotAssignments(graph, instance, component)
   const ownsChildren = ownsInstanceChildren(instance)
@@ -225,7 +232,16 @@ function replaceInstanceChildren(
 const syncingComponentsByGraph = new WeakMap<SceneGraph, Set<string>>()
 
 export function syncInstances(graph: SceneGraph, componentId: string): void {
-  syncInstancesOf(graph, componentId, getInstances(graph, componentId))
+  const definitions = new Set([componentId])
+  groupCopyRemovals(graph, () => {
+    for (const id of definitions) {
+      const instances = getInstances(graph, id)
+      syncInstancesOf(graph, id, instances)
+      for (const instance of instances) {
+        if (isReusableInstance(instance)) definitions.add(instance.id)
+      }
+    }
+  })
 }
 
 /**
@@ -234,7 +250,7 @@ export function syncInstances(graph: SceneGraph, componentId: string): void {
  */
 export function syncInstancesTogether(graph: SceneGraph, componentIds: Iterable<string>): void {
   groupCopyRemovals(graph, () => {
-    for (const id of componentIds) syncInstances(graph, id)
+    for (const id of componentIds) syncInstancesOf(graph, id, getInstances(graph, id))
   })
 }
 
@@ -251,7 +267,7 @@ function syncInstancesOf(
   instances: Iterable<SceneNode>
 ): void {
   const component = graph.nodes.get(componentId)
-  if (component?.type !== 'COMPONENT') return
+  if (!isInstanceDefinition(component)) return
   let syncing = syncingComponentsByGraph.get(graph)
   if (!syncing) {
     syncing = new Set()
@@ -270,6 +286,11 @@ function syncInstancesOf(
         const protectedField = bindingProtection(enclosing)
         const source = sourceInTargetCoordinates(component, instance.componentScale)
         const updates: Partial<SceneNode> = {}
+        if (
+          (isReusableInstance(instance) || isReusableInstance(component)) &&
+          !protectedField('visible')
+        )
+          updates.visible = component.visible
         syncBindingFields(instance, source, updates, protectedField)
         for (const key of INSTANCE_SYNC_PROPS) {
           if (key === 'boundVariables') continue

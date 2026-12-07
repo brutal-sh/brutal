@@ -1,7 +1,7 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import { noteOfNode } from '@open-pencil/scene-graph/generated'
-import { canCreateInstance } from '@open-pencil/scene-graph/instances'
+import { canCreateInstance, isInstanceDefinition } from '@open-pencil/scene-graph/instances'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
@@ -68,7 +68,7 @@ export function createComponentInstanceActions(ctx: EditorContext) {
     parentId = ctx.state.currentPageId
   ) {
     const component = ctx.graph.getNode(componentId)
-    if (component?.type !== 'COMPONENT') return null
+    if (!isInstanceDefinition(component)) return null
     if (!canCreateInstance(ctx.graph, componentId, parentId)) return null
     if (!prepareSlotEdits(ctx, [parentId])) return null
 
