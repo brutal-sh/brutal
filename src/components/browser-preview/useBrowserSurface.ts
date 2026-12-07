@@ -3,8 +3,8 @@ import { shallowRef, watch, type CSSProperties, type Ref } from 'vue'
 
 import { createBrowserBackdrop } from '@/app/browser-preview/backdrop'
 import {
-  hasPreviewOverlay,
-  hasUnpreparedPreviewOverlay,
+  hasDockPreviewOverlay,
+  hasPreparedPreviewPopup,
   type PreviewViewport
 } from '@/app/browser-preview/dock'
 import type { BrowserPreviewNative, createBrowserPreviewNative } from '@/app/browser-preview/native'
@@ -65,6 +65,10 @@ export function useBrowserSurface(options: SurfaceOptions) {
     { flush: 'sync' }
   )
   useEventListener(window, 'resize', syncSurface)
+  useEventListener(document, 'animationend', (event) => {
+    if (event.target instanceof Element && event.target.matches('[data-slot="toast"]'))
+      syncSurface()
+  })
   useMutationObserver(document.body, syncSurface, {
     subtree: true,
     childList: true,
@@ -120,7 +124,7 @@ async function prepareFrame(
     options.open.value &&
     revision === state.revision &&
     request === state.preparation &&
-    hasPreviewOverlay() === whileHidden &&
+    hasDockPreviewOverlay(options.viewport()) === whileHidden &&
     backdropKey(state) === key &&
     (purpose === 'overlay' || options.preparingDrag.value)
   try {
@@ -153,7 +157,7 @@ function releaseFrame(state: SurfaceState, request: number) {
     state.disposed ||
     request !== state.preparation ||
     state.options.dragging.value ||
-    hasPreviewOverlay() ||
+    hasDockPreviewOverlay(state.options.viewport()) ||
     !state.options.open.value
   )
     return
@@ -166,7 +170,7 @@ function layout(state: SurfaceState) {
   const rect = options.surface.value?.getBoundingClientRect()
   // The PNG keeps its captured CSS scale; the surface clips it while native bounds change.
   if (!state.backdrop.src.value) state.style.value = projection(options)
-  const overlay = hasPreviewOverlay()
+  const overlay = hasDockPreviewOverlay(options.viewport())
   const hidden = overlay || options.dragging.value || !options.open.value
   const restoring = state.lastHidden && !hidden
   state.lastHidden = hidden
@@ -199,7 +203,7 @@ function sync(state: SurfaceState) {
       .syncBounds()
       .then(() => {
         if (state.disposed || revision !== state.revision) return false
-        if (next.overlay && hasUnpreparedPreviewOverlay()) return prepare(state, true)
+        if (next.overlay && !hasPreparedPreviewPopup()) return prepare(state, true)
         if (next.restoring) releaseFrame(state, request)
         return false
       })

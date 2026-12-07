@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import type * as ShellUI from '@/app/shell/ui'
+
 import {
   canvasBrowserFixtureAddress as address,
   openBrowserFixture
@@ -93,4 +95,73 @@ test('shows a failed navigation inside the dock and leaves Reload usable', async
       args: expect.objectContaining({ action: 'reload' })
     })
   )
+})
+
+test('keeps global notifications readable over a live browser without reloading it', async ({
+  page
+}) => {
+  const { actions } = await openBrowserFixture(page, undefined, true)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page
+    .getByTestId('recent-files-home')
+    .getByRole('button', { name: 'Import from browser' })
+    .click()
+  const dock = page.getByRole('region', { name: 'Browser preview', exact: true })
+  const input = dock.getByRole('textbox', { name: 'Web address' })
+  await input.fill(address)
+  await input.press('Enter')
+  await expect(dock.getByRole('button', { name: 'Reload', exact: true })).toBeEnabled()
+  const surface = dock.getByTestId('browser-preview-surface')
+  await expect(surface).toBeVisible()
+  const notify = (message: string) =>
+    page.evaluate(
+      async ({ path, message }) => {
+        const { toast } = (await import(path)) as typeof ShellUI
+        toast.error(message)
+      },
+      { path: '/src/app/shell/ui.ts', message }
+    )
+  const toast = page.locator('[data-slot="toast"]')
+  const nativeLayout = () => actions.filter(({ command }) => command === 'browser_preview_layout')
+  await expect
+    .poll(() => nativeLayout().at(-1)?.args)
+    .toMatchObject({
+      bounds: expect.objectContaining({ width: expect.any(Number) })
+    })
+
+  const beforeShortNotice = actions.length
+  await notify('Short notice')
+  await expect(toast).toBeVisible()
+  const close = toast.getByRole('button', { name: 'Close', exact: true })
+  await close.click()
+  await expect(toast).toBeHidden()
+  expect(actions.slice(beforeShortNotice)).not.toContainEqual({
+    command: 'browser_preview_layout',
+    args: { bounds: null }
+  })
+  expect(nativeLayout().at(-1)?.args).toMatchObject({
+    bounds: expect.objectContaining({ width: expect.any(Number) })
+  })
+
+  await notify('Save error. An unsupported text feature prevented writing the file. '.repeat(16))
+  await expect(toast).toBeVisible()
+  const notification = await toast.boundingBox()
+  const dockPage = await surface.boundingBox()
+  expect(notification).not.toBeNull()
+  expect(dockPage).not.toBeNull()
+  if (!notification || !dockPage) throw new Error('Missing notification or browser geometry')
+  expect(notification.x + notification.width).toBeGreaterThan(dockPage.x)
+  expect(notification.y + notification.height).toBeGreaterThan(dockPage.y)
+  await expect.poll(() => nativeLayout().at(-1)?.args).toEqual({ bounds: null })
+  const backdrop = dock.locator('[data-slot="browser-backdrop"]')
+  await expect(backdrop).toBeVisible()
+  await close.click()
+  await expect(toast).toBeHidden()
+  await expect
+    .poll(() => nativeLayout().at(-1)?.args)
+    .toMatchObject({
+      bounds: expect.objectContaining({ width: expect.any(Number) })
+    })
+  await expect(backdrop).toBeHidden()
+  expect(actions.filter(({ command }) => command === 'browser_preview_open')).toHaveLength(1)
 })

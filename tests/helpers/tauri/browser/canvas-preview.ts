@@ -99,6 +99,11 @@ export async function openBrowserFixture(
           }
         ) {
           const result = await record(command, args)
+          if (command === 'browser_preview_backdrop') {
+            const png =
+              'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEAQH/69cbGAAAAABJRU5ErkJggg=='
+            return (await fetch(png)).arrayBuffer()
+          }
           if (command === 'plugin:event|listen' && args?.event && args.handler !== undefined) {
             eventCallbacks.set(args.event, args.handler)
           }

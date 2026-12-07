@@ -77,9 +77,17 @@ export function hasPreviewOverlay(except?: 'browser-presentation'): boolean {
   return !!document.querySelector(except ? `${selector}:not([data-${except}])` : selector)
 }
 
-export function hasUnpreparedPreviewOverlay(): boolean {
-  return (
-    hasPreviewOverlay() &&
-    !document.querySelector('[data-browser-preview-popup][data-state="open"]')
-  )
+export function hasDockPreviewOverlay(viewport: PreviewViewport | null): boolean {
+  if (hasPreviewOverlay()) return true
+  if (!viewport) return false
+  const { x, y, width, height } = viewport.bounds
+  for (const toast of document.querySelectorAll('[data-slot="toast"][data-state="open"]')) {
+    const box = toast.getBoundingClientRect()
+    if (box.left < x + width && box.right > x && box.top < y + height && box.bottom > y) return true
+  }
+  return false
+}
+
+export function hasPreparedPreviewPopup(): boolean {
+  return !!document.querySelector('[data-browser-preview-popup][data-state="open"]')
 }

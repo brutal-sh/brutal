@@ -14,7 +14,7 @@ import type { BrowserCaptureScope } from '@/app/browser-preview/capture'
 import { confirmBrowserSiteClear } from '@/app/browser-preview/clear'
 import type { BrowserPreviewSession } from '@/app/browser-preview/context'
 import { createBrowserPreviewController } from '@/app/browser-preview/controller'
-import { hasPreviewOverlay } from '@/app/browser-preview/dock'
+import { hasDockPreviewOverlay } from '@/app/browser-preview/dock'
 import { browserImportTarget } from '@/app/browser-preview/dom/placement'
 import { browserHistoryError } from '@/app/browser-preview/history/storage'
 import {
@@ -96,7 +96,10 @@ function restartDocumentPath() {
     : null
 }
 const bridge = createBrowserPreviewNative(
-  () => (hasPreviewOverlay() || heightDragging.value ? null : viewport.surfaceViewport()),
+  () => {
+    const current = viewport.surfaceViewport()
+    return heightDragging.value || hasDockPreviewOverlay(current) ? null : current
+  },
   undefined,
   allowedExport,
   documentSource,
