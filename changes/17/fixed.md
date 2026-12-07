@@ -1,0 +1,1 @@
+- Confirm text composition in the presentation address bar without starting navigation.
