@@ -78,7 +78,7 @@ export function hasPreviewOverlay(except?: 'browser-presentation'): boolean {
 }
 
 export function hasDockPreviewOverlay(viewport: PreviewViewport | null): boolean {
-  if (hasPreviewOverlay()) return true
+  if (hasPreviewOverlay() || document.querySelector('[data-native-overlay]')) return true
   if (!viewport) return false
   const { x, y, width, height } = viewport.bounds
   return previewNotificationBounds().some(

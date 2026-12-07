@@ -30,6 +30,7 @@ const {
   side = 'top',
   disabled = false,
   truncated = false,
+  overNativeSurface = false,
   label
 } = defineProps<{
   asChild?: boolean
@@ -38,6 +39,8 @@ const {
   disabled?: boolean
   /** Show only while the text it repeats is cut off, as a hover on a truncated label does. */
   truncated?: boolean
+  /** Let the native surface owner keep this tooltip above its content. */
+  overNativeSurface?: boolean
 }>()
 
 const trigger = shallowRef<HTMLElement>()
@@ -174,6 +177,7 @@ watch(
     <div
       ref="content"
       role="tooltip"
+      :data-native-overlay="overNativeSurface ? '' : undefined"
       :class="cls.content"
       class="pointer-events-none"
       :style="floatingStyles"

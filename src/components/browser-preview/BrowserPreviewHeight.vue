@@ -26,7 +26,7 @@ const messages = useEditorMessages()
 </script>
 
 <template>
-  <Tip as-child :label="messages.browserImportHeightHint">
+  <Tip as-child over-native-surface :label="messages.browserImportHeightHint">
     <div
       role="separator"
       :aria-label="messages.browserImportHeight"
