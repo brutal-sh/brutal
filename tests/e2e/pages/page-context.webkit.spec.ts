@@ -1,6 +1,6 @@
-import { expect, test, useEditorSetup } from '#tests/e2e/fixtures'
+import { expect, test, useIsolatedEditorSetupWithClear } from '#tests/e2e/fixtures'
 
-const editor = useEditorSetup()
+const editor = useIsolatedEditorSetupWithClear()
 
 test('copies the page ID from the context menu of an inactive page', async () => {
   const { page } = editor
@@ -220,4 +220,49 @@ test('switches and adds a page from the canvas with the sidebar closed', async (
   await page.getByRole('menuitem', { name: 'Page 1', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Pages · Page 1' })).toBeFocused()
   await expect(sidebar).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('read-only pages cancel an open rename and keep edit actions disabled', async () => {
+  const { page } = editor
+  await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+  const addPage = page.getByTestId('pages-add')
+  const rows = page.getByTestId('pages-row')
+  const input = page.getByRole('textbox', { name: 'Page name', exact: true })
+  await addPage.click()
+  await expect(rows).toHaveCount(2)
+  const originalName = await rows.first().getByTestId('pages-item').innerText()
+  const setReadOnly = (value: boolean) =>
+    page.evaluate((readOnly) => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('Editor store did not initialize')
+      store.setReadOnly(readOnly)
+    }, value)
+
+  await rows.first().getByTestId('pages-item').dblclick()
+  await expect(input).toBeFocused()
+  await input.fill('Discard during read-only transition')
+  await setReadOnly(true)
+  await expect(input).toHaveCount(0)
+  await expect(addPage).toBeDisabled()
+
+  const firstItem = rows.first().getByTestId('pages-item')
+  await firstItem.click()
+  await expect(firstItem).toHaveAttribute('aria-current', 'page')
+  await firstItem.dblclick()
+  await expect(input).toHaveCount(0)
+  await firstItem.press('Shift+F10')
+  await expect(page.getByTestId('pages-context-rename')).toBeDisabled()
+  await expect(page.getByRole('menuitem', { name: 'Copy page ID', exact: true })).toBeEnabled()
+  await page.keyboard.press('Escape')
+
+  await expect(rows).toHaveCount(2)
+  await expect(firstItem).toHaveText(originalName)
+  await setReadOnly(false)
+  await expect(addPage).toBeEnabled()
+  await firstItem.dblclick()
+  await expect(input).toBeFocused()
+  await input.fill('Editable page')
+  await input.press('Enter')
+  await expect(firstItem).toHaveText('Editable page')
+  editor.canvas.assertNoErrors()
 })

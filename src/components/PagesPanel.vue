@@ -51,7 +51,10 @@ interface PageActions {
   move: (pageId: string, index: number) => void
 }
 
-const rename = useInlineRename((id, name) => pageActions.value?.rename(id, name))
+const store = useEditorStore()
+const rename = useInlineRename((id, name) => {
+  if (!store.state.readOnly) pageActions.value?.rename(id, name)
+})
 const panels = usePanelMessages()
 const pageMessages = usePageMessages()
 const copyText = createTextClipboard()
@@ -62,7 +65,6 @@ const menuCls = useMenuUI({
 const pageListStyles = tv(pageListTheme)
 const baseStyles = pageListStyles()
 
-const store = useEditorStore()
 const storeRef = useActiveEditorStoreRef()
 const selectedPageIds = ref(new Set<string>())
 const selectionAnchor = ref<string | null>(null)
@@ -73,6 +75,13 @@ function clearPageSelection() {
 }
 
 watch(storeRef, clearPageSelection)
+watch(
+  () => store.state.readOnly,
+  (readOnly) => {
+    if (readOnly) rename.cancel()
+  },
+  { flush: 'sync' }
+)
 
 function extendPageSelection(
   pg: PageItem,
@@ -160,6 +169,7 @@ function focusPageInput(input: unknown) {
 }
 
 function startRename(pg: PageItem, renamePage: (pageId: string, name: string) => void) {
+  if (store.state.readOnly) return
   setPageActions(renamePage)
   rename.start(pg.id, pg.name)
 }
@@ -341,7 +351,12 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
     <div data-test-id="pages-panel" :class="baseStyles.panel()">
       <div :class="baseStyles.header()">
         <h2 data-test-id="pages-header" :class="baseStyles.title()">{{ panels.pages }}</h2>
-        <IconButton :label="panels.addPage" data-test-id="pages-add" @click="actions.add()">
+        <IconButton
+          :label="panels.addPage"
+          :disabled="store.state.readOnly"
+          data-test-id="pages-add"
+          @click="actions.add()"
+        >
           <icon-lucide-plus class="size-3.5" />
         </IconButton>
       </div>
@@ -451,6 +466,7 @@ function onPageKeydown(pg: PageItem, currentPageId: string, event: KeyboardEvent
                     v-if="groupCount(pg) === 1"
                     data-test-id="pages-context-rename"
                     :class="menuCls.item"
+                    :disabled="store.state.readOnly"
                     @select="startRename(pg, actions.rename)"
                   >
                     <icon-lucide-pencil :class="menuCls.icon" />
