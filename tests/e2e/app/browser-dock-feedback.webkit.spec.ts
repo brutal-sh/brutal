@@ -80,14 +80,25 @@ test('shows a failed navigation inside the dock and leaves Reload usable', async
   const importPage = dock.getByRole('button', { name: 'Import editable page' })
   await expect(importPage).toBeEnabled()
 
-  failDockNavigation()
+  const failedAddress = new URL('/retry-me', address).href
+  failDockNavigation(failedAddress)
   await page.clock.runFor(1000)
   const warning = dock.getByRole('alert').filter({ hasText: 'Could not load this page' })
   await expect(warning).toBeVisible()
+  await expect(addressField).toHaveValue(/\/retry-me$/)
   await expect(importPage).toBeDisabled()
   await expect(dock.getByRole('button', { name: 'Close browser preview' })).toBeEnabled()
+  await dock.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(warning).toBeHidden()
+  await expect(addressField).not.toHaveValue(/\/retry-me$/)
+  await expect(importPage).toBeEnabled()
+
+  failDockNavigation(failedAddress)
+  await page.clock.runFor(1000)
+  await expect(warning).toBeVisible()
   await dock.getByRole('button', { name: 'Reload', exact: true }).click()
   await expect(warning).toBeHidden()
+  await expect(addressField).toHaveValue(/\/retry-me$/)
   await expect(importPage).toBeEnabled()
   expect(actions).toContainEqual(
     expect.objectContaining({

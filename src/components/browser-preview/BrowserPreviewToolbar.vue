@@ -69,7 +69,7 @@ function focusAddress() {
   addressField.value?.select()
 }
 watch(
-  () => status?.url,
+  () => status?.failedUrl ?? status?.url,
   (url) => {
     if (url && document.activeElement?.id !== inputId) address.value = url
   }

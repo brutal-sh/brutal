@@ -57,6 +57,8 @@ pub struct PreviewStatus {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     navigation_failed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    failed_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     can_go_back: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     can_go_forward: Option<bool>,
@@ -135,6 +137,7 @@ async fn status(
         document_relative,
         loading: location.loading,
         navigation_failed: failed.is_some(),
+        failed_url: failed.map(Into::into),
         can_go_back,
         can_go_forward: logical
             .map(|(_, forward)| forward)

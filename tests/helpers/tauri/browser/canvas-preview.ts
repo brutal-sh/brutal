@@ -20,14 +20,16 @@ export async function openBrowserFixture(
   let allowCanvasBackdrop = false
   let dockURL: string | null = null
   let canvasLocation: string | null = null
-  let dockNavigationFailed = false
+  let dockFailedURL: string | undefined
   let pendingCanvasPlacement: Promise<void> | undefined
   function dockCall(command: string, args: unknown) {
     if (command === 'take_browser_preview_visits')
       throw new Error('Fixture history connection failed')
     if (args && typeof args === 'object') {
-      if (command === 'browser_preview_action' && 'action' in args && args.action === 'reload')
-        dockNavigationFailed = false
+      if (command === 'browser_preview_action' && 'action' in args) {
+        if (args.action === 'reload' && dockFailedURL) dockURL = dockFailedURL
+        if (args.action === 'back' || args.action === 'reload') dockFailedURL = undefined
+      }
       if (command === 'browser_preview_open' && 'url' in args && typeof args.url === 'string')
         dockURL = args.url
       if (
@@ -44,7 +46,8 @@ export async function openBrowserFixture(
         width: 360,
         height: 330,
         captureAvailable: true,
-        navigationFailed: dockNavigationFailed
+        navigationFailed: dockFailedURL !== undefined,
+        failedUrl: dockFailedURL
       }
     return null
   }
@@ -210,8 +213,8 @@ export async function openBrowserFixture(
     allowBackdropCapture() {
       allowCanvasBackdrop = true
     },
-    failDockNavigation() {
-      dockNavigationFailed = true
+    failDockNavigation(url: string) {
+      dockFailedURL = url
     },
     finishInitialLoad() {
       holdInitialLoad = false
