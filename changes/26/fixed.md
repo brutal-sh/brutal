@@ -1,0 +1,1 @@
+- The Pages sidebar disables Add and Rename in read-only documents and discards a pending page-name draft when read-only mode begins.
