@@ -174,26 +174,28 @@ function onClose(e: MouseEvent, tabId: string) {
             :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).item()"
             @mousedown="onMiddleClick($event, tab.id)"
           >
-            <TabsTrigger
-              :value="tab.id"
-              :data-tab-id="tab.id"
-              data-test-id="tabbar-tab"
-              :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).trigger()"
-              :data-active="tab.isActive || undefined"
-              :data-dirty="tab.isDirty || undefined"
-              @pointerdown="reorder.start($event, tab.id)"
-            >
-              <PreparationIndicator v-if="tab.isPreparing" :progress="tab.preparationProgress" />
-              <icon-lucide-file v-else :class="baseStyles.icon()" />
-              <span :class="baseStyles.label()">{{ tab.name }}</span>
-              <Tip v-if="tab.isDirty" :label="files.unsavedChanges" side="bottom">
-                <span
-                  role="img"
-                  :aria-label="files.unsavedChanges"
-                  :class="baseStyles.dirtyDot()"
-                />
-              </Tip>
-            </TabsTrigger>
+            <Tip :label="tab.name" side="bottom" as-child>
+              <TabsTrigger
+                :value="tab.id"
+                :data-tab-id="tab.id"
+                data-test-id="tabbar-tab"
+                :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).trigger()"
+                :data-active="tab.isActive || undefined"
+                :data-dirty="tab.isDirty || undefined"
+                @pointerdown="reorder.start($event, tab.id)"
+              >
+                <PreparationIndicator v-if="tab.isPreparing" :progress="tab.preparationProgress" />
+                <icon-lucide-file v-else :class="baseStyles.icon()" />
+                <span :class="baseStyles.label()">{{ tab.name }}</span>
+                <Tip v-if="tab.isDirty" :label="files.unsavedChanges" side="bottom">
+                  <span
+                    role="img"
+                    :aria-label="files.unsavedChanges"
+                    :class="baseStyles.dirtyDot()"
+                  />
+                </Tip>
+              </TabsTrigger>
+            </Tip>
             <Tip :label="files.closeTab({ name: tab.name })" side="bottom">
               <button
                 type="button"
