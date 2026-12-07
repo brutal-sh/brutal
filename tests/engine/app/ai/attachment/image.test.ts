@@ -60,6 +60,8 @@ describe('image attachment analysis', () => {
     const siblingPage = graph.addPage('Sibling page')
     const sibling = graph.createNode('FRAME', siblingPage.id, { width: 100, height: 100 })
     const selection = { pageId: page.id, nodeIds: [frame.id] }
+    let currentPageId = page.id
+    let selectedIds = new Set([frame.id])
     const requests: unknown[] = []
     const renderExportImage: EditorStore['renderExportImage'] = async (
       ids,
@@ -72,13 +74,20 @@ describe('image attachment analysis', () => {
         : new Uint8Array([9, 9, 9])
     const store = asDouble<EditorStore>({
       graph,
-      state: { currentPageId: page.id, selectedIds: new Set([frame.id]) },
+      state: {
+        get currentPageId() {
+          return currentPageId
+        },
+        get selectedIds() {
+          return selectedIds
+        }
+      },
       renderExportImage
     })
     const dependencies: ImageAnalysisDependencies = {
       createRuntime: async () => {
-        store.state.currentPageId = siblingPage.id
-        store.state.selectedIds = new Set([sibling.id])
+        currentPageId = siblingPage.id
+        selectedIds = new Set([sibling.id])
         return {
           kind: 'direct',
           model: {} as LanguageModel,
