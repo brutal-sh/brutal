@@ -5,6 +5,7 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{NSDraggingInfo, NSPasteboardTypeFileURL};
+use objc2_foundation::{NSString, NSURL};
 use std::{
     cell::RefCell,
     path::PathBuf,
@@ -28,6 +29,24 @@ thread_local! {
 }
 static DROP_RECEIPT: Mutex<Option<DropReceipt>> = Mutex::new(None);
 
+fn file_url_path(value: &NSString) -> Option<PathBuf> {
+    let path = url::Url::parse(&value.to_string())
+        .ok()?
+        .to_file_path()
+        .ok()?;
+    let native_url = NSURL::URLWithString(value)?;
+    if !native_url.isFileReferenceURL() {
+        return Some(path);
+    }
+
+    // Finder may send an opaque file reference instead of its filesystem path.
+    let path_url = native_url.filePathURL()?;
+    url::Url::parse(&path_url.absoluteString()?.to_string())
+        .ok()?
+        .to_file_path()
+        .ok()
+}
+
 fn file_urls(info: &ProtocolObject<dyn NSDraggingInfo>) -> Vec<PathBuf> {
     let Some(items) = info.draggingPasteboard().pasteboardItems() else {
         return Vec::new();
@@ -38,7 +57,7 @@ fn file_urls(info: &ProtocolObject<dyn NSDraggingInfo>) -> Vec<PathBuf> {
         .iter()
         .map(|item| {
             let url = item.stringForType(unsafe { NSPasteboardTypeFileURL })?;
-            url::Url::parse(&url.to_string()).ok()?.to_file_path().ok()
+            file_url_path(&url)
         })
         .collect::<Option<_>>()
         .unwrap_or_default()
@@ -150,4 +169,31 @@ pub async fn claim_native_document_drop(
     })
     .await
     .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_finder_file_reference_to_the_original_path() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("Identity QA.pen");
+        std::fs::write(&path, "fixture").unwrap();
+        let native_url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().unwrap()));
+        let reference_url = native_url.fileReferenceURL().unwrap();
+        assert!(reference_url.isFileReferenceURL());
+        assert_eq!(
+            file_url_path(&reference_url.absoluteString().unwrap()),
+            Some(path.clone())
+        );
+        assert_eq!(
+            file_url_path(&native_url.absoluteString().unwrap()),
+            Some(path)
+        );
+    }
 }
