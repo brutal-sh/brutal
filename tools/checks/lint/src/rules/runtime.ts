@@ -28,6 +28,7 @@ const noDirectStorageAccess = {
       '/src/app/settings/credentials/storage.ts',
       '/src/app/settings/theme.ts',
       '/src/app/shell/layout-storage.ts',
+      '/src/app/tabs/session/storage.ts',
       '/packages/vue/src/i18n/locale.ts'
     ]
     if (allowedFiles.some((suffix) => file.endsWith(suffix))) return {}

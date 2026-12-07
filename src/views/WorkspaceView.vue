@@ -44,6 +44,7 @@ import {
   type Tab
 } from '@/app/tabs'
 import { syncTabAddress } from '@/app/tabs/address'
+import { restoreDocumentTabSession } from '@/app/tabs/session'
 import { isTauri } from '@/app/tauri/env'
 import { offerUsageStatsPrompt, startSharing } from '@/app/telemetry'
 import ColorSpaceBanner from '@/components/canvas/ColorSpaceBanner.vue'
@@ -265,7 +266,7 @@ function enqueueAssociatedOpen(open: () => Promise<void>): Promise<void> {
   return pendingOpenDrain
 }
 
-async function openPendingAssociatedFiles(includeInterrupted: boolean): Promise<void> {
+async function openPendingAssociatedFiles(includeInterrupted: boolean): Promise<boolean> {
   const { invoke } = await import('@tauri-apps/api/core')
   const { queued, interrupted } = await invoke<PendingOpenBatch>('take_pending_open', {
     includeInterrupted
@@ -295,15 +296,29 @@ async function openPendingAssociatedFiles(includeInterrupted: boolean): Promise<
     })
   }
   await open(queued)
+  return queued.length > 0 || interrupted.length > 0
 }
 
 async function bindAssociatedFileOpen(): Promise<void> {
   if (!isTauri()) return
   const { listen } = await import('@tauri-apps/api/event')
   fileAssociationCleanup.value = await listen('open-associated-files', () => {
-    void enqueueAssociatedOpen(() => openPendingAssociatedFiles(false))
+    void enqueueAssociatedOpen(async () => {
+      await openPendingAssociatedFiles(false)
+    })
   })
-  await enqueueAssociatedOpen(() => openPendingAssociatedFiles(true))
+  await enqueueAssociatedOpen(async () => {
+    const launchedWithFiles = await openPendingAssociatedFiles(true)
+    if (
+      !launchedWithFiles &&
+      createdInitialTab &&
+      route.path === '/' &&
+      !appRuntimeConfig.test &&
+      !openingCloudLink.value
+    ) {
+      await restoreDocumentTabSession()
+    }
+  })
 }
 
 let stopWebMCP: (() => void) | undefined

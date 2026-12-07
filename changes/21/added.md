@@ -1,0 +1,1 @@
+- Restore saved local document tabs in their last order when Brutal relaunches.
