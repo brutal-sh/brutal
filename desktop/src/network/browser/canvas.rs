@@ -1,6 +1,9 @@
+use std::time::Duration;
+
 use serde::Deserialize;
 use tauri::{webview::WebviewBuilder, LogicalPosition, LogicalSize, Manager, Webview, WebviewUrl};
 use tauri_plugin_fs::FsExt;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use url::{Origin, Url};
 
 #[cfg(target_os = "macos")]
@@ -354,29 +357,46 @@ pub async fn canvas_browser_sync(
         .map(|_| ())
 }
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CanvasBrowserFrame {
+    Backdrop,
+    Parked,
+    Attachment,
+}
+
+impl CanvasBrowserFrame {
+    async fn acquire(self, captures: &Semaphore) -> Result<SemaphorePermit<'_>, String> {
+        const BUSY: &str = "The canvas is preparing other browser frames.";
+        const ATTACHMENT_WAIT: Duration = Duration::from_millis(1500);
+        match self {
+            Self::Attachment => tokio::time::timeout(ATTACHMENT_WAIT, captures.acquire())
+                .await
+                .map_err(|_| BUSY)?
+                .map_err(|_| BUSY.into()),
+            Self::Backdrop | Self::Parked => captures.try_acquire().map_err(|_| BUSY.into()),
+        }
+    }
+}
+
 /// Read a small still from the existing child without blocking its placement queue.
 #[tauri::command]
 pub async fn canvas_browser_frame(
     app: tauri::AppHandle,
     webview: Webview,
     session: String,
-    parked: bool,
+    frame: CanvasBrowserFrame,
 ) -> Result<tauri::ipc::Response, String> {
     require_editor(webview.label())?;
-    static CAPTURES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-    let _permit = CAPTURES
-        .try_acquire()
-        .map_err(|_| "The canvas is preparing other browser frames.")?;
+    static CAPTURES: Semaphore = Semaphore::const_new(2);
+    let background_permit = if matches!(frame, CanvasBrowserFrame::Attachment) {
+        None
+    } else {
+        Some(frame.acquire(&CAPTURES).await?)
+    };
     let view = app
         .get_webview(&session_label(&session)?)
         .ok_or("Open the browser on the canvas first.")?;
-    let bounds = viewport::bounds(&view)
-        .await?
-        .ok_or("The browser viewport is not ready.")?;
-    let width = bounds
-        .width
-        .min(420.0)
-        .min(bounds.width * 420.0 / bounds.height);
     let location = page_url::read(&view).await?;
     let url = location
         .url
@@ -387,7 +407,22 @@ pub async fn canvas_browser_frame(
     let page = canvas_navigation::source_page(&view, url.to_string())
         .await
         .map_err(|_| CHANGED)?;
-    let bytes = if parked {
+    let _permit = match background_permit {
+        Some(permit) => permit,
+        None => frame.acquire(&CAPTURES).await?,
+    };
+    #[cfg(target_os = "macos")]
+    if !page.is_current() {
+        return Err(CHANGED.into());
+    }
+    let bounds = viewport::bounds(&view)
+        .await?
+        .ok_or("The browser viewport is not ready.")?;
+    let width = bounds
+        .width
+        .min(420.0)
+        .min(bounds.width * 420.0 / bounds.height);
+    let bytes = if matches!(frame, CanvasBrowserFrame::Parked) {
         capture::parked_backdrop(&view, width).await?
     } else {
         capture::backdrop(&view, width).await?
@@ -579,6 +614,38 @@ pub async fn canvas_browser_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_attachment_can_wait_for_a_busy_canvas_without_queueing_background_frames() {
+        use std::{
+            future::Future,
+            pin::pin,
+            task::{Context, Waker},
+        };
+
+        tauri::async_runtime::block_on(async {
+            let captures = Semaphore::new(2);
+            let first = CanvasBrowserFrame::Backdrop
+                .acquire(&captures)
+                .await
+                .unwrap();
+            let second = CanvasBrowserFrame::Parked.acquire(&captures).await.unwrap();
+            assert!(CanvasBrowserFrame::Parked.acquire(&captures).await.is_err());
+
+            let mut attachment = pin!(CanvasBrowserFrame::Attachment.acquire(&captures));
+            let mut context = Context::from_waker(Waker::noop());
+            assert!(attachment.as_mut().poll(&mut context).is_pending());
+            drop(first);
+            assert!(CanvasBrowserFrame::Backdrop
+                .acquire(&captures)
+                .await
+                .is_err());
+            let captured = attachment.await.unwrap();
+            assert_eq!(captures.available_permits(), 0);
+            drop((second, captured));
+            assert_eq!(captures.available_permits(), 2);
+        });
+    }
 
     #[test]
     fn attached_canvas_browser_keeps_navigation_on_the_approved_origin() {

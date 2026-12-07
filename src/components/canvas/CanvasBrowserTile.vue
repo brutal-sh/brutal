@@ -289,7 +289,7 @@ async function attachBrowserStill() {
   attachingStill.value = true
   try {
     await store.chatDraft.addCapturedImage(
-      async () => new File([await session.captureFrame()], name, { type: 'image/png' }),
+      async () => new File([await session.captureFrame('attachment')], name, { type: 'image/png' }),
       isCurrent,
       toast.error
     )
@@ -427,7 +427,7 @@ function refreshParkedStill() {
   void backdrop
     .prepare(
       () => lease.isCurrent() && !docked.value && !placed.value && status.value === 'ready',
-      () => session.captureFrame(true)
+      () => session.captureFrame('parked')
     )
     .catch(() => undefined)
 }

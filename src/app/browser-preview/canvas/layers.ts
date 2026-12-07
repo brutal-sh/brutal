@@ -318,11 +318,11 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
         throw reason
       }
     },
-    captureFrame: async (parked = false) => {
+    captureFrame: async (frame: 'backdrop' | 'parked' | 'attachment' = 'backdrop') => {
       if (disposed) throw new Error('The canvas browser closed.')
       if (localDocument) throw new Error('Local HTML previews do not retain captured frames.')
       // A slow capture must never delay hiding or closing the native view.
-      return captureBytes(await call('canvas_browser_frame', { parked }))
+      return captureBytes(await call('canvas_browser_frame', { frame }))
     },
     drag,
     async extractDrag(token: string, url: string) {

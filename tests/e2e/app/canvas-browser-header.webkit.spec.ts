@@ -334,7 +334,7 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
       .poll(() => actions)
       .toContainEqual({
         command: 'canvas_browser_frame',
-        args: expect.objectContaining({ parked: true })
+        args: expect.objectContaining({ frame: 'parked' })
       })
     await resume.focus()
     await resume.press('Enter')
