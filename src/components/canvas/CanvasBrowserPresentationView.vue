@@ -81,9 +81,12 @@ function cycleDevice() {
   preset.value = PREVIEW_PRESETS[(index + 1) % PREVIEW_PRESETS.length].value
 }
 
-async function submitAddress() {
+async function submitAddress(event: KeyboardEvent) {
+  if (event.isComposing || event.repeat) return
   const address = String(edit.value).trim()
   if (local.value || !placed || !address) return
+  event.preventDefault()
+  event.stopPropagation()
   failure.value = ''
   try {
     const target = previewInputURL(address, appPreferences.value.browser.searchEngine)
