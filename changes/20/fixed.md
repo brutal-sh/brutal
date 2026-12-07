@@ -1,0 +1,1 @@
+- Keep the embedded browser height tooltip readable and describe how to resize or reset the preview.

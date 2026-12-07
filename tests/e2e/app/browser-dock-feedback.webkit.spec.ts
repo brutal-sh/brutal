@@ -181,6 +181,36 @@ test('shows a failed navigation inside the dock and leaves Reload usable', async
   )
 })
 
+test('shows the height hint above the live browser and restores the page on leave', async ({
+  page
+}) => {
+  const { actions } = await openBrowserFixture(page, undefined, true)
+  await page.getByRole('button', { name: 'Import from browser' }).click()
+  const dock = page.getByRole('region', { name: 'Browser preview', exact: true })
+  const field = dock.getByRole('textbox', { name: 'Web address' })
+  await field.fill(address)
+  await field.press('Enter')
+  const grip = dock.getByRole('separator', { name: 'Browser import height' })
+  await expect(grip).toHaveAttribute('aria-disabled', 'false')
+  const nativeLayout = () => actions.filter(({ command }) => command === 'browser_preview_layout')
+  const visibleBounds = { bounds: expect.objectContaining({ width: expect.any(Number) }) }
+  await expect.poll(() => nativeLayout().at(-1)?.args).toMatchObject(visibleBounds)
+
+  await grip.hover()
+  await page.clock.runFor(450)
+  const hint = page.getByRole('tooltip')
+  await expect(hint).toBeVisible()
+  await expect.poll(() => nativeLayout().at(-1)?.args).toEqual({ bounds: null })
+  const backdrop = dock.locator('[data-slot="browser-backdrop"]')
+  await expect(backdrop).toBeVisible()
+
+  await page.mouse.move(8, 8)
+  await expect(hint).toBeHidden()
+  await expect.poll(() => nativeLayout().at(-1)?.args).toMatchObject(visibleBounds)
+  await expect(backdrop).toBeHidden()
+  expect(actions.filter(({ command }) => command === 'browser_preview_open')).toHaveLength(1)
+})
+
 test('keeps global notifications readable over a live browser without reloading it', async ({
   page
 }) => {
