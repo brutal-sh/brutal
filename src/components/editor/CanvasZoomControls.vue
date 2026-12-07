@@ -5,6 +5,7 @@ import { useEditorStore } from '@/app/editor/active-store'
 import { stepCanvasZoom } from '@/app/editor/canvas/zoom'
 import IconButton from '@/components/ui/button/IconButton.vue'
 
+import CanvasPageMenu from './CanvasPageMenu.vue'
 import ZoomDropdown from './ZoomDropdown.vue'
 
 const store = useEditorStore()
@@ -38,6 +39,7 @@ const panels = usePanelMessages()
         <icon-lucide-x class="size-4" />
       </IconButton>
     </div>
+    <CanvasPageMenu />
     <IconButton label="Zoom out" size="sm" @click="stepCanvasZoom(store, 'out')">
       <icon-lucide-minus class="size-4" />
     </IconButton>

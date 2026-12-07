@@ -199,3 +199,25 @@ test('duplicates and deletes selected pages as single undo steps', async () => {
   await item(2).press('Shift+F10')
   await expect(page.getByRole('menuitem', { name: 'Delete 3 pages', exact: true })).toBeDisabled()
 })
+
+test('switches and adds a page from the canvas with the sidebar closed', async () => {
+  const { page } = editor
+  const sidebar = page.getByRole('button', { name: 'Toggle sidebar' })
+  await sidebar.click()
+  await expect(sidebar).toHaveAttribute('aria-expanded', 'false')
+
+  const pages = page.getByRole('button', { name: /^Pages · / })
+  await pages.focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('menuitem', { name: 'Page 1', exact: true })).toHaveAttribute(
+    'aria-current',
+    'page'
+  )
+  await page.getByRole('menuitem', { name: 'Add page', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Pages · Page 2' })).toBeVisible()
+
+  await pages.press('ArrowDown')
+  await page.getByRole('menuitem', { name: 'Page 1', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Pages · Page 1' })).toBeFocused()
+  await expect(sidebar).toHaveAttribute('aria-expanded', 'false')
+})
