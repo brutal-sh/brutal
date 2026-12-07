@@ -320,6 +320,11 @@ watch(live, (opened) => {
   resetFocusParking()
 })
 
+watch(docked, (opened) => {
+  // The sidebar already made this browser live. Return it without a second wake.
+  if (opened) resetFocusParking()
+})
+
 function wakeParkedBrowser() {
   if (!parkedAfterFocusSwitch.value) return
   restoreBrowserFocus = true

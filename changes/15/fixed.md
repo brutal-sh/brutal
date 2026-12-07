@@ -1,0 +1,1 @@
+- A live browser returned from the sidebar resumes on the canvas without an extra click.
