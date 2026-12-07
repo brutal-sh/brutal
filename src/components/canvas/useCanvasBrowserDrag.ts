@@ -87,6 +87,14 @@ export function useCanvasBrowserDrag(
     (armed) => (armed ? resume() : pause())
   )
 
+  watch(
+    () => store.state.readOnly,
+    (readOnly) => {
+      if (readOnly) stop()
+    },
+    { flush: 'sync' }
+  )
+
   useEventListener(canvas, 'dragover', (event) => {
     if (
       !active.value?.url ||
