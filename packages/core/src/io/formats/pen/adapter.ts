@@ -204,7 +204,11 @@ function hasLegacyLine(node: PenOverride): boolean {
   )
 }
 
-export async function penExportResult(graph: SceneGraph, options?: unknown): Promise<ExportResult> {
+export async function penExportResult(
+  graph: SceneGraph,
+  options?: unknown,
+  target: 'pen' | 'brut' = 'pen'
+): Promise<ExportResult> {
   const config = options && typeof options === 'object' ? (options as PenWriteOptions) : undefined
   const externalImages = config?.imageAssets === 'external'
   const readExisting = config?.readExistingLinkedImage
@@ -224,7 +228,7 @@ export async function penExportResult(graph: SceneGraph, options?: unknown): Pro
     paths.set(bytes, url)
     return url
   }
-  const doc = writePenDocument(graph, externalImages ? imageURL : undefined)
+  const doc = writePenDocument(graph, externalImages ? imageURL : undefined, target)
   // shortcut: retain legacy line headers until current-schema line export is qualified.
   if (doc.version !== PEN_PAGED_VERSION && !doc.children.some(hasLegacyLine)) doc.version = '2.22'
   return {

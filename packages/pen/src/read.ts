@@ -24,6 +24,7 @@ import {
   type Build,
   type PenIconSource
 } from './nodes'
+import { legacyPromptNote } from './notes/legacy-prompt'
 import { normalizeNoteReferences } from './notes/normalize'
 import { placeLayers } from './placement'
 import {
@@ -311,7 +312,12 @@ function* buildPenGraphSteps(
   let doc = options.libraries ? withPenLibraries(source, options.libraries) : source
   const authoredCount = doc.children.length - linkedDefinitionCount
   assertPenCompatible(doc, linkedDefinitionCount)
-  doc = normalizeNoteReferences(doc)
+  doc = normalizeNoteReferences({
+    ...doc,
+    children: doc.children.map((node, index) =>
+      index < authoredCount ? (legacyPromptNote(node, doc.version) ?? node) : node
+    )
+  })
   const pluginData = penFilePluginData(doc, imports, options.libraries)
   if (pluginData.length) graph.updateNode(graph.rootId, { pluginData })
 

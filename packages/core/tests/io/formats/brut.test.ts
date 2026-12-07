@@ -3,6 +3,7 @@ import { expect, test } from 'bun:test'
 import { fromUint8Array } from 'js-base64'
 
 import { type Fill, SceneGraph } from '@open-pencil/scene-graph'
+import { noteBody, noteOfNode } from '@open-pencil/scene-graph/generated'
 import { withIcon } from '@open-pencil/scene-graph/icons'
 import { computeImageHash } from '@open-pencil/scene-graph/images'
 import { recordInstanceOverride, syncInstance } from '@open-pencil/scene-graph/instances'
@@ -56,6 +57,46 @@ test('keeps derived component links through an ordinary native save', async () =
   reopened.updateNode('master', { height: 72 })
   reopened.syncInstances('master')
   expect(reopened.getNode('occurrence')).toMatchObject({ width: 80, height: 72 })
+})
+
+test('preserves editable legacy prompt text and inert model metadata in a Pen-backed native save', async () => {
+  const { graph } = await readBrut(
+    JSON.stringify({
+      version: '2.6',
+      children: [
+        { id: 'master', type: 'frame', reusable: true, width: 100, height: 50 },
+        { id: 'derived', type: 'ref', ref: 'master', reusable: true, width: 80 },
+        {
+          id: 'prompt',
+          type: 'prompt',
+          x: 37,
+          y: 53,
+          width: 400,
+          height: 219,
+          content: 'Make a dashboard.',
+          model: 'older-model'
+        }
+      ]
+    })
+  )
+  const note = graph.getNode('prompt')
+  if (!note) throw new Error('Missing prompt Note')
+  const body = noteBody(graph, note)
+  if (!body) throw new Error('Missing editable Note body')
+  expect(body.text).toBe('Make a dashboard.')
+  graph.updateNode(body.id, { text: 'Edited prompt' })
+  await expect(io.writeDocument('pen', graph)).rejects.toThrow('legacy prompt model')
+  const { graph: reopened } = await readBrut(await saveBrut(graph))
+  const reopenedNote = reopened.getNode('prompt')
+  if (!reopenedNote) throw new Error('Missing reopened Note')
+  expect(reopenedNote).toMatchObject({ x: 37, y: 53 })
+  expect(noteOfNode(reopenedNote)).toEqual({
+    width: 400,
+    height: 219,
+    legacyPromptModel: 'older-model'
+  })
+  expect(noteBody(reopened, reopenedNote)?.text).toBe('Edited prompt')
+  expect(reopened.getNode('derived')?.componentId).toBe('master')
 })
 
 test('refuses an unknown native version and an invalid archive payload', async () => {

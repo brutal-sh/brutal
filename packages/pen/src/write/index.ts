@@ -98,7 +98,11 @@ function canWriteHeldConditions(
  * A bounded editable .pen interchange document, not a native save replacement.
  * Throws structured diagnostics before returning any output if content is unsupported.
  */
-export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDocument {
+export function writePenDocument(
+  graph: SceneGraph,
+  imageURL?: ImageURL,
+  target: 'pen' | 'brut' = 'pen'
+): PenDocument {
   const rootData = graph.getNode(graph.rootId)?.pluginData
   const pages = graph.getPages()
   const paged =
@@ -290,7 +294,7 @@ export function writePenDocument(graph: SceneGraph, imageURL?: ImageURL): PenDoc
     writeVector(node, result, path)
     variableContext.apply(node, result, path, topLevel)
     result.padding = compactPadding(result.padding)
-    return finishNote(graph, node, result, diagnostics)
+    return finishNote(graph, node, result, diagnostics, target)
   }
 
   function writeMissingReference(node: SceneNode, path: string): PenNode | undefined {

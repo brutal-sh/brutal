@@ -23,6 +23,7 @@ const NOTE_FIELDS = new Set([
   'height',
   'color',
   'content',
+  'brutalLegacyPromptModel',
   'enabled',
   'opacity',
   'rotation',
@@ -125,8 +126,14 @@ export function readNote(node: SceneNode, pen: PenNode, build: Build): void {
     color = isVarRef(pen.color)
       ? build.ctx.resolveColor(pen.color)
       : (tryParseColor(pen.color) ?? undefined)
+  const definition: Parameters<typeof initializeNote>[2]['definition'] = {
+    width: pen.width,
+    height: pen.height
+  }
+  if (pen.brutalLegacyPromptModel !== undefined)
+    definition.legacyPromptModel = pen.brutalLegacyPromptModel
   initializeNote(build.graph, node, {
-    definition: { width: pen.width, height: pen.height },
+    definition,
     content: pen.content ?? '',
     color,
     body: build.graph.getChildren(node.id).find((child) => child.type === 'TEXT')

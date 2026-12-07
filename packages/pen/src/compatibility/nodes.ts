@@ -1,6 +1,7 @@
 import * as v from 'valibot'
 
 import { inspectNote } from '../notes'
+import { legacyPromptNote } from '../notes/legacy-prompt'
 import {
   PEN_PAGED_VERSION,
   penBrowserSchema,
@@ -88,6 +89,13 @@ function inspectNodeType(node: PenOverride, location: NodeLocation, add: Diagnos
       'unsupported-node',
       `${path}/children`,
       'Script output is derived; authored children are not supported.',
+      nodeId
+    )
+  if (node.brutalLegacyPromptModel !== undefined && node.type !== 'note')
+    add(
+      'unsupported-field',
+      `${path}/brutalLegacyPromptModel`,
+      'Legacy prompt model metadata belongs to a Note.',
       nodeId
     )
   if (node.type === 'icon_font' && location.inAuthoredInstanceChildren)
@@ -286,6 +294,7 @@ export function inspectChildren(
   doc.children.forEach((node, index) => {
     const path = `/children/${index}`
     if (paged && index < authoredCount) inspectPage(node, path, context)
-    else visit(node, { path, inComponent: false, override: false }, context)
+    else if (index >= authoredCount || !legacyPromptNote(node, doc.version))
+      visit(node, { path, inComponent: false, override: false }, context)
   })
 }

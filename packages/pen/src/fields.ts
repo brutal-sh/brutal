@@ -62,6 +62,7 @@ const PROPERTY_FIELDS = {
   fillRule: ['vectorNetwork'],
   viewBox: ['vectorNetwork'],
   content: ['text'],
+  brutalLegacyPromptModel: [],
   color: ['fills'],
   textGrowth: ['textAutoResize'],
   fontFamily: ['fontFamily'],

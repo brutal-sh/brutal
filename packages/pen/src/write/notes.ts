@@ -69,12 +69,17 @@ export function finishNote(
   graph: SceneGraph,
   node: SceneNode,
   result: PenNode,
-  diagnostics: PenExportDiagnostic[]
+  diagnostics: PenExportDiagnostic[],
+  target: 'pen' | 'brut'
 ): PenNode {
   const definition = noteOfNode(node)
   if (!definition) return result
   const path = `/nodes/${node.id}`
   const problem = (message: string) => diagnostics.push({ nodeId: node.id, path, message })
+  if (definition.legacyPromptModel !== undefined) {
+    if (target === 'brut') result.brutalLegacyPromptModel = definition.legacyPromptModel
+    else problem('Save as .brut to preserve the legacy prompt model. Pen export cannot store it.')
+  }
   inspectFrame(graph, node, definition, problem)
   finishNoteBody(graph, node, result, diagnostics)
   finishNoteColor(result, problem)

@@ -87,7 +87,7 @@ export const brutFormat: IOFormatAdapter<'brut'> = {
       if (requiresPenInstanceEncoding(node)) {
         const source = hasPendingReaderPages(graph) ? cloneSceneGraphForFigExport(graph) : graph
         if (source !== graph) populateReaderExport(graph, source)
-        const pen = await penExportResult(source)
+        const pen = await penExportResult(source, undefined, 'brut')
         return { ...pen, format: 'brut', extension: 'brut' }
       }
     }

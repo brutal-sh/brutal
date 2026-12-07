@@ -363,6 +363,7 @@ function createPenSchemas(project: boolean) {
     viewBox: v.optional(v.tuple([v.number(), v.number(), v.number(), v.number()])),
 
     content: v.optional(strSchema),
+    brutalLegacyPromptModel: v.optional(strSchema),
     color: v.optional(strSchema),
     textGrowth: v.optional(choice(['auto', 'fixed-width', 'fixed-width-height'])),
     fontFamily: v.optional(strSchema),
