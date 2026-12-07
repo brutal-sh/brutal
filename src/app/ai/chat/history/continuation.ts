@@ -1,5 +1,15 @@
 import type { ChatTransport, UIMessage } from 'ai'
 
+export function isEmptyChatReply(message: UIMessage | undefined): boolean {
+  return message?.role === 'assistant' && message.parts.every((part) => part.type === 'step-start')
+}
+
+export function matchesUnansweredTurn(messages: UIMessage[], id: string): boolean {
+  const last = messages.at(-1)
+  if (last?.id !== id) return false
+  return last.role === 'user' || (isEmptyChatReply(last) && messages.at(-2)?.role === 'user')
+}
+
 /** The history a new request sends: partial tool activity stays in history, unpaired calls do not. */
 export function requestMessages(messages: UIMessage[]): UIMessage[] {
   return messages

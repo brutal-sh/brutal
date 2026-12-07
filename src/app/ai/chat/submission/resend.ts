@@ -1,5 +1,6 @@
 import { markRaw, type Ref } from 'vue'
 
+import { matchesUnansweredTurn } from '@/app/ai/chat/history/continuation'
 import { reportSubmissionError, type SubmissionErrorOptions } from '@/app/ai/chat/submission/errors'
 import type { ChatInstance } from '@/app/ai/chat/submission/types'
 
@@ -22,9 +23,8 @@ export async function chatToResend(
     const current = await options.ensureChat(unansweredId)
     // Another tab or a new message took the chat over while it was being made.
     if (options.chat.value !== ready) return null
-    if (unansweredId) {
-      const last = current?.messages.at(-1)
-      if (last?.role !== 'user' || last.id !== unansweredId) return null
+    if (unansweredId && (!current || !matchesUnansweredTurn(current.messages, unansweredId))) {
+      return null
     }
     if (current && current !== ready) options.chat.value = markRaw(current)
     return current

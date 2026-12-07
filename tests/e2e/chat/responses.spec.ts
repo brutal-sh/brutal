@@ -135,63 +135,69 @@ test('transport errors show a safe localized toast', async ({ configuredChat: ch
   ).toBeVisible()
 })
 
-test('retry keeps the original layer after working in a sibling chat', async ({
-  configuredChat: chat
-}) => {
-  await chat.submit('Hello there')
-  await expect(chat.assistantMessage()).toContainText('mock response')
-  const { orchidId, citrusId } = await chat.page.evaluate(() => {
-    const store = window.openPencil?.getStore?.()
-    if (!store) throw new Error('Store not available')
-    const pageId = store.state.currentPageId
-    const orchid = store.graph.createNode('FRAME', pageId, {
-      name: 'Orchid',
-      width: 284,
-      height: 168
+for (const emptyReply of [false, true]) {
+  test(`retry keeps the original layer after a ${emptyReply ? 'started empty reply' : 'failed connection'}`, async ({
+    configuredChat: chat
+  }) => {
+    const requestText = emptyReply ? 'Flaky request with empty reply' : 'Flaky request'
+    const retry = chat.page.getByTestId(emptyReply ? 'chat-regenerate' : 'chat-retry')
+    await chat.submit('Hello there')
+    await expect(chat.assistantMessage()).toContainText('mock response')
+    const { orchidId, citrusId } = await chat.page.evaluate(() => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('Store not available')
+      const pageId = store.state.currentPageId
+      const orchid = store.graph.createNode('FRAME', pageId, {
+        name: 'Orchid',
+        width: 284,
+        height: 168
+      })
+      const citrus = store.graph.createNode('FRAME', pageId, {
+        name: 'Citrus',
+        x: 320,
+        width: 384,
+        height: 206
+      })
+      store.select([orchid.id])
+      return { orchidId: orchid.id, citrusId: citrus.id }
     })
-    const citrus = store.graph.createNode('FRAME', pageId, {
-      name: 'Citrus',
-      x: 320,
-      width: 384,
-      height: 206
-    })
-    store.select([orchid.id])
-    return { orchidId: orchid.id, citrusId: citrus.id }
+    const request = chat.page.locator('html')
+    const orchidLink = `brutal://node/${encodeURIComponent(orchidId)}`
+    const citrusLink = `brutal://node/${encodeURIComponent(citrusId)}`
+    await chat.submit(requestText)
+    await expect.poll(() => request.getAttribute('data-last-chat-request')).toContain(orchidLink)
+
+    const toast = chat.page.locator('[data-slot="toast"]')
+    await expect(toast.getByRole('button', { name: 'Retry' })).toBeVisible()
+    // The failed request offers the retry; the earlier reply does not offer to regenerate itself.
+    await expect(retry).toHaveText('Retry')
+    await expect(retry).toBeVisible()
+
+    await chat.page.evaluate((id) => {
+      const store = window.openPencil?.getStore?.()
+      if (!store) throw new Error('Store not available')
+      store.select([id])
+    }, citrusId)
+    await chat.page.getByRole('button', { name: 'New chat', exact: true }).click()
+    await chat.submit('Check the local preview')
+    await expect(chat.assistantMessage()).toContainText('Check the local preview')
+    await expect.poll(() => request.getAttribute('data-last-chat-request')).toContain(citrusLink)
+
+    await chat.page.getByRole('button', { name: 'Chat history', exact: true }).click()
+    await chat.page.getByRole('button', { name: 'Hello there', exact: true }).click()
+    await request.evaluate((root) => root.removeAttribute('data-last-chat-request'))
+    await retry.click()
+    await expect(chat.assistantMessage()).toContainText(requestText)
+    const retried = await request.getAttribute('data-last-chat-request')
+    expect(retried).toContain(orchidLink)
+    expect(retried).not.toContain(citrusLink)
+    await expect(chat.userMessage().locator('[data-slot="chat-reference"]')).toHaveText('Orchid')
+    await expect(chat.page.getByTestId('chat-message-user')).toHaveCount(2)
+    await expect(chat.page.getByTestId('chat-message-assistant')).toHaveCount(2)
+    await expect(chat.page.getByTestId('chat-message-assistant').first()).toContainText(
+      'Hello there'
+    )
+    await expect(chat.page.getByTestId('chat-retry')).toHaveCount(0)
+    await expect(chat.assistantMessage().getByTestId('chat-regenerate')).toBeVisible()
   })
-  const request = chat.page.locator('html')
-  const orchidLink = `brutal://node/${encodeURIComponent(orchidId)}`
-  const citrusLink = `brutal://node/${encodeURIComponent(citrusId)}`
-  await chat.submit('Flaky request')
-  await expect.poll(() => request.getAttribute('data-last-chat-request')).toContain(orchidLink)
-
-  const toast = chat.page.locator('[data-slot="toast"]')
-  await expect(toast.getByRole('button', { name: 'Retry' })).toBeVisible()
-  // The failed request offers the retry; the earlier reply does not offer to regenerate itself.
-  await expect(chat.userMessage().getByTestId('chat-retry')).toBeVisible()
-  await expect(chat.page.getByTestId('chat-regenerate')).toHaveCount(0)
-
-  await chat.page.evaluate((id) => {
-    const store = window.openPencil?.getStore?.()
-    if (!store) throw new Error('Store not available')
-    store.select([id])
-  }, citrusId)
-  await chat.page.getByRole('button', { name: 'New chat', exact: true }).click()
-  await chat.submit('Check the local preview')
-  await expect(chat.assistantMessage()).toContainText('Check the local preview')
-  await expect.poll(() => request.getAttribute('data-last-chat-request')).toContain(citrusLink)
-
-  await chat.page.getByRole('button', { name: 'Chat history', exact: true }).click()
-  await chat.page.getByRole('button', { name: 'Hello there', exact: true }).click()
-  await request.evaluate((root) => root.removeAttribute('data-last-chat-request'))
-  await chat.userMessage().getByTestId('chat-retry').click()
-  await expect(chat.assistantMessage()).toContainText('Flaky request')
-  const retried = await request.getAttribute('data-last-chat-request')
-  expect(retried).toContain(orchidLink)
-  expect(retried).not.toContain(citrusLink)
-  await expect(chat.userMessage().locator('[data-slot="chat-reference"]')).toHaveText('Orchid')
-  await expect(chat.page.getByTestId('chat-message-user')).toHaveCount(2)
-  await expect(chat.page.getByTestId('chat-message-assistant')).toHaveCount(2)
-  await expect(chat.page.getByTestId('chat-message-assistant').first()).toContainText('Hello there')
-  await expect(chat.page.getByTestId('chat-retry')).toHaveCount(0)
-  await expect(chat.assistantMessage().getByTestId('chat-regenerate')).toBeVisible()
-})
+}

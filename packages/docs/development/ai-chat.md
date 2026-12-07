@@ -14,9 +14,9 @@ preview stays in the composer’s transcript view until the Design request is di
 Leaving the tab cancels preparation and returns the unsent text and attachments to the
 originating open document. A reply’s Undo/Redo records use the editor captured at dispatch.
 
-An eligible saved conversation with an unanswered last message offers Retry when reopened.
-Retry checks that message’s ID before opening the provider connection, then resends the
-stored request with its original layer references.
+An eligible saved conversation with an unanswered request offers Retry when reopened.
+An empty assistant reply also counts as unanswered. Retry checks the saved turn before
+opening the provider connection, then resends the request with its original layer references.
 
 ## A message goes out
 

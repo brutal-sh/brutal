@@ -4,6 +4,7 @@ import { computed, ref, shallowRef } from 'vue'
 
 import type { ACPAgentID } from '@open-pencil/core/constants'
 
+import { matchesUnansweredTurn } from './continuation'
 import { chatDocumentId, resolveChatDocumentId, type ChatDocumentEditor } from './document'
 import { createConversationStore } from './idb'
 import { restoreMessages } from './messages'
@@ -261,8 +262,7 @@ export function createConversationHistory<TChat extends HistoryChat>(
   function ownsRequest(editor: ChatDocumentEditor, unansweredId?: string): boolean {
     if (runtime.getEditor() !== editor) return false
     if (!unansweredId) return true
-    const last = (activeChat.value?.messages ?? messages.value).at(-1)
-    return last?.role === 'user' && last.id === unansweredId
+    return matchesUnansweredTurn(activeChat.value?.messages ?? messages.value, unansweredId)
   }
 
   function ensureChat(unansweredId?: string) {

@@ -7,6 +7,7 @@ import { useI18n } from '@open-pencil/vue/i18n'
 
 import { attachmentsForMessage } from '@/app/ai/attachment/presentation/store'
 import type { AttachmentPresentation } from '@/app/ai/attachment/presentation/types'
+import { isEmptyChatReply } from '@/app/ai/chat/history/continuation'
 import { chatTextScale } from '@/app/ai/chat/preferences'
 import type { QueuedMessage } from '@/app/ai/chat/queue'
 import type { ReasoningDisplay } from '@/app/settings/preferences/store'
@@ -75,6 +76,9 @@ const isThinking = computed(() => {
 const idle = computed(() => interactive && (status === 'ready' || status === 'error'))
 // A request that failed before any reply is the last message; it is retried, not an older reply.
 const lastMessage = computed(() => messages.at(-1))
+const retryEmptyReply = computed(
+  () => retryUnanswered && isEmptyChatReply(lastMessage.value) && messages.at(-2)?.role === 'user'
+)
 const lastRequest = computed(() => messages.findLast((m) => m.role === 'user'))
 /** Messages with attachments carry context a plain text edit would drop. */
 const editableRequestId = computed(() => {
@@ -123,13 +127,17 @@ const { arrivedState, resumeFollowing } = useScrollFollowing(
           :message="msg"
           :presentation="presentations?.[msg.id]"
           :streaming="running && msg.role === 'assistant' && index === messages.length - 1"
-          :can-regenerate="idle && msg.id === lastMessage?.id && msg.role === 'assistant'"
+          :can-regenerate="
+            (idle || retryEmptyReply) && msg.id === lastMessage?.id && msg.role === 'assistant'
+          "
           :can-retry="
             (idle || retryUnanswered) && msg.id === lastMessage?.id && msg.role === 'user'
           "
           :can-edit="idle && msg.id === editableRequestId"
           :reasoning-display="reasoningDisplay"
-          @regenerate="emit('regenerate', msg.role === 'user' ? msg.id : undefined)"
+          @regenerate="
+            emit('regenerate', msg.role === 'user' || retryEmptyReply ? msg.id : undefined)
+          "
           @revert="emit('revert', msg.id)"
           @restore="emit('restore', msg.id)"
           @edit="(text) => emit('edit', msg.id, text)"

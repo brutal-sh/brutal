@@ -9,6 +9,7 @@ import { vTestId } from '@open-pencil/vue/testing'
 
 import { attachmentsForMessage } from '@/app/ai/attachment/presentation/store'
 import type { AttachmentPresentation } from '@/app/ai/attachment/presentation/types'
+import { isEmptyChatReply } from '@/app/ai/chat/history/continuation'
 import { undoOf, wasStopped } from '@/app/ai/chat/metadata'
 import { reasoningDisplay as preferredReasoningDisplay } from '@/app/ai/chat/preferences'
 import { visibleUserMessageText } from '@/app/ai/chat/presentation'
@@ -98,7 +99,7 @@ const reverted = computed(
 )
 const stopped = computed(() => wasStopped(message))
 // A request that failed once its reply had started leaves the reply without content.
-const empty = computed(() => message.parts.every((part) => part.type === 'step-start'))
+const empty = computed(() => isEmptyChatReply(message))
 const groups = computed(() => groupMessageParts(message.parts.map((part) => ({ ...part }))))
 
 function groupKey(group: MessagePartGroup): string {

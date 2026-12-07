@@ -39,7 +39,15 @@ export async function injectMockChatTransport(page: Page): Promise<void> {
         // Fails the first time only, before any reply, as a dropped connection does.
         if (normalized.includes('flaky request') && !flakyFailed) {
           flakyFailed = true
-          throw new Error('Mock connection dropped')
+          if (!normalized.includes('empty reply')) throw new Error('Mock connection dropped')
+          return new ReadableStream({
+            start(controller) {
+              controller.enqueue({ type: 'start', messageId })
+              controller.enqueue({ type: 'start-step' })
+              controller.enqueue({ type: 'error', errorText: 'Mock connection dropped' })
+              controller.close()
+            }
+          })
         }
 
         // Streams 40 lines (2 for a short one), waits for a `mock-chat-continue` event on window,
