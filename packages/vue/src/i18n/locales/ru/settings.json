@@ -27,6 +27,8 @@
   "models": "Модели",
   "imageServices": "Сервисы изображений",
   "languageDescription": "Выберите язык интерфейса приложения.",
+  "homeSection": "Главная",
+  "showHomeComposer": "Показывать поле создания дизайна на главной",
   "browserSection": "Браузер",
   "browserSearchEngine": "Поисковая система",
   "browserAutoFrame": "Автоматически вписывать браузеры в холст",

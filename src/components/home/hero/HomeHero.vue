@@ -7,6 +7,7 @@ import { designModelProfile } from '@/app/ai/models'
 import { useEditorStore } from '@/app/editor/active-store'
 import { createHomeBrowserDesign, createHomeDesign, homeCreation } from '@/app/home/creation'
 import { openSettingsDialog } from '@/app/settings/dialog'
+import { appPreferences, setShowHomeComposer } from '@/app/settings/preferences/store'
 import { openFileDialog } from '@/app/shell/menu/use'
 import { isTauri } from '@/app/tauri/env'
 import ChatProfileSelect from '@/components/chat/ChatProfileSelect.vue'
@@ -19,7 +20,7 @@ import heroTheme from '@/theme/home/hero'
 
 const styles = tv(heroTheme)()
 const category = ref('Landing page')
-const dismissed = ref(false)
+const showComposer = computed(() => appPreferences.value.home.showComposer)
 const categories = [
   'Landing page',
   'Mobile app',
@@ -73,14 +74,14 @@ function screenshot() {
 <template>
   <section aria-label="Create a design" :class="styles.root()">
     <AppButton
-      v-if="dismissed"
+      v-if="!showComposer"
       aria-label="Show design composer"
       variant="outline"
-      @click="dismissed = false"
+      @click="setShowHomeComposer(true)"
       ><template #leading><icon-lucide-plus class="size-4" /></template>New design</AppButton
     >
-    <div v-show="!dismissed">
-      <IconButton label="Dismiss" :class="styles.dismiss()" @click="dismissed = true"
+    <div v-show="showComposer">
+      <IconButton label="Dismiss" :class="styles.dismiss()" @click="setShowHomeComposer(false)"
         ><icon-lucide-x class="size-4"
       /></IconButton>
       <div role="group" aria-label="Design type" :class="styles.categories()">

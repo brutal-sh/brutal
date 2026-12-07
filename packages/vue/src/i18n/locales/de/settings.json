@@ -27,6 +27,8 @@
   "models": "Modelle",
   "imageServices": "Bilddienste",
   "languageDescription": "Wähle die Sprache der App-Oberfläche.",
+  "homeSection": "Startseite",
+  "showHomeComposer": "Design-Eingabe auf der Startseite anzeigen",
   "browserSection": "Webbrowser",
   "browserSearchEngine": "Suchmaschine",
   "browserAutoFrame": "Canvas-Browser automatisch einpassen",

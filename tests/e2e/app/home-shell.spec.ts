@@ -88,6 +88,28 @@ for (const width of [390, 1496]) {
   })
 }
 
+test('Home composer visibility persists and General settings restores it', async ({ page }) => {
+  await page.goto('/?recent-files')
+  const prompt = page.getByRole('textbox', { name: 'Create anything' })
+  await expect(prompt).toBeVisible()
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).click()
+  await page.getByTestId('home-new-document').click()
+  await new CanvasHelper(page).waitForInit()
+  await page.getByRole('tab', { name: 'Home', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Show design composer' })).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Show design composer' })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+,')
+  const setting = page.getByRole('switch', { name: 'Show the design composer on Home' })
+  await expect(setting).not.toBeChecked()
+  await setting.click()
+  await page.getByTestId('app-settings-done').click()
+  await expect(prompt).toBeVisible()
+  await page.reload()
+  await expect(prompt).toBeVisible()
+})
+
 test('Home prompt and image enter the new document Agent exactly once', async ({ page }) => {
   await routeModelCatalog(page)
   await routeVisionModel(page)

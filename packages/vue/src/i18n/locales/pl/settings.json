@@ -27,6 +27,8 @@
   "models": "Modele",
   "imageServices": "Usługi obrazów",
   "languageDescription": "Wybierz język interfejsu aplikacji.",
+  "homeSection": "Strona główna",
+  "showHomeComposer": "Pokaż pole tworzenia projektu na stronie głównej",
   "browserSection": "Przeglądarka",
   "browserSearchEngine": "Wyszukiwarka",
   "browserAutoFrame": "Automatycznie dopasuj widok przeglądarek na płótnie",

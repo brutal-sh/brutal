@@ -27,6 +27,8 @@
   "models": "モデル",
   "imageServices": "画像サービス",
   "languageDescription": "アプリのインターフェースで使用する言語を選択します。",
+  "homeSection": "ホーム",
+  "showHomeComposer": "ホームにデザイン入力欄を表示",
   "browserSection": "ブラウザー",
   "browserSearchEngine": "検索エンジン",
   "browserAutoFrame": "キャンバス上のブラウザーを自動で表示範囲に収める",

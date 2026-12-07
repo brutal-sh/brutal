@@ -27,6 +27,8 @@
   "models": "Modèles",
   "imageServices": "Services d’image",
   "languageDescription": "Choisissez la langue de l’interface de l’application.",
+  "homeSection": "Accueil",
+  "showHomeComposer": "Afficher la zone de création sur l’accueil",
   "browserSection": "Navigateur",
   "browserSearchEngine": "Moteur de recherche",
   "browserAutoFrame": "Cadrer automatiquement les navigateurs du canevas",

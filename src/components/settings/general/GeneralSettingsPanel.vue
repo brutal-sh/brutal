@@ -11,6 +11,7 @@ import { RECENT_FILES_LIMIT_MIN, RECENT_FILES_LIMIT_MAX } from '@/app/recent-fil
 import {
   appPreferences,
   DEFAULT_APP_PREFERENCES,
+  setShowHomeComposer,
   setShowUpdateWindow,
   updateAccentPreference,
   updateBrowserPreferences,
@@ -65,6 +66,11 @@ const pointer = computed<PointerStyle>({
 
 const defaultAnimations = DEFAULT_APP_PREFERENCES.appearance.animations
 const defaultRecovery = DEFAULT_APP_PREFERENCES.recovery.enabled
+const defaultShowHomeComposer = DEFAULT_APP_PREFERENCES.home.showComposer
+const showHomeComposer = computed({
+  get: () => appPreferences.value.home.showComposer,
+  set: setShowHomeComposer
+})
 const defaultShowUpdateWindow = DEFAULT_APP_PREFERENCES.updates.showWindow
 const showUpdateWindow = computed({
   get: () => appPreferences.value.updates.showWindow,
@@ -170,6 +176,20 @@ const preserveUnsavedWork = computed({
             ]"
             :ui="selectUI"
           />
+        </SettingsRow>
+      </SettingsGroup>
+    </SettingsSection>
+
+    <SettingsSection>
+      <template #title>{{ settings.homeSection }}</template>
+      <SettingsGroup>
+        <SettingsRow
+          as="label"
+          :label="settings.showHomeComposer"
+          :modified="showHomeComposer !== defaultShowHomeComposer"
+          @reset="showHomeComposer = defaultShowHomeComposer"
+        >
+          <AppSwitch v-model="showHomeComposer" :label="settings.showHomeComposer" />
         </SettingsRow>
       </SettingsGroup>
     </SettingsSection>

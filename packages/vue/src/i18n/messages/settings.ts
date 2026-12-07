@@ -51,6 +51,8 @@ export const settingsMessageDefaults = {
   recentFilesLimitCustom: 'Custom…',
   recentFilesLimitRange: params('Enter a whole number from {min} to {max}.'),
   languageDescription: 'Choose the language used by the app interface.',
+  homeSection: 'Home',
+  showHomeComposer: 'Show the design composer on Home',
   browserSection: 'Browser',
   browserSearchEngine: 'Search engine',
   browserAutoFrame: 'Auto-frame canvas browsers',

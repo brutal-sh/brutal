@@ -93,6 +93,7 @@ export interface AppPreferences {
     followAgents: boolean
   }
   files: { recentLimit: number }
+  home: { showComposer: boolean }
   updates: { showWindow: boolean }
   version: 1
   recovery: {
@@ -128,6 +129,7 @@ export const DEFAULT_APP_PREFERENCES: Readonly<AppPreferences> = {
     followAgents: true
   },
   files: { recentLimit: DEFAULT_RECENT_FILES_LIMIT },
+  home: { showComposer: true },
   updates: { showWindow: true },
   version: 1,
   recovery: { enabled: true },
@@ -186,6 +188,9 @@ const appPreferencesSchema = section({
   }),
   files: section({
     recentLimit: v.fallback(recentFilesLimitSchema, defaults.files.recentLimit)
+  }),
+  home: section({
+    showComposer: v.fallback(v.boolean(), defaults.home.showComposer)
   }),
   updates: section({
     showWindow: v.fallback(v.boolean(), defaults.updates.showWindow)
@@ -281,6 +286,10 @@ export function updateBrowserPreferences(changes: Partial<AppPreferences['browse
 
 export function setShowUpdateWindow(showWindow: boolean): void {
   appPreferences.value = { ...appPreferences.value, updates: { showWindow } }
+}
+
+export function setShowHomeComposer(showComposer: boolean): void {
+  appPreferences.value = { ...appPreferences.value, home: { showComposer } }
 }
 
 export function updateAccentPreference(accent: AccentPreference): void {

@@ -27,6 +27,8 @@
   "models": "Modelli",
   "imageServices": "Servizi per immagini",
   "languageDescription": "Scegli la lingua dell’interfaccia dell’app.",
+  "homeSection": "Pagina iniziale",
+  "showHomeComposer": "Mostra il compositore di design nella Home",
   "browserSection": "Navigazione web",
   "browserSearchEngine": "Motore di ricerca",
   "browserAutoFrame": "Inquadra automaticamente i browser sull’area di lavoro",
