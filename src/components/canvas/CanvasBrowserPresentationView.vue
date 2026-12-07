@@ -10,6 +10,8 @@ import { appPreferences } from '@/app/settings/preferences/store'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
 
+const IME_PROCESSED_KEY_CODE = 229
+
 const { name, url, session, status, placed, error } = defineProps<{
   name: string
   url: string
@@ -82,7 +84,8 @@ function cycleDevice() {
 }
 
 async function submitAddress(event: KeyboardEvent) {
-  if (event.isComposing || event.repeat) return
+  // WebKit can deliver the confirming keydown after compositionend.
+  if (event.isComposing || event.keyCode === IME_PROCESSED_KEY_CODE || event.repeat) return
   const address = String(edit.value).trim()
   if (local.value || !placed || !address) return
   event.preventDefault()

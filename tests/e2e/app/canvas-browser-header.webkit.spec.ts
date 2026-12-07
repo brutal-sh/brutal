@@ -295,6 +295,7 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
     await field.click()
     await field.fill(editedAddress)
     await field.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+    await field.dispatchEvent('keydown', { key: 'Enter', keyCode: 229 })
     await field.dispatchEvent('keydown', { key: 'Enter', repeat: true })
     await expect(field).toBeFocused()
     await expect(field).toHaveValue(editedAddress)
