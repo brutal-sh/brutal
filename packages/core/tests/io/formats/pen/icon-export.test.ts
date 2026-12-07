@@ -32,6 +32,49 @@ async function materialProvider() {
   )
 }
 
+test('round-trips an offline legacy Lucide icon owned by a slot instance', async () => {
+  const io = new IORegistry([penFormat])
+  const source = {
+    version: '2.6',
+    children: [
+      { id: 'master', type: 'frame', reusable: true, width: 120, height: 40, slot: [] },
+      {
+        id: 'instance',
+        type: 'ref',
+        ref: 'master',
+        children: [
+          {
+            id: 'menu',
+            type: 'icon_font',
+            iconFontFamily: 'lucide',
+            iconFontName: 'ellipsis',
+            width: 16,
+            height: 16,
+            fill: '#565E75'
+          }
+        ]
+      }
+    ]
+  }
+  const read = (json: string) =>
+    io.readDocument({ name: 'slot.pen', data: new TextEncoder().encode(json) })
+  const { graph } = await read(JSON.stringify(source))
+  const menu = getNodeOrThrow(graph, 'menu')
+  expect(menu).toMatchObject({ type: 'FRAME', width: 16, height: 16 })
+  expect(readIcon(menu)?.name).toBe('lucide:ellipsis')
+  const drawing = iconDrawing(graph, menu)
+  expect(graph.getChildren(menu.id)).toHaveLength(3)
+  const saved = await io.writeDocument('pen', graph)
+  if (typeof saved.data !== 'string') throw new Error('Expected .pen text')
+  const pen = parsePenDocument(saved.data)
+  expect(pen.children[1]).toMatchObject({
+    ref: 'master',
+    children: [{ id: 'menu', type: 'icon', library: 'lucide', icon: 'ellipsis' }]
+  })
+  const { graph: reopened } = await read(saved.data)
+  expect(iconDrawing(reopened, getNodeOrThrow(reopened, 'menu'))).toEqual(drawing)
+})
+
 test('Material named export reopens the actual font outline, weight, source size and paint', async () => {
   const icons = await materialProvider()
   const io = new IORegistry([penFormat])

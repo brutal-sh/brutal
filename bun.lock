@@ -279,6 +279,7 @@
       "version": "0.16.0",
       "dependencies": {
         "@chenglou/pretext": "^0.0.7",
+        "@iconify-json/lucide": "^1.2.139",
         "@iconify/utils": "^3.1.4",
         "@open-pencil/design-jsx": "workspace:*",
         "@open-pencil/dom-css": "workspace:*",

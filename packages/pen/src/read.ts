@@ -26,7 +26,13 @@ import {
 } from './nodes'
 import { normalizeNoteReferences } from './notes/normalize'
 import { placeLayers } from './placement'
-import { PEN_PAGED_VERSION, penFileSchema, type PenDocument, type PenNode } from './schema'
+import {
+  PEN_PAGED_VERSION,
+  penFileSchema,
+  type PenDocument,
+  type PenNode,
+  type PenOverride
+} from './schema'
 import { installPenSlots } from './slots'
 import { knownPenVariables } from './unavailable-library'
 import { buildVarContext } from './variables'
@@ -123,12 +129,58 @@ function* layOutLayers(build: Build, options: PenReadOptions): Generator<void> {
   }
 }
 
+const LEGACY_LUCIDE_FIELDS = new Set([
+  'id',
+  'type',
+  'name',
+  'x',
+  'y',
+  'width',
+  'height',
+  'fill',
+  'enabled',
+  'opacity',
+  'rotation',
+  'flipX',
+  'flipY',
+  'layoutPosition',
+  'theme',
+  'iconFontFamily',
+  'iconFontName'
+])
+
+/**
+ * Pen used to spell Lucide icon layers as font glyphs. The old and current formats use
+ * the same named drawing. Normalize the freshly parsed nodes before collecting assets.
+ */
+function normalizeLegacyLucide(node: PenOverride): void {
+  if (
+    node.type === 'icon_font' &&
+    node.iconFontFamily === 'lucide' &&
+    node.iconFontName &&
+    /^[a-z0-9-]+$/.test(node.iconFontName) &&
+    node.width !== undefined &&
+    node.height !== undefined &&
+    Object.keys(node).every((field) => LEGACY_LUCIDE_FIELDS.has(field))
+  ) {
+    node.type = 'icon'
+    node.library = 'lucide'
+    node.icon = node.iconFontName
+    node.name ??= node.iconFontName
+    delete node.iconFontName
+    delete node.iconFontFamily
+  }
+  for (const child of node.children ?? []) normalizeLegacyLucide(child)
+  for (const override of Object.values(node.descendants ?? {})) normalizeLegacyLucide(override)
+}
+
 /** A `.pen` document's JSON, validated; throws for text that is not one. */
 export function parsePenDocument(json: string): PenDocument {
   const parsed = v.safeParse(penFileSchema, json)
   if (!parsed.success) {
     throw new Error(`Not a .pen document: ${v.summarize(parsed.issues)}`)
   }
+  for (const node of parsed.output.children) normalizeLegacyLucide(node)
   return parsed.output
 }
 
