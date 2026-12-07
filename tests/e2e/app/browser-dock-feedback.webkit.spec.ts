@@ -165,3 +165,40 @@ test('keeps global notifications readable over a live browser without reloading 
   await expect(backdrop).toBeHidden()
   expect(actions.filter(({ command }) => command === 'browser_preview_open')).toHaveLength(1)
 })
+
+test('keeps editable import diagnostics available without covering the live dock', async ({
+  page
+}) => {
+  const { actions } = await openBrowserFixture(page, undefined, true)
+  await page.getByRole('button', { name: 'Import from browser' }).click()
+  const dock = page.getByRole('region', { name: 'Browser preview', exact: true })
+  const addressField = dock.getByRole('textbox', { name: 'Web address' })
+  await addressField.fill(address)
+  await addressField.press('Enter')
+
+  const importPage = dock.getByRole('button', { name: 'Import editable page' })
+  await importPage.click()
+  const warning = dock
+    .getByRole('alert')
+    .filter({ hasText: 'Editable import cannot preserve this page yet' })
+  const details = warning.getByRole('button', { name: 'Details' })
+  const diagnostic = warning.getByText('Generated ::after content is not supported yet.', {
+    exact: false
+  })
+  await expect(warning).toBeVisible()
+  await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await expect(diagnostic).toBeHidden()
+  await details.click()
+  await expect(diagnostic).toBeVisible()
+  await dock.getByRole('button', { name: 'Screenshot', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: 'Visible Area' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await warning.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(warning).toBeHidden()
+  await expect(addressField).toBeFocused()
+
+  await importPage.click()
+  await expect(warning).toBeVisible()
+  await expect(details).toHaveAttribute('aria-expanded', 'false')
+  expect(actions.filter(({ command }) => command === 'browser_preview_open')).toHaveLength(1)
+})

@@ -34,6 +34,8 @@ import type { WorktreePreviewAttachment } from '@/app/browser-preview/worktrees/
 import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { appPreferences } from '@/app/settings/preferences/store'
 import { openExternalLink, toast } from '@/app/shell/ui'
+import IconButton from '@/components/ui/button/IconButton.vue'
+import AppCollapsible from '@/components/ui/collapsible/AppCollapsible.vue'
 import AppAlert from '@/components/ui/feedback/AppAlert.vue'
 import theme from '@/theme/browser-preview'
 
@@ -116,7 +118,11 @@ const preview = createBrowserPreviewController(
   () => browserImportTarget(store, sidebarIsCurrent),
   allowedExport
 )
-const { address, preset, status, busy: actionBusy, error, notice } = preview
+const { address, preset, status, busy: actionBusy, error, importWarning, notice } = preview
+function dismissImportWarning() {
+  importWarning.value = null
+  void nextTick(focusAddress)
+}
 watch(
   [documentSource, store.canvasBrowsers.generation],
   () => {
@@ -509,7 +515,26 @@ onScopeDispose(() => {
       @close="open = false"
     />
     <AppAlert
-      v-if="browserFeedback"
+      v-if="importWarning"
+      :heading="importWarning.heading"
+      tone="warning"
+      :ui="{ root: ui.feedback(), heading: ui.feedbackText() }"
+    >
+      <template #details>
+        <AppCollapsible label="Details" :ui="{ trigger: 'text-inherit' }">
+          <div class="mt-1 max-h-24 overflow-y-auto wrap-anywhere whitespace-pre-wrap">
+            {{ importWarning.details }}
+          </div>
+          <template #actions>
+            <IconButton label="Dismiss" size="sm" @click="dismissImportWarning">
+              <icon-lucide-x class="size-3.5" />
+            </IconButton>
+          </template>
+        </AppCollapsible>
+      </template>
+    </AppAlert>
+    <AppAlert
+      v-else-if="browserFeedback"
       :heading="browserFeedback"
       :tone="browserError ? 'error' : 'info'"
       :ui="{ root: ui.feedback(), heading: ui.feedbackText() }"

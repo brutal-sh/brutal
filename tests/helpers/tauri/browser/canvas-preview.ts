@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 
+import { extractedFixture } from '#tests/helpers/browser-preview/extracted-page'
 import { mockOfficialCloudDiscovery } from '#tests/helpers/cloud/discovery'
 
 export const canvasBrowserFixtureAddress = 'http://127.0.0.1:62832/2/view-02.html'
@@ -52,6 +53,21 @@ export async function openBrowserFixture(
     if (command === 'canvas_browser_frame') throw new Error('Capture unavailable')
     if (command === 'browser_preview_choose_document_html') return confirmLocalHTML?.()
     if (command === 'canvas_browser_sync') return !holdInitialLoad
+    if (
+      command === 'browser_preview_extract' &&
+      args &&
+      typeof args === 'object' &&
+      'requestId' in args &&
+      'url' in args
+    )
+      return {
+        ...extractedFixture(),
+        requestId: args.requestId,
+        url: args.url,
+        diagnostics: [
+          { path: 'body/p[0]', message: 'Generated ::after content is not supported yet.' }
+        ]
+      }
     if (
       command === 'canvas_browser_drag' &&
       args &&

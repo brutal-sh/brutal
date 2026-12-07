@@ -57,6 +57,16 @@ const extractionSchema = v.strictObject({
 
 export type ExtractedPage = v.InferOutput<typeof extractionSchema>
 export type ExtractedNode = ExtractedPage['nodes'][number]
+const unsupportedImportHeading = 'Editable import cannot preserve this page yet'
+
+export class UnsupportedBrowserImportError extends Error {
+  override readonly name = 'UnsupportedBrowserImportError'
+  readonly heading = unsupportedImportHeading
+
+  constructor(readonly details: string) {
+    super(`${unsupportedImportHeading}:\n${details}`)
+  }
+}
 
 export function validateExtractedPage(
   input: unknown,
@@ -76,8 +86,8 @@ export function validateExtractedPage(
   )
     throw new Error('The preview changed or the import response expired. Import again.')
   if (page.diagnostics.length)
-    throw new Error(
-      `Editable import cannot preserve this page yet:\n${page.diagnostics
+    throw new UnsupportedBrowserImportError(
+      `${page.diagnostics
         .slice(0, 8)
         .map((item) => `${item.path}: ${item.message}`)
         .join('\n')}${page.diagnostics.length > 8 ? '\nMore unsupported content was found.' : ''}`

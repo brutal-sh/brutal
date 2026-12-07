@@ -3,6 +3,7 @@ import { ref, shallowRef, type Ref, type ShallowRef } from 'vue'
 import type { BrowserCapture, BrowserCaptureScope } from './capture'
 import { clipBrowserPage } from './clip'
 import type { BrowserImportTarget } from './dom/placement'
+import { UnsupportedBrowserImportError } from './dom/schema'
 import type { BrowserPreviewNative } from './native'
 import { PREVIEW_PRESETS, previewInputURL, previewURL } from './schema'
 import type { PreviewAction, PreviewSearchEngine, PreviewStatus } from './schema'
@@ -23,6 +24,7 @@ interface ControllerState {
   status: ShallowRef<PreviewStatus | null>
   busy: Ref<boolean>
   error: Ref<string>
+  importWarning: ShallowRef<UnsupportedBrowserImportError | null>
   notice: Ref<string>
   disposed: boolean
   revision: number
@@ -41,6 +43,7 @@ export function createBrowserPreviewController(
     status: state.status,
     busy: state.busy,
     error: state.error,
+    importWarning: state.importWarning,
     notice: state.notice,
     refresh: () => refresh(state),
     clearSiteData: (url: string) =>
@@ -89,6 +92,7 @@ function createState(
     status: shallowRef<PreviewStatus | null>(null),
     busy: ref(false),
     error: ref(''),
+    importWarning: shallowRef<UnsupportedBrowserImportError | null>(null),
     notice: ref(''),
     disposed: false,
     revision: 0
@@ -108,12 +112,14 @@ async function run(state: ControllerState, operation: () => Promise<void>) {
   state.revision++
   state.busy.value = true
   state.error.value = ''
+  state.importWarning.value = null
   state.notice.value = ''
   try {
     await operation()
   } catch (reason) {
-    if (isActive(state))
-      state.error.value = reason instanceof Error ? reason.message : String(reason)
+    if (!isActive(state)) return
+    if (reason instanceof UnsupportedBrowserImportError) state.importWarning.value = reason
+    else state.error.value = reason instanceof Error ? reason.message : String(reason)
   } finally {
     state.busy.value = false
   }
