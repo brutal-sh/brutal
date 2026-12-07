@@ -85,6 +85,50 @@ describe('.pen shared I/O export', () => {
     }
   })
 
+  test('keeps an authored absolute child pinned after saving a freeform frame', async () => {
+    const source = {
+      version: '2.21',
+      children: [
+        {
+          id: 'frame',
+          type: 'frame',
+          layout: 'none',
+          width: 300,
+          height: 100,
+          children: [
+            { id: 'flow', type: 'rectangle', x: 45, y: 30, width: 30, height: 20 },
+            {
+              id: 'pinned',
+              type: 'rectangle',
+              layoutPosition: 'absolute',
+              x: 200,
+              y: 50,
+              width: 30,
+              height: 20
+            }
+          ]
+        }
+      ]
+    }
+    const { graph } = await io.readDocument({
+      name: 'input.pen',
+      data: bytes(JSON.stringify(source))
+    })
+    const saved = await io.writeDocument('pen', graph)
+    const reopened = await io.readDocument({ name: 'result.pen', data: bytes(saved.data) })
+    const editor = createEditor({ graph: reopened.graph })
+    try {
+      expect(editor.graph.getNode('pinned')).toMatchObject({ x: 200, y: 50 })
+      editor.setLayoutMode('frame', 'HORIZONTAL', true)
+      expect(editor.graph.getNode('flow')).toMatchObject({ x: 0, y: 0 })
+      expect(editor.graph.getNode('pinned')).toMatchObject({ x: 200, y: 50 })
+      editor.undo.undo()
+      expect(editor.graph.getNode('flow')).toMatchObject({ x: 45, y: 30 })
+    } finally {
+      editor.dispose()
+    }
+  })
+
   test('is discoverable for write and every export scope, including export settings', () => {
     expect(io.listWritableFormats().some((format) => format.id === 'pen')).toBe(true)
     for (const scope of ['document', 'page', 'selection', 'node'] as const) {

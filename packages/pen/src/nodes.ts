@@ -188,8 +188,8 @@ export function applyPenProperties(
   const { graph, ctx } = build
   const { w, h, layout, isTextLike } = resolveSizing(pen, ctx)
   const parentLayout = (node.parentId && graph.getNode(node.parentId)?.layoutMode) || 'NONE'
-  // An absolute layer leaves its parent's flow; fill sizing then falls back to its value.
-  const absolute = pen.layoutPosition === 'absolute' && parentLayout !== 'NONE'
+  // Keep the authored position in freeform frames so enabling layout later respects it.
+  const absolute = pen.layoutPosition === 'absolute'
   const flowLayout = absolute ? 'NONE' : parentLayout
   // A linked instance outside layout has no parent allocation for a bare Fill axis.
   // Pen renders it at zero until a fallback is authored or the instance enters a flow.
