@@ -36,12 +36,19 @@ test('reopens the saved local document on its last page and viewport after a rea
     })
   )
   const reads: string[] = []
+  let siblingFailure: Error | undefined
+  let pickerCancelled = 0
   await mockTauriIPC((command, args) => {
+    if (command === 'plugin:dialog|open') {
+      pickerCancelled += 1
+      return null
+    }
     if (command !== 'plugin:fs|read_file') throw new Error('No test filesystem watcher')
     const requestedPath = Reflect.get(args ?? {}, 'path')
     if (requestedPath !== path && requestedPath !== otherPath)
       throw new Error('Unexpected document path')
     reads.push(requestedPath)
+    if (requestedPath === otherPath && siblingFailure) throw siblingFailure
     return original.buffer
   })
 
@@ -125,6 +132,37 @@ test('reopens the saved local document on its last page and viewport after a rea
     })
     expect(getTabsSnapshot().some(({ store }) => store === manualTab)).toBe(true)
     expect(reads).toEqual([path, path, otherPath, otherPath, path])
+
+    await closeTab(getActiveTabId())
+    const manualTabId = getTabsSnapshot().find(({ store }) => store === manualTab)?.id
+    if (!manualTabId) throw new Error('Missing open sibling')
+    manualTab.setZoomAroundPoint(1.25, 0, 0)
+    await closeTab(manualTabId)
+    const home = getActiveTabId()
+    const beforeCancel = reads.length
+    siblingFailure = new Error(`forbidden path: ${otherPath}`)
+    await reopenClosedTab()
+    expect(pickerCancelled).toBe(1)
+    expect(getActiveTabId()).toBe(home)
+    expect(reads.slice(beforeCancel)).toEqual([otherPath])
+
+    const beforeMissing = reads.length
+    siblingFailure = new Error('No such file or directory (os error 2)')
+    await reopenClosedTab()
+    expect(reads.slice(beforeMissing)).toEqual([otherPath, path])
+    expect(getActiveStore().getDocumentFilePath()).toBe(path)
+    expect(getActiveStore().state).toMatchObject({
+      currentPageId: 'detail',
+      zoom: 1.75,
+      panX: 85,
+      panY: -22
+    })
+
+    siblingFailure = undefined
+    await reopenClosedTab()
+    expect(reads.at(-1)).toBe(otherPath)
+    expect(getActiveStore().getDocumentFilePath()).toBe(otherPath)
+    expect(getActiveStore().state.zoom).toBe(1.25)
   } finally {
     stop()
     for (const tab of getTabsSnapshot()) {
