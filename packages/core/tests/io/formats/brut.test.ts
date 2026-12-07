@@ -99,9 +99,36 @@ test('preserves editable legacy prompt text and inert model metadata in a Pen-ba
   expect(reopened.getNode('derived')?.componentId).toBe('master')
 })
 
+test('saves an editable native graph when interchange cannot represent a linked component', async () => {
+  const { graph } = await readBrut(
+    JSON.stringify({
+      version: '2.21',
+      children: [
+        { id: 'master', type: 'frame', reusable: true, width: 100, height: 50 },
+        { id: 'derived', type: 'ref', ref: 'master', reusable: true, width: 80 },
+        { id: 'occurrence', type: 'ref', ref: 'derived' }
+      ]
+    })
+  )
+  const master = graph.getNode('master')
+  if (!master) throw new Error('Missing source component')
+  graph.updateNode(master.id, { horizontalConstraint: 'SCALE' })
+  await expect(io.writeDocument('pen', graph)).rejects.toThrow('horizontalConstraint')
+  const { graph: reopened } = await readBrut(await saveBrut(graph))
+  expect(reopened.getNode('master')?.horizontalConstraint).toBe('SCALE')
+  expect(reopened.getNode('derived')?.componentId).toBe('master')
+  expect(reopened.getNode('occurrence')?.componentId).toBe('derived')
+  reopened.updateNode('master', { height: 91 })
+  reopened.syncInstances('master')
+  expect(reopened.getNode('occurrence')?.height).toBe(91)
+})
+
 test('refuses an unknown native version and an invalid archive payload', async () => {
-  await expect(readBrut('{"format":"brutal","version":2,"archive":"YQ=="}')).rejects.toThrow(
+  await expect(readBrut('{"format":"brutal","version":999,"archive":"YQ=="}')).rejects.toThrow(
     'Unsupported Brutal document version.'
+  )
+  await expect(readBrut('{"format":"brutal","version":2,"scene":{}}')).rejects.toThrow(
+    'Invalid Brutal document scene.'
   )
   await expect(readBrut('{"format":"brutal","version":1,"archive":"%"}')).rejects.toThrow(
     'Invalid Brutal document archive.'

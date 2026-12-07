@@ -4,7 +4,7 @@ import * as v from 'valibot'
 
 import { omitUnreferencedFigImages } from '@open-pencil/fig'
 import { requiresPenInstanceEncoding } from '@open-pencil/fig/node-change'
-import { parsePenDocument } from '@open-pencil/pen'
+import { parsePenDocument, PenExportError } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import { CANVAS_BG_COLOR } from '#core/constants'
@@ -13,6 +13,8 @@ import { cloneSceneGraphForFigExport } from '#core/kiwi/fig/parse/transfer'
 import { hasPendingReaderPages, populateReaderExport } from '#core/kiwi/fig/session/document-state'
 import { loadDocumentFonts } from '#core/text/font/document/load'
 
+import { readNativeScene, writeNativeScene } from './brut/scene'
+import { nativeSceneVersion } from './brut/schema'
 import { exportFigFile, parseFigFile } from './fig'
 import { penExportResult, readPenDocumentGraph } from './pen/adapter'
 import { lowerExt } from './shared'
@@ -71,6 +73,11 @@ export const brutFormat: IOFormatAdapter<'brut'> = {
       const graph = await readPenDocumentGraph(parsePenDocument(source), input, context)
       return { graph, sourceFormat: 'brut' }
     }
+    if (header.output.version === nativeSceneVersion) {
+      const graph = readNativeScene(header.output)
+      await loadDocumentFonts(graph, input)
+      return { graph, sourceFormat: 'brut' }
+    }
     if (header.output.version !== VERSION) throw new Error('Unsupported Brutal document version.')
     const envelope = v.safeParse(documentSchema, header.output)
     if (!envelope.success) throw new Error('Invalid Brutal document archive.')
@@ -87,8 +94,19 @@ export const brutFormat: IOFormatAdapter<'brut'> = {
       if (requiresPenInstanceEncoding(node)) {
         const source = hasPendingReaderPages(graph) ? cloneSceneGraphForFigExport(graph) : graph
         if (source !== graph) populateReaderExport(graph, source)
-        const pen = await penExportResult(source, undefined, 'brut')
-        return { ...pen, format: 'brut', extension: 'brut' }
+        try {
+          const pen = await penExportResult(source, undefined, 'brut')
+          return { ...pen, format: 'brut', extension: 'brut' }
+        } catch (error) {
+          if (!(error instanceof PenExportError)) throw error
+          return {
+            format: 'brut',
+            mimeType: MIME,
+            extension: 'brut',
+            data: writeNativeScene(source),
+            encoding: 'utf8'
+          }
+        }
       }
     }
     const archive = await exportFigFile(graph, {
