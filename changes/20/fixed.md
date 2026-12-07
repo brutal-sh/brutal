@@ -1,0 +1,1 @@
+- Describe how to resize and reset the embedded browser preview in the height control tooltip.
