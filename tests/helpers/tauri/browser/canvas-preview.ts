@@ -58,6 +58,10 @@ export async function openBrowserFixture(
       return true
     throw new Error('Capture unavailable')
   }
+  async function completeCanvasPlacement() {
+    await pendingCanvasPlacement
+    return !holdInitialLoad
+  }
   await page.exposeBinding('ownedNativeBrowserCall', (_, command: string, args: unknown) => {
     actions.push({ command, args })
     if (command === 'take_pending_open') return { queued: [], interrupted: [] }
@@ -67,8 +71,7 @@ export async function openBrowserFixture(
     if (command === 'plugin:event|listen') return 1
     if (command === 'canvas_browser_frame') return canvasFrame(args)
     if (command === 'browser_preview_choose_document_html') return confirmLocalHTML?.()
-    if (command === 'canvas_browser_sync')
-      return pendingCanvasPlacement?.then(() => !holdInitialLoad) ?? !holdInitialLoad
+    if (command === 'canvas_browser_sync') return completeCanvasPlacement()
     if (
       command === 'browser_preview_extract' &&
       args &&
@@ -181,11 +184,11 @@ export async function openBrowserFixture(
   return {
     actions,
     holdCanvasPlacement() {
-      const { promise, resolve } = createDeferred<void>()
+      const { promise, resolve } = createDeferred<undefined>()
       pendingCanvasPlacement = promise
       return () => {
         pendingCanvasPlacement = undefined
-        resolve()
+        resolve(undefined)
       }
     },
     completeNavigation(address: string) {
