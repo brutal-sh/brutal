@@ -52,6 +52,7 @@ import PageSection from './properties/PageSection.vue'
 import RetainedPanel from './properties/panel/RetainedPanel.vue'
 import SelectionHeader from './properties/panel/SelectionHeader.vue'
 import PositionSection from './properties/PositionSection.vue'
+import ScaleSection from './properties/ScaleSection.vue'
 import ScriptSection from './properties/script/ScriptSection.vue'
 import SelectionColorsSection from './properties/selection/SelectionColorsSection.vue'
 import SelectionLayoutSection from './properties/selection/SelectionLayoutSection.vue'
@@ -163,6 +164,7 @@ const panelStyles = tv(designPanelTheme)
         </IconButton>
       </template>
     </PanelHeader>
+    <ScaleSection v-if="activeTool === 'SCALE'" />
     <StatusSection v-if="advanced" />
     <ComponentPropertiesSection />
     <PositionSection :compact="!advanced" />
@@ -197,6 +199,7 @@ const panelStyles = tv(designPanelTheme)
         :collapsible="collapsible"
       />
 
+      <ScaleSection v-if="activeTool === 'SCALE'" />
       <div
         v-if="node.type === 'COMPONENT' && scriptOfNode(node)"
         data-slot="selection-action"

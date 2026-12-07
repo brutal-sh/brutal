@@ -16,6 +16,7 @@ import ExportSection from '@/components/properties/ExportSection.vue'
 import ExportSectionCompact from '@/components/properties/ExportSectionCompact.vue'
 import SelectionHeader from '@/components/properties/panel/SelectionHeader.vue'
 import PositionSection from '@/components/properties/PositionSection.vue'
+import ScaleSection from '@/components/properties/ScaleSection.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import PanelHeader from '@/components/ui/panel/PanelHeader.vue'
 import theme from '@/theme/notes'
@@ -79,6 +80,7 @@ const panelId = computed(() => (ids.length === 1 ? 'design-panel-single' : 'desi
     </PanelHeader>
     <fieldset :disabled="disabled" :aria-label="notes.title" :class="styles.fields()">
       <div :class="panelStyles({ compact: !advanced, class: 'contents' })">
+        <ScaleSection v-if="store.state.activeTool === 'SCALE'" />
         <NoteComponentControl v-if="node" :node="node" :disabled="disabled" />
         <ContextSection v-if="node" :key="node.id" :node-id="node.id" />
         <PositionSection :compact="!advanced" />

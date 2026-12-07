@@ -93,6 +93,40 @@ test('selecting a rectangle shows design panel with type and name', async () => 
   await expect(designPanel()).toHaveScreenshot('design-panel-position-appearance.png')
 })
 
+test('applies an anchored numeric scale by keyboard and undoes it in one step', async () => {
+  await editor.canvas.drawRect(140, 180, 120, 72)
+  await editor.canvas.waitForRender()
+  const id = expectDefined(await getSelectedId())
+  const original = expectDefined(await getNode(id))
+  await editor.page.keyboard.press('k')
+  const scale = propertySection(editor.page, 'Scale')
+  const anchor = scale.getByRole('combobox', { name: 'Anchor' })
+  await anchor.press('Space')
+  await editor.page.keyboard.press('Home')
+  await editor.page.keyboard.press('Enter')
+  await expect(anchor).toHaveText('Top left')
+
+  const factor = scale.getByRole('textbox', { name: 'Scale factor' })
+  await factor.fill('0%')
+  await factor.press('Enter')
+  await expect(factor).toBeFocused()
+  await expect(factor).toHaveAttribute('aria-invalid', 'true')
+  expect(await getNode(id)).toEqual(original)
+
+  await factor.fill('200%')
+  await factor.press('Enter')
+  await expect(scale).toBeHidden()
+  expect(await getNode(id)).toMatchObject({
+    x: original.x,
+    y: original.y,
+    width: 240,
+    height: 144
+  })
+
+  await editor.page.keyboard.press('ControlOrMeta+z')
+  expect(await getNode(id)).toEqual(original)
+})
+
 test('position section shows X, Y, rotation inputs', async () => {
   const position = positionSection()
   await expect(position.getByRole('spinbutton', { name: 'X Axis', exact: true })).toBeVisible()
