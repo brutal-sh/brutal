@@ -288,6 +288,9 @@ async fn open_target(
             })
             .on_download(|_, _| false)
             .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny);
+        // Keep the dock’s display backing outside WebKit so page snapshots can retain alpha.
+        #[cfg(target_os = "macos")]
+        let builder = builder.background_color(tauri::webview::Color(255, 255, 255, 0));
         let child = webview
             .window()
             .add_child(

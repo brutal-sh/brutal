@@ -2,7 +2,10 @@
 import { tv } from 'tailwind-variants'
 import { shallowRef, type CSSProperties } from 'vue'
 
+import { shortcutPlatform } from '@open-pencil/vue/editor/commands'
+
 import type { PreviewStatus } from '@/app/browser-preview/schema'
+import { IS_TAURI } from '@/constants'
 import theme from '@/theme/browser-preview'
 
 import BrowserPreviewHeight from './BrowserPreviewHeight.vue'
@@ -29,6 +32,7 @@ const height = useBrowserHeight({
   disabled: () => disabled || !status || status.loading
 })
 const ui = tv(theme)()
+const hasNativePageBacking = IS_TAURI && shortcutPlatform() === 'mac'
 defineExpose({
   element: surface,
   dragging: height.dragging,
@@ -45,6 +49,12 @@ defineExpose({
       :class="ui.surface()"
       :style="status ? height.surfaceStyle.value : undefined"
     >
+      <div
+        v-if="hasNativePageBacking && status"
+        aria-hidden="true"
+        :class="ui.pageBacking()"
+        :style="backdropStyle"
+      />
       <img
         v-if="backdropSource"
         :src="backdropSource"
