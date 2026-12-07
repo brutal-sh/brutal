@@ -1,0 +1,1 @@
+- Layers visibility controls and their keyboard shortcut are disabled in read-only documents.
