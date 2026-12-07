@@ -123,6 +123,33 @@ pub fn set_represented_document(window: tauri::Window, path: Option<String>) -> 
         .map_err(|error| error.to_string())
 }
 
+#[cfg(feature = "native-test")]
+#[tauri::command]
+pub async fn native_test_represented_document(
+    window: tauri::Window,
+) -> Result<Option<String>, String> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    let target = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let path = target
+                .ns_window()
+                .map_err(|error| error.to_string())
+                .and_then(|native| {
+                    // AppKit still owns the live test window on this queue.
+                    let native = unsafe { native.cast::<NSWindow>().as_ref() }
+                        .ok_or("The native test window is missing.")?;
+                    Ok(native
+                        .representedURL()
+                        .and_then(|url| url.path())
+                        .map(|path| path.to_string()))
+                });
+            let _ = sender.send(path);
+        })
+        .map_err(|error| error.to_string())?;
+    receiver.await.map_err(|error| error.to_string())?
+}
+
 pub fn position_main_window_controls(app: &tauri::AppHandle) {
     static QUEUED: AtomicBool = AtomicBool::new(false);
     if QUEUED.swap(true, Ordering::Relaxed) {

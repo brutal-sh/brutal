@@ -86,6 +86,8 @@ macro_rules! app_commands {
             crate::files::recent::set_recent_files,
             #[cfg(target_os = "macos")]
             crate::system::window::set_represented_document,
+            #[cfg(all(target_os = "macos", feature = "native-test"))]
+            crate::system::window::native_test_represented_document,
             #[cfg(target_os = "macos")]
             crate::network::browser::worktrees::refs::worktree_local_branches,
             #[cfg(target_os = "macos")]
