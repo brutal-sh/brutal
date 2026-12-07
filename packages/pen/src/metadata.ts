@@ -49,7 +49,26 @@ export function readPenMetadata(node: SceneNode, value: unknown) {
     if (browser.success) node.pluginData.push(browserSourceEntry(browser.output.source))
   } else if (node.type === 'TEXT' && v.is(penBrowserTextMetadataSchema, value)) {
     node.pluginData = withPluginData(node.pluginData, browserTextRendering, value.rendering)
+    if (value.noWrap && hasBrowserAutoTextLayout(node)) node.maxLines = 1
   }
+}
+
+function hasBrowserAutoTextLayout(node: SceneNode): boolean {
+  return (
+    node.type === 'TEXT' &&
+    node.textAutoResize === 'WIDTH_AND_HEIGHT' &&
+    node.textTruncation === 'DISABLED' &&
+    !/[\r\n]/.test(node.text)
+  )
+}
+
+/** Pen's auto text already grows on one line. Keep the CSS hint for Brutal's HTML export. */
+export function canWriteBrowserTextNoWrap(node: SceneNode): boolean {
+  return (
+    node.maxLines === 1 &&
+    hasBrowserAutoTextLayout(node) &&
+    readBrowserTextRendering(node) !== undefined
+  )
 }
 
 export function writePenMetadata(node: SceneNode) {
@@ -63,7 +82,12 @@ export function writePenMetadata(node: SceneNode) {
   }
   if (node.type === 'TEXT') {
     const rendering = readBrowserTextRendering(node)
-    if (rendering) return { type: PEN_BROWSER_TEXT_METADATA_TYPE, rendering }
+    if (rendering)
+      return {
+        type: PEN_BROWSER_TEXT_METADATA_TYPE,
+        rendering,
+        ...(canWriteBrowserTextNoWrap(node) ? { noWrap: true } : {})
+      }
   }
   return undefined
 }

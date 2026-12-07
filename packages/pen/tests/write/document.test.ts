@@ -41,6 +41,8 @@ describe('bounded .pen writer', () => {
     const { browserTextRendering, penSchemaVersion, slideOrder } = OPEN_PENCIL_PLUGIN_DATA
     const text = graph.createNode('TEXT', node.id, {
       text: 'Relay ready',
+      textAutoResize: 'WIDTH_AND_HEIGHT',
+      maxLines: 1,
       pluginData: withPluginData([], browserTextRendering, 'paragraph')
     })
     graph.updateNode(node.id, { pluginData: withPluginData([source], slideOrder, order) })
@@ -50,16 +52,50 @@ describe('bounded .pen writer', () => {
       pluginData: withPluginData(root.pluginData, penSchemaVersion, '2.26')
     })
 
-    const reopened = parsePenFile(JSON.stringify(writePenDocument(graph)))
+    const written = writePenDocument(graph)
+    const writtenGroup =
+      written.children.find((child) => child.id === node.id) ??
+      written.children[0]?.children?.find((child) => child.id === node.id)
+    expect(writtenGroup?.children?.[0]).toMatchObject({
+      textGrowth: 'auto',
+      metadata: { type: 'brutal:browser-text', rendering: 'paragraph', noWrap: true }
+    })
+    const reopened = parsePenFile(JSON.stringify(written))
     expect(reopened.getNode(node.id)?.pluginData).toContainEqual(source)
     expect(readPluginData(reopened.getNode(node.id)?.pluginData, slideOrder)).toBe(order)
     const reopenedText = reopened.getNode(text.id)
-    expect(reopenedText).toMatchObject({ text: 'Relay ready', parentId: node.id })
+    expect(reopenedText).toMatchObject({
+      text: 'Relay ready',
+      parentId: node.id,
+      textAutoResize: 'WIDTH_AND_HEIGHT',
+      maxLines: 1
+    })
     expect(readPluginData(reopenedText?.pluginData, browserTextRendering)).toBe('paragraph')
 
     graph.updateNode(node.id, { pluginData: [{ ...source, value: '{"url":"incomplete"}' }] })
     expect(() => writePenDocument(graph)).toThrow('Plugin content')
   })
+
+  test.each([
+    { textAutoResize: 'NONE' },
+    { textTruncation: 'ENDING' },
+    { maxLines: 2 },
+    { text: 'Line one\nLine two' },
+    { pluginData: [] }
+  ] satisfies Partial<SceneNode>[])(
+    'rejects line limits outside the browser auto-text case: %j',
+    (limits) => {
+      const { graph, node } = ordinary('TEXT')
+      graph.updateNode(node.id, {
+        text: 'Menu label',
+        textAutoResize: 'WIDTH_AND_HEIGHT',
+        maxLines: 1,
+        pluginData: withPluginData([], OPEN_PENCIL_PLUGIN_DATA.browserTextRendering, 'paragraph'),
+        ...limits
+      })
+      expect(() => writePenDocument(graph)).toThrow('The non-default maxLines property')
+    }
+  )
 
   test.each([
     { padding: [5, 10, 5, 10], mode: 'INDIVIDUAL' },

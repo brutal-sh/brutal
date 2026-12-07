@@ -50,7 +50,8 @@ export const penBrowserSourceMetadataSchema = v.strictObject({
 })
 export const penBrowserTextMetadataSchema = v.strictObject({
   type: v.literal(PEN_BROWSER_TEXT_METADATA_TYPE),
-  rendering: v.literal('paragraph')
+  rendering: v.literal('paragraph'),
+  noWrap: v.optional(v.literal(true))
 })
 
 function httpBrowserAddress(value: string): boolean {

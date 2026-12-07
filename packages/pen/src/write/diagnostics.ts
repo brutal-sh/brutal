@@ -14,7 +14,7 @@ import {
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { fragmentShaderOf, readShaderPaints } from '@open-pencil/scene-graph/shaders'
 
-import { withoutWrittenBrowserMetadata } from '../metadata'
+import { canWriteBrowserTextNoWrap, withoutWrittenBrowserMetadata } from '../metadata'
 
 export interface PenExportDiagnostic {
   nodeId?: string
@@ -134,6 +134,7 @@ export function nodeDiagnostics(
     if (copy && (field === 'componentId' || field === 'instanceOverrides')) continue
     if (field === 'componentId' && node.componentId === '') continue
     if (hasExplicitDefault(node, field)) continue
+    if (field === 'maxLines' && canWriteBrowserTextNoWrap(node)) continue
     if (
       !handled?.has(field) &&
       !written.has(field) &&
