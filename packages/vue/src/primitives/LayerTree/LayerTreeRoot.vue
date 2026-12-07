@@ -246,6 +246,7 @@ provideLayerTree({
   setFocused: actions.setFocused,
   setVirtualizer,
   toggleVisibility: (id: string) => {
+    if (editor.state.readOnly) return
     emit('toggleVisibility', id)
     editor.toggleNodeVisibility(id)
   },

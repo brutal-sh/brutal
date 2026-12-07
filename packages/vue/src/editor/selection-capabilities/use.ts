@@ -54,7 +54,7 @@ export function useSelectionCapabilities() {
     canToggleMask: computed(() => hasSelection.value),
     canBringToFront: computed(() => hasSelection.value),
     canSendToBack: computed(() => hasSelection.value),
-    canToggleVisibility: computed(() => hasSelection.value),
+    canToggleVisibility: computed(() => hasSelection.value && !editor.state.readOnly),
     canToggleLock: computed(() => hasSelection.value),
     canFlip: computed(() => hasSelection.value),
     canDistribute: useSceneComputed(() => editor.canDistributeNodes([...editor.state.selectedIds])),
