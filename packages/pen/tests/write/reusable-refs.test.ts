@@ -118,3 +118,67 @@ test('a reusable root-slot ref owns its replacement and downstream instances fol
   const reopened = parsePenFile(JSON.stringify(output))
   expect(reopened.getChildren('use').map((n) => n.opacity)).toEqual([0.3, 0.75])
 })
+
+test('a derived component keeps its replacement and still inherits the other layers', () => {
+  const graph = parseDocument([
+    {
+      id: 'button',
+      type: 'frame',
+      reusable: true,
+      width: 100,
+      height: 40,
+      layout: 'none',
+      children: [
+        { id: 'label', type: 'text', content: 'Original label', width: 65, height: 16 },
+        { id: 'dot', type: 'ellipse', width: 6, height: 6 }
+      ]
+    },
+    { id: 'wide', type: 'ref', ref: 'button', reusable: true, width: 140 },
+    {
+      id: 'with-icon',
+      type: 'ref',
+      ref: 'wide',
+      reusable: true,
+      descendants: {
+        label: {
+          id: 'badge',
+          type: 'frame',
+          width: 38,
+          height: 18,
+          children: [{ id: 'ink', type: 'rectangle', width: 5, height: 5, fill: '#112233' }]
+        }
+      }
+    },
+    {
+      id: 'instance',
+      type: 'ref',
+      ref: 'with-icon',
+      descendants: { ink: { fill: '#AABBCC' } }
+    }
+  ])
+  const saved = writePenDocument(graph)
+  expect(saved.children[2]).toMatchObject({
+    type: 'ref',
+    ref: 'wide',
+    descendants: { label: { id: 'badge', type: 'frame', children: [{ id: 'ink' }] } }
+  })
+  expect(saved.children[3]).toMatchObject({
+    type: 'ref',
+    ref: 'with-icon',
+    descendants: { ink: { fill: [{ type: 'color', color: '#AABBCC' }] } }
+  })
+  const reopened = parsePenFile(writePenFile(graph))
+  reopened.updateNode('label', { width: 96, text: 'New default' })
+  reopened.updateNode('dot', { width: 13 })
+  reopened.syncInstances('button')
+
+  const [badge, dot] = reopened.getChildren('instance')
+  expect(badge).toMatchObject({ type: 'FRAME', width: 38 })
+  expect(reopened.getChildren(badge.id)).toHaveLength(1)
+  expect(dot).toMatchObject({ type: 'ELLIPSE', width: 13 })
+  expect(writePenDocument(reopened).children[3]).toMatchObject({
+    type: 'ref',
+    ref: 'with-icon',
+    descendants: { ink: { fill: [{ type: 'color', color: '#AABBCC' }] } }
+  })
+})

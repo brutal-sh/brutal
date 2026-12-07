@@ -5,6 +5,9 @@ export interface InstanceOverrideState {
   descendants: Map<string, Map<InstanceOverrideField, unknown>>
 }
 
+/** The target owns an entire subtree at this inherited layer's position. */
+export const INSTANCE_SUBTREE_REPLACEMENT = 'subtreeReplacement'
+
 const BINDING_OVERRIDE_PREFIX = 'boundVariables/'
 
 /**

@@ -7,6 +7,7 @@ import { DEFAULT_HISTORY_LIMIT } from '../undo'
 import {
   copiedComponentLayerId,
   hasInstanceOverride as hasNodeInstanceOverride,
+  INSTANCE_SUBTREE_REPLACEMENT,
   type InstanceOverrideState
 } from './overrides'
 
@@ -40,7 +41,15 @@ function copiedLayerId(node: SceneNode, context: InstanceSyncContext): string | 
 /** Whether sync goes inside a copy: not into slot content, a swapped instance, or an instance. */
 function syncsInside(graph: SceneGraph, node: SceneNode, context: InstanceSyncContext): boolean {
   if (node.type === 'INSTANCE' || scriptOfNode(node)) return false
-  if (hasNodeInstanceOverride(context.overrides, context.instanceId, node.id, 'componentId')) {
+  if (
+    hasNodeInstanceOverride(context.overrides, context.instanceId, node.id, 'componentId') ||
+    hasNodeInstanceOverride(
+      context.overrides,
+      context.instanceId,
+      node.id,
+      INSTANCE_SUBTREE_REPLACEMENT
+    )
+  ) {
     return false
   }
   const layer = node.componentId ? graph.nodes.get(node.componentId) : undefined

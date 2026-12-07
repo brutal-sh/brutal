@@ -2,6 +2,7 @@ import type { DerivedSymbolOverride } from '#fig/instance-overrides/types'
 
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { isReusableInstance, ownsInstanceChildren } from '@open-pencil/scene-graph/instances'
+import { INSTANCE_SUBTREE_REPLACEMENT } from '@open-pencil/scene-graph/instances/overrides'
 import { slotPropertyId } from '@open-pencil/scene-graph/slots'
 
 import { snapshotInstanceGeometry } from '../instance/geometry'
@@ -114,11 +115,15 @@ function applyDerivedGeometry(
 export class FigAuthoredInstanceChildrenError extends Error {
   override name = 'FigAuthoredInstanceChildrenError'
 
-  constructor(layerName: string, structure: 'children' | 'root-slot' | 'derived' = 'children') {
+  constructor(
+    layerName: string,
+    structure: 'children' | 'root-slot' | 'derived' | 'replacement' = 'children'
+  ) {
     const details = {
       children: 'has its own child list',
       'root-slot': 'defines a slot at its root',
-      derived: 'is a reusable component derived from another component'
+      derived: 'is a reusable component derived from another component',
+      replacement: 'replaces an inherited subtree'
     }
     super(
       `The linked layer "${layerName}" ${details[structure]}. Use .pen or .brut to preserve its editable children and component link.`
@@ -126,9 +131,21 @@ export class FigAuthoredInstanceChildrenError extends Error {
   }
 }
 
-/** .fig cannot encode a Pen slot whose frame is the component itself. */
+function replacesInheritedSubtree(node: SceneNode): boolean {
+  for (const fields of node.instanceOverrides.descendants.values()) {
+    if (fields.has(INSTANCE_SUBTREE_REPLACEMENT)) return true
+  }
+  return false
+}
+
+/** Instance structures that require Brutal's Pen-backed native encoding. */
 export function requiresPenInstanceEncoding(node: SceneNode): boolean {
-  return isReusableInstance(node) || ownsInstanceChildren(node) || definesRootSlot(node)
+  return (
+    isReusableInstance(node) ||
+    ownsInstanceChildren(node) ||
+    definesRootSlot(node) ||
+    replacesInheritedSubtree(node)
+  )
 }
 
 function definesRootSlot(node: SceneNode): boolean {
@@ -137,7 +154,9 @@ function definesRootSlot(node: SceneNode): boolean {
 
 export function assertFigInstanceChildren(node: SceneNode): void {
   if (isReusableInstance(node)) throw new FigAuthoredInstanceChildrenError(node.name, 'derived')
-  if (requiresPenInstanceEncoding(node))
+  if (replacesInheritedSubtree(node))
+    throw new FigAuthoredInstanceChildrenError(node.name, 'replacement')
+  if (ownsInstanceChildren(node) || definesRootSlot(node))
     throw new FigAuthoredInstanceChildrenError(
       node.name,
       definesRootSlot(node) ? 'root-slot' : 'children'

@@ -17,6 +17,7 @@ import {
 import {
   bindingOverrideField,
   cloneInstanceOverrideState,
+  INSTANCE_SUBTREE_REPLACEMENT,
   setInstanceOverride
 } from '@open-pencil/scene-graph/instances/overrides'
 import {
@@ -28,6 +29,7 @@ import { claimSlotContent, slotPropertyId, slotScope } from '@open-pencil/scene-
 
 import { PenImportError } from './compatibility'
 import { fieldsSetBy } from './fields'
+import { instanceLayerOrigin, instanceLayerSourceId } from './instance-source'
 import { PEN_FONT_SCOPE, type FontScopedPen } from './library-font-scope'
 import {
   applyPenProperties,
@@ -42,24 +44,12 @@ import type { PenNode, PenOverride } from './schema'
 /** Fills an instance read from `.pen`, after the instances inside its component. */
 type Populate = (id: string) => void
 
-/** The layers a copy was made from, nearest first, through copies of copies. */
-function sources(graph: SceneGraph, node: SceneNode): Set<string> {
-  const found = new Set<string>()
-  for (
-    let id = node.componentId;
-    id && !found.has(id);
-    id = graph.getNode(id)?.componentId ?? null
-  ) {
-    found.add(id)
-  }
-  return found
-}
-
 /** The copy in `root`'s layers made from the pen.dev layer `sourceId`, at any depth. */
 function findCopy(graph: SceneGraph, root: SceneNode, sourceId: string): SceneNode | undefined {
   const queue = graph.getChildren(root.id)
   for (const node of queue) {
-    if (sources(graph, node).has(sourceId)) return node
+    const source = instanceLayerOrigin(graph, node, (layer) => layer.id === sourceId)
+    if (source && source.id !== node.id) return node
     queue.push(...graph.getChildren(node.id))
   }
   return undefined
@@ -108,12 +98,27 @@ function replaceLayer(
     type: replacement.type ?? 'frame',
     id: replacement.id ?? generateId()
   }
+  const sourceId = instanceLayerSourceId(graph, target)
+  const owner = findInstanceAncestor(graph, parentId)
+  const linked =
+    owner &&
+    graph.closest(
+      owner.id,
+      (node) =>
+        isReusableInstance(node) ||
+        (node.type === 'INSTANCE' && isReusableInstance(instanceSourceDefinition(graph, node)))
+    )
   inAncestorThemes(build, target, () => {
     graph.deleteNode(target.id)
     const id = createSceneNode(pen, parentId, build)
     if (id && index >= 0) graph.insertChildAt(id, parentId, index)
-    // The parent's layers changed; a replacement that is itself an instance stays one.
-    if (id) build.replaced.add(parentId)
+    if (!id) return
+    if (owner && linked && sourceId) {
+      const instanceOverrides = cloneInstanceOverrideState(owner.instanceOverrides)
+      setInstanceOverride(instanceOverrides, owner.id, id, 'sourceComponentId', sourceId)
+      setInstanceOverride(instanceOverrides, owner.id, id, INSTANCE_SUBTREE_REPLACEMENT, true)
+      graph.updateNode(owner.id, { instanceOverrides })
+    } else build.replaced.add(parentId)
   })
 }
 

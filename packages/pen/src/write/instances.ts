@@ -7,12 +7,21 @@ import {
   isReusableInstance,
   ownsInstanceChildren
 } from '@open-pencil/scene-graph/instances'
-import { copiedComponentLayerId } from '@open-pencil/scene-graph/instances/overrides'
+import {
+  copiedComponentLayerId,
+  hasInstanceOverride,
+  INSTANCE_SUBTREE_REPLACEMENT
+} from '@open-pencil/scene-graph/instances/overrides'
 import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { ownsSlotContent, slotPropertyId } from '@open-pencil/scene-graph/slots'
 
 import { fieldsSetBy } from '../fields'
+import {
+  instanceLayerOrigin,
+  instanceLayerSourceId,
+  isLocalInstanceReplacement
+} from '../instance-source'
 import type { PenNode, PenOverride } from '../schema'
 import type { PenExportDiagnostic } from './diagnostics'
 
@@ -189,7 +198,8 @@ export function writeInstance(
     while (sourceId && !visited.has(sourceId)) {
       if (sourceId === original.id) return true
       visited.add(sourceId)
-      sourceId = graph.getNode(sourceId)?.componentId ?? undefined
+      const source = graph.getNode(sourceId)
+      sourceId = source ? instanceLayerSourceId(graph, source) : undefined
     }
     return false
   }
@@ -212,8 +222,13 @@ export function writeInstance(
     }
     for (const [index, original] of originals.entries()) {
       const copy = copies[index]
-      const defined = definitions[index]
-      if (!copiesSource(owner, copy, original) || copy.type !== original.type) {
+      const replaced = hasInstanceOverride(
+        owner.instanceOverrides,
+        owner.id,
+        copy.id,
+        INSTANCE_SUBTREE_REPLACEMENT
+      )
+      if (!copiesSource(owner, copy, original) || (!replaced && copy.type !== original.type)) {
         add(
           copy,
           'children',
@@ -221,8 +236,15 @@ export function writeInstance(
         )
         continue
       }
+      const defined =
+        instanceLayerOrigin(graph, original, (layer) => isLocalInstanceReplacement(graph, layer)) ??
+        definitions[index]
       const key = `${prefix}${sourceLayerId(defined)}`
       const at = `${path}/descendants/${key}`
+      if (replaced) {
+        descendants[key] = write(copy, at)
+        continue
+      }
       const authored = properties(copy, at, false, true)
       const inherited = properties(original, `${at}/component`, false, true)
       inspectClearedProperties(copy, authored, inherited, `descendants/${key}`)
@@ -257,7 +279,12 @@ export function writeInstance(
           original,
           `${key}/`
         )
-      } else children(original, copy, defined, owner, sourceOwner, prefix)
+      } else {
+        const content = slotPropertyId(defined, graph)
+          ? instanceLayerOrigin(graph, original, (layer) => ownsSlotContent(graph, layer))
+          : undefined
+        children(original, copy, content ?? defined, owner, sourceOwner, prefix)
+      }
     }
   }
   if (ownsInstanceChildren(instance) || ownsSlotContent(graph, instance)) {

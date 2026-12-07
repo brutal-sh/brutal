@@ -18,6 +18,7 @@ import { ownsInstanceChildren, ownsSelfFillField, sourceWithEffectiveFill } from
 import {
   copiedComponentLayerId,
   hasInstanceOverride as hasNodeInstanceOverride,
+  INSTANCE_SUBTREE_REPLACEMENT,
   setInstanceOverride,
   type InstanceOverrideState
 } from './overrides'
@@ -268,6 +269,10 @@ export function syncChildren(
     const compChild = graph.nodes.get(compChildId)
     const instChild = instChildMap.get(compChildId)
     if (!compChild || !instChild) continue
+    if (
+      hasNodeInstanceOverride(overrides, instParentId, instChild.id, INSTANCE_SUBTREE_REPLACEMENT)
+    )
+      continue
 
     const protectedField = childBindingProtection(graph, instChild, overrides)
     const driven = propertyDrivenFields(graph, instChild, compChild)
