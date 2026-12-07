@@ -7,8 +7,7 @@ import AppButton from '@/components/ui/button/AppButton.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 
 /**
- * The pill of the canvas-only layout: the document name and the way back. In preview it says
- * so, resets the controls, and leaves preview.
+ * Restores editor controls from the window header or offers reset and exit in Preview.
  */
 const { documentName, mode, shortcut } = defineProps<{
   documentName: string
@@ -22,21 +21,27 @@ const { editor } = useI18n()
 
 <template>
   <div
-    class="absolute top-7 left-7 z-10 flex items-center gap-2 rounded-lg border border-border bg-panel px-2 py-1 shadow-sm"
+    class="flex items-center border bg-panel"
+    :class="
+      mode === 'preview'
+        ? 'absolute top-7 left-7 z-10 gap-2 rounded-lg border-border px-2 py-1 shadow-sm'
+        : 'size-[42px] justify-center rounded-full border-island-border'
+    "
     :data-mode="mode"
   >
-    <BrandMark variant="app-icon" :appearance="resolvedAppTheme" class="size-6" />
-    <span data-test-id="editor-document-name" class="text-xs text-surface">{{ documentName }}</span>
     <IconButton
       v-if="mode === 'collapsed'"
       :label="editor.showUI({ shortcut })"
       data-test-id="editor-show-ui"
-      class="ml-1"
       @click="emit('showUi')"
     >
       <icon-lucide-sidebar class="size-3.5" />
     </IconButton>
     <template v-else>
+      <BrandMark variant="app-icon" :appearance="resolvedAppTheme" class="size-6" />
+      <span data-test-id="editor-document-name" class="text-xs text-surface">{{
+        documentName
+      }}</span>
       <span
         class="ml-1 flex h-5 items-center gap-1 rounded bg-accent/15 px-1.5 text-[10px] font-medium text-primary"
       >

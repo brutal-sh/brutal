@@ -1,0 +1,1 @@
+- Move Show UI to the window header to keep live browser tiles clear.
