@@ -1,6 +1,9 @@
+import type { Locator } from '@playwright/test'
+
 import type * as AppTabs from '@/app/tabs'
 
 import { expect, test, useEditorSetup } from '#tests/e2e/fixtures'
+import { expectDefined } from '#tests/helpers/assert'
 
 const editor = useEditorSetup('/?test')
 const names = Array.from(
@@ -35,4 +38,35 @@ test('overflow tabs reveal their entire filename on hover and keyboard focus', a
   await expect(previous).toHaveAttribute('aria-selected', 'true')
   await expect(tooltip).toHaveText(names[6])
   await newTab.click({ trial: true })
+
+  await page.setViewportSize({ width: 835, height: 555 })
+  await page.locator('[data-slot="tab-bar"]').evaluate((root) => {
+    const header = root.parentElement
+    if (!header) throw new Error('Workspace header missing')
+    root.setAttribute('data-macos', 'true')
+    header.dataset.docked = 'true'
+    header.style.setProperty('width', '356px', 'important')
+  })
+  const close = page.getByRole('button', { name: `Close ${names[6]}`, exact: true })
+  async function closeFits(button: Locator) {
+    const bounds = expectDefined(await strip.boundingBox(), 'tab viewport')
+    const box = expectDefined(await button.boundingBox(), 'active Close button')
+    return box.x >= bounds.x && box.x + box.width <= bounds.x + bounds.width + 1
+  }
+  await expect.poll(() => closeFits(close)).toBe(true)
+  await close.click()
+  await expect(previous).toHaveCount(0)
+  await expect(newTab).toBeVisible()
+
+  await page.evaluate(async () => {
+    const tabsURL = '/src/app/tabs/index.ts'
+    const tabs: typeof AppTabs = await import(tabsURL)
+    const { tabs: openTabs, activeTabId } = tabs.useTabsStore()
+    for (const tab of openTabs.value) {
+      if (!tab.isHome && tab.id !== activeTabId.value) await tabs.closeTab(tab.id)
+    }
+  })
+  const onlyClose = strip.getByTestId('tabbar-close')
+  await expect(onlyClose).toHaveCount(1)
+  await expect.poll(() => closeFits(onlyClose)).toBe(true)
 })

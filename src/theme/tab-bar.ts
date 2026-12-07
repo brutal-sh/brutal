@@ -1,3 +1,5 @@
+export const DOCUMENT_TAB_MIN_WIDTH = 96
+
 const tabBarTheme = {
   slots: {
     root: 'flex h-9 shrink-0 items-end border-b border-border bg-canvas data-[macos=true]:pl-[88px]',
@@ -9,7 +11,7 @@ const tabBarTheme = {
     item: 'group/tab relative flex h-full max-w-48 min-w-24 items-center border-r border-border pr-3 data-tab-dragging:opacity-60 data-tab-drop:before:pointer-events-none data-tab-drop:before:absolute data-tab-drop:before:inset-y-1 data-tab-drop:before:z-10 data-tab-drop:before:w-0.5 data-tab-drop:before:rounded data-tab-drop:before:bg-accent data-[tab-drop=before]:before:left-0 data-[tab-drop=after]:before:right-0',
     trigger:
       'flex h-full min-w-0 cursor-pointer touch-manipulation items-center gap-1.5 ps-2 pe-1 text-[11px] transition-colors outline-none select-none focus-visible:ring-1 focus-visible:ring-panel-focus',
-    icon: 'size-3 shrink-0 opacity-50',
+    icon: 'size-3 shrink-0 opacity-50 group-data-[compact=true]/tab:hidden',
     label: 'min-w-0 flex-1 truncate',
     close:
       'flex size-6 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded transition-opacity group-hover/tab:opacity-100 hover:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-panel-focus sm:size-4',
@@ -58,6 +60,11 @@ const tabBarTheme = {
     }
   },
   compoundVariants: [
+    {
+      active: true,
+      home: false,
+      class: { item: 'min-w-[min(6rem,100%)]' }
+    },
     {
       mobile: false,
       active: true,
