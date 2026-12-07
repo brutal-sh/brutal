@@ -14,6 +14,10 @@ preview stays in the composer’s transcript view until the Design request is di
 Leaving the tab cancels preparation and returns the unsent text and attachments to the
 originating open document. A reply’s Undo/Redo records use the editor captured at dispatch.
 
+An eligible saved conversation with an unanswered last message offers Retry when reopened.
+Retry checks that message’s ID before opening the provider connection, then resends the
+stored request with its original layer references.
+
 ## A message goes out
 
 `src/app/ai/chat/submission/use.ts` sends a message through the AI SDK's `Chat`. Before sending, it appends notes for the model to the text: the layers you referenced, and the edits you undid or redid since the model last heard (`context.ts`). The transcript shows only what you wrote; `stripModelNotes` removes the notes. Notes go on the newest message only. Earlier messages never change, so the provider can keep caching the conversation up to the new message.

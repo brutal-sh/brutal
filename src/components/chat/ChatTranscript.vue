@@ -25,6 +25,7 @@ const {
   showContinue = false,
   presentations,
   interactive = false,
+  retryUnanswered = false,
   nodesLive = true,
   reasoningDisplay,
   queued = [],
@@ -36,6 +37,8 @@ const {
   presentations?: Record<string, { text?: string; attachments?: AttachmentPresentation[] }>
   /** Offers regenerating the last reply, retrying an unanswered request, and editing the last request. */
   interactive?: boolean
+  /** Retry a saved unanswered request before a provider connection has opened. */
+  retryUnanswered?: boolean
   /** False for a conversation from another document: its layer IDs are not this document's. */
   nodesLive?: boolean
   /** Overrides the reasoning display preference, for a surface that always shows it. */
@@ -47,7 +50,7 @@ const {
 }>()
 const emit = defineEmits<{
   continue: []
-  regenerate: []
+  regenerate: [unansweredId?: string]
   revert: [messageId: string]
   restore: [messageId: string]
   edit: [messageId: string, text: string]
@@ -121,10 +124,12 @@ const { arrivedState, resumeFollowing } = useScrollFollowing(
           :presentation="presentations?.[msg.id]"
           :streaming="running && msg.role === 'assistant' && index === messages.length - 1"
           :can-regenerate="idle && msg.id === lastMessage?.id && msg.role === 'assistant'"
-          :can-retry="idle && msg.id === lastMessage?.id && msg.role === 'user'"
+          :can-retry="
+            (idle || retryUnanswered) && msg.id === lastMessage?.id && msg.role === 'user'
+          "
           :can-edit="idle && msg.id === editableRequestId"
           :reasoning-display="reasoningDisplay"
-          @regenerate="emit('regenerate')"
+          @regenerate="emit('regenerate', msg.role === 'user' ? msg.id : undefined)"
           @revert="emit('revert', msg.id)"
           @restore="emit('restore', msg.id)"
           @edit="(text) => emit('edit', msg.id, text)"

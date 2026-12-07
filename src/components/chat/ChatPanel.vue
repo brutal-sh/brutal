@@ -211,6 +211,15 @@ const historyOptions = computed(() => {
 const agentHistoryReadOnly = computed(
   () => history.agentReadOnly.value && (!chat.value || history.chatEnded.value)
 )
+const canRetrySavedRequest = computed(
+  () =>
+    chat.value === null &&
+    isConfigured.value &&
+    !history.busy.value &&
+    !history.readOnly.value &&
+    !agentHistoryReadOnly.value &&
+    !submission.busy.value
+)
 /** Set while the conversation changes, so stopping its reply does not send what waits. */
 let queueHeld = false
 async function historyAction(action: () => Promise<unknown>, revealChat = false) {
@@ -628,7 +637,8 @@ function handleStop() {
               @remove-queued="removeQueuedMessage"
               :nodes-live="!history.readOnly.value"
               :interactive="chat !== null && !submission.busy.value"
-              @regenerate="submission.regenerate()"
+              :retry-unanswered="canRetrySavedRequest"
+              @regenerate="submission.regenerate"
               @revert="(messageId) => submission.revert(messageId)"
               @restore="(messageId) => submission.restore(messageId)"
               @edit="(messageId, text) => submission.resend(messageId, text)"

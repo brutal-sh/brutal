@@ -30,10 +30,10 @@ async function revert(context: ActionContext, messageId: string): Promise<void> 
   await options.flush?.().catch(() => undefined)
 }
 
-async function regenerate(context: ActionContext): Promise<void> {
+async function regenerate(context: ActionContext, unansweredId?: string): Promise<void> {
   const { options, readyChat, undone } = context
   const { withTurn } = undone
-  const currentChat = await chatToResend(options, readyChat())
+  const currentChat = await chatToResend(options, readyChat(), unansweredId)
   const last = currentChat?.messages.at(-1)
   if (!currentChat || !last) return
   options.clearFailure()
@@ -84,7 +84,7 @@ export function createHistoryActions(context: ActionContext) {
   return {
     restore: (id: string) => restore(context, id),
     revert: (id: string) => revert(context, id),
-    regenerate: () => regenerate(context),
+    regenerate: (unansweredId?: string) => regenerate(context, unansweredId),
     resend: (id: string, text: string) => resend(context, id, text)
   }
 }

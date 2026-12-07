@@ -258,12 +258,19 @@ export function createConversationHistory<TChat extends HistoryChat>(
     void flush().catch(() => undefined)
   }
 
-  function ensureChat() {
+  function ownsRequest(editor: ChatDocumentEditor, unansweredId?: string): boolean {
+    if (runtime.getEditor() !== editor) return false
+    if (!unansweredId) return true
+    const last = (activeChat.value?.messages ?? messages.value).at(-1)
+    return last?.role === 'user' && last.id === unansweredId
+  }
+
+  function ensureChat(unansweredId?: string) {
     const editor = runtime.getEditor()
     return serialize(async () => {
       if (readOnly.value && owner?.deref() === editor) return null
       await loadDocument()
-      if (runtime.getEditor() !== editor) return null
+      if (!ownsRequest(editor, unansweredId)) return null
       const resume = resumableSession(current.value)
       if (chatEnded.value) await detach()
       if (!session.chat && agentReadOnly.value) return null

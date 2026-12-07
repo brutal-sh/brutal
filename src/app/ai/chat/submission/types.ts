@@ -29,7 +29,7 @@ export type ChatInstance = Pick<
 
 export interface SubmissionOptions extends SubmissionErrorOptions {
   chat: Ref<ChatInstance | null>
-  ensureChat: () => Promise<ChatInstance | null>
+  ensureChat: (unansweredId?: string) => Promise<ChatInstance | null>
   flush?: () => Promise<void>
   clearFailure: () => void
   getEditor: () => EditorStore

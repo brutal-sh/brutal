@@ -5,7 +5,7 @@ import type { ChatInstance } from '@/app/ai/chat/submission/types'
 
 interface ResendOptions extends SubmissionErrorOptions {
   chat: Ref<ChatInstance | null>
-  ensureChat: () => Promise<ChatInstance | null>
+  ensureChat: (unansweredId?: string) => Promise<ChatInstance | null>
 }
 
 /**
@@ -14,13 +14,18 @@ interface ResendOptions extends SubmissionErrorOptions {
  */
 export async function chatToResend(
   options: ResendOptions,
-  ready: ChatInstance | null
+  ready: ChatInstance | null,
+  unansweredId?: string
 ): Promise<ChatInstance | null> {
-  if (!ready) return null
+  if (!ready && (!unansweredId || options.chat.value)) return null
   try {
-    const current = await options.ensureChat()
+    const current = await options.ensureChat(unansweredId)
     // Another tab or a new message took the chat over while it was being made.
     if (options.chat.value !== ready) return null
+    if (unansweredId) {
+      const last = current?.messages.at(-1)
+      if (last?.role !== 'user' || last.id !== unansweredId) return null
+    }
     if (current && current !== ready) options.chat.value = markRaw(current)
     return current
   } catch (error) {
