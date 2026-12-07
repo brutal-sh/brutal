@@ -225,10 +225,10 @@ function sync(
     state.lastLayout = next.key
     void state.options.bridge
       .syncBounds()
-      .then(async (deferred) => {
-        if (state.disposed) return
+      .then((deferred) => {
+        if (state.disposed) return false
         if (deferred === null && next.hidden) state.lastHidden = true
-        if (revision !== state.revision) return
+        if (revision !== state.revision) return false
         if (deferred !== null) {
           if (state.resizeRetries < MAX_RESIZE_RETRIES) {
             state.resizeRetries++
@@ -236,13 +236,14 @@ function sync(
           } else {
             state.boundsError.value = deferred
           }
-          return
+          return false
         }
         const restoring = state.lastHidden && !next.hidden
         state.lastHidden = next.hidden
         state.boundsError.value = ''
-        if (next.overlay && !hasPreparedPreviewPopup()) await prepare(state, true)
+        if (next.overlay && !hasPreparedPreviewPopup()) return prepare(state, true)
         if (restoring) releaseFrame(state, request)
+        return false
       })
       .catch((reason: unknown) => {
         if (revision !== state.revision) return
