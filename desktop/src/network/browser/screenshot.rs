@@ -1,4 +1,7 @@
-use super::{capture, extract, page_url, picker, policy::MAX_CAPTURE_BYTES, preview_scope::PreviewGeneration};
+use super::{
+    capture, extract, page_url, picker, policy::MAX_CAPTURE_BYTES, preview_scope::PreviewGeneration,
+};
+use image::{ImageEncoder, codecs::png::PngEncoder};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -255,6 +258,8 @@ async fn collect(
     let mut payload_size = 0;
     let mut top = 0.0;
     let mut origin = (page.x, page.y);
+    // Compare every tile to the first, including untagged tiles, before assigning a profile.
+    let mut profile = None;
     while top < rect.height {
         let bottom = (top + step_y).min(rect.height);
         let height = bottom - top;
@@ -292,26 +297,28 @@ async fn collect(
             let clipped = (page.viewport_width * scale).ceil()
                 * (page.viewport_height * scale).ceil()
                 > 16_000_000.0;
-            let bytes = if clipped {
-                capture::region(
-                    view,
-                    capture::CaptureRect {
-                        x: source.x,
-                        y: source.y,
-                        width: source.width,
-                        height: source.height,
-                    },
-                )
-                .await?
-            } else {
-                capture::snapshot(view).await?
-            };
+            let region = clipped.then_some(capture::CaptureRect {
+                x: source.x,
+                y: source.y,
+                width: source.width,
+                height: source.height,
+            });
+            let tile = capture::screenshot_tile(view, region).await?;
+            match &profile {
+                Some(first) if *first != tile.icc_profile => {
+                    return Err(
+                        "The browser color profile changed during capture. Try again.".into(),
+                    );
+                }
+                None => profile = Some(tile.icc_profile),
+                _ => {}
+            }
             unchanged(view, url, generation).await?;
             let after = command(view, id, "read", serde_json::json!({})).await?;
             if after.x != current.x || after.y != current.y {
                 return Err("The page scrolled during capture. Try again.".into());
             }
-            let captured = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+            let captured = image::load_from_memory_with_format(&tile.png, image::ImageFormat::Png)
                 .map_err(|_| "The browser screenshot could not be decoded.")?
                 .into_rgba8();
             let viewport = if clipped {
@@ -343,10 +350,21 @@ async fn collect(
             )?;
             left += width;
         }
-        let mut png = std::io::Cursor::new(Vec::new());
-        row.write_to(&mut png, image::ImageFormat::Png)
+        let mut png = Vec::new();
+        let mut encoder = PngEncoder::new(&mut png);
+        if let Some(Some(profile)) = &profile {
+            encoder
+                .set_icc_profile(profile.clone())
+                .map_err(|_| "The screenshot color profile could not be encoded.")?;
+        }
+        encoder
+            .write_image(
+                &row,
+                row.width(),
+                row.height(),
+                image::ExtendedColorType::Rgba8,
+            )
             .map_err(|_| "The screenshot could not be encoded.")?;
-        let png = png.into_inner();
         payload_size += png.len();
         if payload_size > MAX_CAPTURE_BYTES {
             return Err("The screenshot is too large to import safely.".into());

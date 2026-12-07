@@ -23,14 +23,23 @@ pub(super) async fn pixel_ratio(_view: &tauri::Webview) -> Result<f64, String> {
     Err("Browser capture is currently available on macOS.".into())
 }
 
+pub(super) struct ScreenshotTile {
+    pub png: Vec<u8>,
+    pub icc_profile: Option<Vec<u8>>,
+}
+
 #[cfg(target_os = "macos")]
 pub async fn snapshot(window: &tauri::Webview) -> Result<Vec<u8>, String> {
-    snapshot_options(window, None, None, false).await
+    snapshot_options(window, None, None, false, false)
+        .await
+        .map(|tile| tile.png)
 }
 
 #[cfg(target_os = "macos")]
 pub(super) async fn backdrop(window: &tauri::Webview, width: f64) -> Result<Vec<u8>, String> {
-    snapshot_options(window, None, Some(width), false).await
+    snapshot_options(window, None, Some(width), false, false)
+        .await
+        .map(|tile| tile.png)
 }
 
 #[cfg(target_os = "macos")]
@@ -38,12 +47,32 @@ pub(super) async fn parked_backdrop(
     window: &tauri::Webview,
     width: f64,
 ) -> Result<Vec<u8>, String> {
-    snapshot_options(window, None, Some(width), true).await
+    snapshot_options(window, None, Some(width), true, false)
+        .await
+        .map(|tile| tile.png)
 }
 
 #[cfg(target_os = "macos")]
 pub(super) async fn region(window: &tauri::Webview, rect: CaptureRect) -> Result<Vec<u8>, String> {
-    snapshot_options(window, Some(rect), None, false).await
+    snapshot_options(window, Some(rect), None, false, false)
+        .await
+        .map(|tile| tile.png)
+}
+
+#[cfg(target_os = "macos")]
+pub(super) async fn screenshot_tile(
+    window: &tauri::Webview,
+    rect: Option<CaptureRect>,
+) -> Result<ScreenshotTile, String> {
+    snapshot_options(window, rect, None, false, true).await
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) async fn screenshot_tile(
+    _window: &tauri::Webview,
+    _rect: Option<CaptureRect>,
+) -> Result<ScreenshotTile, String> {
+    Err("Browser capture is currently available on macOS.".into())
 }
 
 #[cfg(target_os = "macos")]
@@ -52,10 +81,11 @@ async fn snapshot_options(
     rect: Option<CaptureRect>,
     width: Option<f64>,
     parked: bool,
-) -> Result<Vec<u8>, String> {
+    include_profile: bool,
+) -> Result<ScreenshotTile, String> {
     use block2::RcBlock;
     use objc2::{AnyThread, MainThreadMarker};
-    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSColorSpaceModel, NSImage};
     use objc2_foundation::{NSDictionary, NSError, NSNumber, NSPoint, NSRect, NSSize};
     use objc2_web_kit::{WKSnapshotConfiguration, WKWebView};
     use std::cell::RefCell;
@@ -157,7 +187,19 @@ async fn snapshot_options(
                     if png.len() > MAX_CAPTURE_BYTES {
                         return Err("The captured image is too large.".into());
                     }
-                    Ok(png.to_vec())
+                    let icc_profile = if include_profile {
+                        let space = bitmap.colorSpace();
+                        (space.colorSpaceModel() == NSColorSpaceModel::RGB)
+                            .then(|| space.ICCProfileData())
+                            .flatten()
+                            .map(|data| data.to_vec())
+                    } else {
+                        None
+                    };
+                    Ok(ScreenshotTile {
+                        png: png.to_vec(),
+                        icc_profile,
+                    })
                 })();
                 if let Some(sender) = pending.borrow_mut().take() {
                     let _ = sender.send(result);
