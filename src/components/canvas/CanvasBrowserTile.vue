@@ -147,6 +147,22 @@ const local = computed(() => isDocumentRelativeBrowserAddress(browser.url))
 const addressDraft = ref<string | number>(browser.url)
 const editingAddress = ref(false)
 const addressField = useTemplateRef<InstanceType<typeof AppInput>>('addressField')
+const hoveringTitle = ref(false)
+const titleAddress = ref(browser.url)
+watch(
+  [hoveringTitle, () => browser.url, status, placed, docked, activeStore],
+  async ([hovering, startURL, , visible, inSidebar, owner], _, onCleanup) => {
+    titleAddress.value = startURL
+    // Read the native location only for the tile whose title is being inspected.
+    if (!hovering || !visible || inSidebar || owner !== store || !lease.isCurrent()) return
+    let current = true
+    onCleanup(() => {
+      current = false
+    })
+    const url = await session.location().catch(() => undefined)
+    if (current && url && lease.isCurrent()) titleAddress.value = url
+  }
+)
 const { parked: parkedAfterFocusSwitch, reset: resetFocusParking } = useCanvasBrowserFocusParking(
   browser.id,
   focusedId,
@@ -647,10 +663,14 @@ onScopeDispose(() => {
         />
       </div>
       <template v-else-if="!revealOnly">
-        <Tip :label="compact ? `${browser.name} (${browser.url})` : browser.url">
-          <span class="min-w-0 flex-1 truncate text-xs" @dblclick="presentBrowser">{{
-            browser.name
-          }}</span>
+        <Tip :label="compact ? `${browser.name} (${titleAddress})` : titleAddress">
+          <span
+            class="min-w-0 flex-1 truncate text-xs"
+            @pointerenter="hoveringTitle = true"
+            @pointerleave="hoveringTitle = false"
+            @dblclick="presentBrowser"
+            >{{ browser.name }}</span
+          >
         </Tip>
         <IconButton
           v-if="showInlineReveal"

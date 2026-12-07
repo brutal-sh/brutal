@@ -19,6 +19,7 @@ export async function openBrowserFixture(
   let holdInitialLoad = true
   let allowCanvasBackdrop = false
   let dockURL: string | null = null
+  let canvasLocation: string | null = null
   let dockNavigationFailed = false
   let pendingCanvasPlacement: Promise<void> | undefined
   function dockCall(command: string, args: unknown) {
@@ -62,6 +63,11 @@ export async function openBrowserFixture(
     await pendingCanvasPlacement
     return !holdInitialLoad
   }
+  const canvasCalls = new Map<string, (args: unknown) => unknown>([
+    ['canvas_browser_frame', canvasFrame],
+    ['canvas_browser_sync', completeCanvasPlacement],
+    ['canvas_browser_location', () => canvasLocation]
+  ])
   await page.exposeBinding('ownedNativeBrowserCall', (_, command: string, args: unknown) => {
     actions.push({ command, args })
     if (command === 'take_pending_open') return { queued: [], interrupted: [] }
@@ -69,9 +75,9 @@ export async function openBrowserFixture(
       return []
     if (command === 'credential_status') return 'missing'
     if (command === 'plugin:event|listen') return 1
-    if (command === 'canvas_browser_frame') return canvasFrame(args)
     if (command === 'browser_preview_choose_document_html') return confirmLocalHTML?.()
-    if (command === 'canvas_browser_sync') return completeCanvasPlacement()
+    const canvasCall = canvasCalls.get(command)
+    if (canvasCall) return canvasCall(args)
     if (
       command === 'browser_preview_extract' &&
       args &&
@@ -183,6 +189,9 @@ export async function openBrowserFixture(
   }
   return {
     actions,
+    setCanvasLocation(url: string | null) {
+      canvasLocation = url
+    },
     holdCanvasPlacement() {
       const { promise, resolve } = createDeferred<undefined>()
       pendingCanvasPlacement = promise

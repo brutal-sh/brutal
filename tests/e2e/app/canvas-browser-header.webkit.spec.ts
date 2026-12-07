@@ -10,7 +10,7 @@ import {
 const siblingAddress = new URL('/view-03.html', address).href
 
 test('keeps canvas browser actions clickable next to the inspector', async ({ page }) => {
-  const { actions, finishInitialLoad } = await openBrowserFixture(page)
+  const { actions, finishInitialLoad, setCanvasLocation } = await openBrowserFixture(page)
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   const pageColor = await page.evaluate(() => window.openPencil?.getStore?.()?.state.pageColor)
   expect(pageColor).toEqual({ r: 0x18 / 255, g: 0x18 / 255, b: 0x1b / 255, a: 1 })
@@ -207,6 +207,15 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   await page.keyboard.press('Escape')
 
   await test.step('submits searches from a compact browser without changing its saved address', async () => {
+    const liveAddress = new URL('/current.html', address).href
+    setCanvasLocation(liveAddress)
+    await page
+      .getByText('Covered browser', { exact: true })
+      .filter({ visible: true })
+      .first()
+      .hover()
+    await expect(page.getByRole('tooltip')).toContainText(liveAddress)
+    setCanvasLocation(null)
     const field = page.getByRole('textbox', { name: 'Address for Covered browser' })
     const editAddress = async () => {
       await more.click()
