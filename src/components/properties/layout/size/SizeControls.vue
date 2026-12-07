@@ -12,7 +12,10 @@ import IconButton from '@/components/ui/button/IconButton.vue'
 import PanelGrid from '@/components/ui/panel/PanelGrid.vue'
 import AppCheckbox from '@/components/ui/toggle/AppCheckbox.vue'
 
-const { compact = false } = defineProps<{ compact?: boolean }>()
+const { compact = false, hideDimensions = false } = defineProps<{
+  compact?: boolean
+  hideDimensions?: boolean
+}>()
 const ctx = useLayoutControlsContext()
 const { panels } = useI18n()
 
@@ -53,7 +56,7 @@ const visibleSizeLimits = computed(() =>
 </script>
 
 <template>
-  <PanelGrid :key="ctx.node.id" :columns="compact ? 2 : 1">
+  <PanelGrid v-if="!hideDimensions" :key="ctx.node.id" :columns="compact ? 2 : 1">
     <SizeAxisField axis="width" icon="W" :label="panels.width" :compact="compact" />
     <SizeAxisField axis="height" icon="H" :label="panels.height" :compact="compact" />
     <template v-if="ctx.aspectRatioLockable && !compact" #actions>

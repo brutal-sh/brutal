@@ -13,7 +13,10 @@ import PanelGrid from '@/components/ui/panel/PanelGrid.vue'
 import PanelSection from '@/components/ui/panel/PanelSection.vue'
 import theme from '@/theme/notes'
 
-const { multiple } = defineProps<{ multiple: boolean }>()
+const { multiple, hideDimensions = false } = defineProps<{
+  multiple: boolean
+  hideDimensions?: boolean
+}>()
 const panels = usePanelMessages()
 const messages = useNoteMessages()
 const store = useEditorStore()
@@ -27,8 +30,8 @@ const styles = tv(theme)()
         <icon-lucide-layout-panel-top class="size-3.5" />
       </IconButton>
     </template>
-    <div :class="styles.dimensions()">{{ messages.dimensions }}</div>
-    <PositionControlsRoot v-if="multiple" v-slot="{ wValue, hValue, actions }">
+    <div v-if="!hideDimensions" :class="styles.dimensions()">{{ messages.dimensions }}</div>
+    <PositionControlsRoot v-if="multiple && !hideDimensions" v-slot="{ wValue, hValue, actions }">
       <PanelGrid :columns="2">
         <NumberField
           :model-value="wValue"
@@ -50,6 +53,8 @@ const styles = tv(theme)()
         />
       </PanelGrid>
     </PositionControlsRoot>
-    <LayoutControlsRoot v-else><SizeControls compact /></LayoutControlsRoot>
+    <LayoutControlsRoot v-else-if="!multiple">
+      <SizeControls compact :hide-dimensions="hideDimensions" />
+    </LayoutControlsRoot>
   </PanelSection>
 </template>

@@ -81,6 +81,7 @@
   "scaleAnchor": "Точка привязки",
   "scaleFactor": "Коэффициент масштаба",
   "scaleInvalidFactor": "Введите коэффициент не менее 0,01 или 1%.",
+  "scaleInvalidDimension": "Введите размер не менее 1% от текущего.",
   "scaleApplyFailed": "Не удалось масштабировать выделенные слои.",
   "scaleTopLeft": "Сверху слева",
   "scaleTopCenter": "Сверху по центру",

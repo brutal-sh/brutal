@@ -93,6 +93,7 @@
   "scaleAnchor": "基準点",
   "scaleFactor": "拡大縮小率",
   "scaleInvalidFactor": "0.01 または 1% 以上の倍率を入力してください。",
+  "scaleInvalidDimension": "現在のサイズの 1% 以上の寸法を入力してください。",
   "scaleApplyFailed": "選択範囲を拡大縮小できませんでした。",
   "scaleTopLeft": "左上",
   "scaleTopCenter": "上中央",

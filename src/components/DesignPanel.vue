@@ -9,6 +9,7 @@ import {
   noteOfNode
 } from '@open-pencil/scene-graph/generated'
 import { readIcon } from '@open-pencil/scene-graph/icons'
+import { canRescaleNode } from '@open-pencil/scene-graph/scaling'
 import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import { useEditorCommands } from '@open-pencil/vue/editor/commands'
 import { useEditorEvent } from '@open-pencil/vue/editor/events'
@@ -74,6 +75,17 @@ const { advanced = true, collapsible = false } = defineProps<{
 const collapsed = defineModel<boolean>('collapsed', { default: false })
 const activeTool = computed(() => store.state.activeTool)
 const { selectedNode: node, selectedCount: multiCount, selectedIds } = useSelectionState()
+const scaleNodes = useSceneComputed(() => {
+  if (activeTool.value !== 'SCALE' || store.state.readOnly) return null
+  const nodes = store.getSelectedNodes()
+  return nodes.length > 0 &&
+    nodes.every(
+      (node) =>
+        !node.locked && canRescaleNode(node) && getNodeEditCapability(store.graph, node.id).editable
+    )
+    ? nodes
+    : null
+})
 const noteRevision = ref(0)
 useEditorEvent('graph:replaced', () => {
   noteRevision.value++
@@ -124,6 +136,7 @@ const panelStyles = tv(designPanelTheme)
     :key="JSON.stringify([noteRevision, ...noteIds])"
     v-model:collapsed="collapsed"
     :ids="noteIds"
+    :scale-nodes="scaleNodes"
     :advanced="advanced"
     :collapsible="collapsible"
   />
@@ -164,12 +177,12 @@ const panelStyles = tv(designPanelTheme)
         </IconButton>
       </template>
     </PanelHeader>
-    <ScaleSection v-if="activeTool === 'SCALE'" />
+    <ScaleSection v-if="scaleNodes" :nodes="scaleNodes" />
     <StatusSection v-if="advanced" />
     <ComponentPropertiesSection />
     <PositionSection :compact="!advanced" />
     <ConstraintsSection v-if="advanced" />
-    <SelectionLayoutSection :compact="!advanced" />
+    <SelectionLayoutSection :compact="!advanced" :hide-dimensions="!!scaleNodes" />
     <AppearanceSection :compact="!advanced" />
     <TypographySection :compact="!advanced" />
     <FillSection :compact="!advanced" />
@@ -199,7 +212,7 @@ const panelStyles = tv(designPanelTheme)
         :collapsible="collapsible"
       />
 
-      <ScaleSection v-if="activeTool === 'SCALE'" />
+      <ScaleSection v-if="scaleNodes" :nodes="scaleNodes" />
       <div
         v-if="node.type === 'COMPONENT' && scriptOfNode(node)"
         data-slot="selection-action"
@@ -265,7 +278,11 @@ const panelStyles = tv(designPanelTheme)
         <PositionSection :compact="!advanced" />
         <ConstraintsSection v-if="advanced" />
         <!-- A sticky note's size follows its text and its scale; Figma leaves W and H read-only. -->
-        <LayoutSection v-if="layerResizes(node)" :compact="!advanced" />
+        <LayoutSection
+          v-if="layerResizes(node)"
+          :compact="!advanced"
+          :hide-dimensions="!!scaleNodes"
+        />
       </template>
       <AppearanceSection :compact="!advanced" />
       <ScriptSection v-if="scriptOfNode(node)" :key="node.id" :node-id="node.id" />

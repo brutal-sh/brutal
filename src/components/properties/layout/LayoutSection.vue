@@ -17,7 +17,10 @@ import IconButton from '@/components/ui/button/IconButton.vue'
 import PanelSection from '@/components/ui/panel/PanelSection.vue'
 
 const { panels } = useI18n()
-const { compact = false } = defineProps<{ compact?: boolean }>()
+const { compact = false, hideDimensions = false } = defineProps<{
+  compact?: boolean
+  hideDimensions?: boolean
+}>()
 </script>
 
 <template>
@@ -68,7 +71,7 @@ const { compact = false } = defineProps<{ compact?: boolean }>()
         </LayoutFlowControl>
         <FlexControls v-if="compact && ctx.isFlex" compact />
         <div
-          v-if="ctx.node.type !== 'TEXT'"
+          v-if="!hideDimensions && ctx.node.type !== 'TEXT'"
           :class="
             compact ? 'mb-1 text-[9px] leading-3 text-muted' : 'mt-2 mb-1 text-[11px] text-muted'
           "
@@ -76,7 +79,7 @@ const { compact = false } = defineProps<{ compact?: boolean }>()
           {{ panels.dimensions }}
         </div>
         <TextResizingControl v-if="ctx.node.type === 'TEXT'" />
-        <SizeControls :compact="compact" />
+        <SizeControls :compact="compact" :hide-dimensions="hideDimensions" />
         <ClipContentControl
           v-if="
             !compact && LAYOUT_CONTAINER_TYPES.has(ctx.node.type) && ctx.node.layoutMode === 'NONE'

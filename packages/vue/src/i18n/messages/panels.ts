@@ -363,6 +363,7 @@ export const panelMessageDefaults = {
   scaleAnchor: 'Anchor',
   scaleFactor: 'Scale factor',
   scaleInvalidFactor: 'Enter a factor of at least 0.01 or 1%.',
+  scaleInvalidDimension: 'Enter a dimension at least 1% of its current size.',
   scaleApplyFailed: 'Could not scale this selection.',
   scaleTopLeft: 'Top left',
   scaleTopCenter: 'Top center',

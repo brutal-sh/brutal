@@ -81,6 +81,7 @@
   "scaleAnchor": "Punkt zakotwiczenia",
   "scaleFactor": "Współczynnik skali",
   "scaleInvalidFactor": "Wpisz współczynnik co najmniej 0,01 lub 1%.",
+  "scaleInvalidDimension": "Wpisz wymiar równy co najmniej 1% obecnego rozmiaru.",
   "scaleApplyFailed": "Nie udało się przeskalować zaznaczenia.",
   "scaleTopLeft": "Górny lewy",
   "scaleTopCenter": "Górny środkowy",

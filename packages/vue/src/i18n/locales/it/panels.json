@@ -81,6 +81,7 @@
   "scaleAnchor": "Ancoraggio",
   "scaleFactor": "Fattore di scala",
   "scaleInvalidFactor": "Inserisci un fattore di almeno 0,01 o 1%.",
+  "scaleInvalidDimension": "Inserisci una dimensione pari ad almeno l’1% di quella attuale.",
   "scaleApplyFailed": "Impossibile ridimensionare questa selezione.",
   "scaleTopLeft": "In alto a sinistra",
   "scaleTopCenter": "In alto al centro",

@@ -81,6 +81,7 @@
   "scaleAnchor": "锚点",
   "scaleFactor": "缩放系数",
   "scaleInvalidFactor": "请输入至少为 0.01 或 1% 的系数。",
+  "scaleInvalidDimension": "请输入至少为当前尺寸 1% 的值。",
   "scaleApplyFailed": "无法缩放所选图层。",
   "scaleTopLeft": "左上",
   "scaleTopCenter": "上方居中",

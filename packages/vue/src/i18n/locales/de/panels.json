@@ -81,6 +81,7 @@
   "scaleAnchor": "Anker",
   "scaleFactor": "Skalierungsfaktor",
   "scaleInvalidFactor": "Gib einen Faktor von mindestens 0,01 oder 1 % ein.",
+  "scaleInvalidDimension": "Gib eine Abmessung von mindestens 1 % der aktuellen Größe ein.",
   "scaleApplyFailed": "Diese Auswahl konnte nicht skaliert werden.",
   "scaleTopLeft": "Oben links",
   "scaleTopCenter": "Oben mittig",

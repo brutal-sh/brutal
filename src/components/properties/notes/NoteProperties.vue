@@ -3,6 +3,7 @@ import { tv } from 'tailwind-variants'
 import { computed } from 'vue'
 
 import { getNodeEditCapability } from '@open-pencil/core'
+import type { SceneNode } from '@open-pencil/scene-graph'
 import { useSelectionState } from '@open-pencil/vue/editor/selection-state'
 import { useNoteMessages, usePanelMessages } from '@open-pencil/vue/i18n'
 import { vTestId } from '@open-pencil/vue/testing'
@@ -29,10 +30,12 @@ import NoteSection from './NoteSection.vue'
 
 const {
   ids,
+  scaleNodes,
   advanced = true,
   collapsible = false
 } = defineProps<{
   ids: readonly string[]
+  scaleNodes?: readonly SceneNode[] | null
   advanced?: boolean
   collapsible?: boolean
 }>()
@@ -80,11 +83,11 @@ const panelId = computed(() => (ids.length === 1 ? 'design-panel-single' : 'desi
     </PanelHeader>
     <fieldset :disabled="disabled" :aria-label="notes.title" :class="styles.fields()">
       <div :class="panelStyles({ compact: !advanced, class: 'contents' })">
-        <ScaleSection v-if="store.state.activeTool === 'SCALE'" />
+        <ScaleSection v-if="scaleNodes" :nodes="scaleNodes" />
         <NoteComponentControl v-if="node" :node="node" :disabled="disabled" />
         <ContextSection v-if="node" :key="node.id" :node-id="node.id" />
         <PositionSection :compact="!advanced" />
-        <NoteLayout :multiple="ids.length > 1" />
+        <NoteLayout :multiple="ids.length > 1" :hide-dimensions="!!scaleNodes" />
         <NoteAppearance />
         <NoteSection :ids="ids" />
         <EffectsSection :compact="!advanced" />

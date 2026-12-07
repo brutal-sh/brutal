@@ -26,7 +26,10 @@ import AppCheckbox from '@/components/ui/toggle/AppCheckbox.vue'
  */
 const layout = useSelectionLayout()
 const nodeIds = computed(() => layout.nodes.value.map((node) => node.id))
-const { compact = false } = defineProps<{ compact?: boolean }>()
+const { compact = false, hideDimensions = false } = defineProps<{
+  compact?: boolean
+  hideDimensions?: boolean
+}>()
 const { getCommand } = useEditorCommands()
 const wrapInAutoLayout = getCommand('selection.wrapInAutoLayout')
 const { panels } = useI18n()
@@ -70,12 +73,13 @@ const hasFlex = computed(() =>
       :layout="layout"
     />
     <div
+      v-if="!hideDimensions"
       :class="compact ? 'mb-1 text-[9px] leading-3 text-muted' : 'mt-2 mb-1 text-[11px] text-muted'"
     >
       {{ panels.dimensions }}
     </div>
 
-    <PositionControlsRoot v-slot="{ wValue, hValue, actions }">
+    <PositionControlsRoot v-if="!hideDimensions" v-slot="{ wValue, hValue, actions }">
       <PanelGrid v-if="nodeIds[0]" :key="JSON.stringify(nodeIds)" :columns="2">
         <Tip :label="panels.width">
           <VariableNumberField

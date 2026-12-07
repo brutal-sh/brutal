@@ -93,6 +93,7 @@
   "scaleAnchor": "Ancla",
   "scaleFactor": "Factor de escala",
   "scaleInvalidFactor": "Introduce un factor de al menos 0,01 o 1 %.",
+  "scaleInvalidDimension": "Introduce una dimensión de al menos el 1 % del tamaño actual.",
   "scaleApplyFailed": "No se pudo escalar esta selección.",
   "scaleTopLeft": "Superior izquierda",
   "scaleTopCenter": "Superior centro",
