@@ -355,7 +355,12 @@ watch(
     >
       <div class="h-full w-2" />
     </SplitterResizeHandle>
-    <SplitterPanel id="canvas" :style="{ flexGrow: layout[1] }" :min-size="30" class="isolate flex">
+    <SplitterPanel
+      id="canvas"
+      :style="{ flexGrow: layout[1] }"
+      :min-size="30"
+      class="isolate flex overflow-visible!"
+    >
       <div
         ref="canvasHost"
         class="group/canvas @container/canvas relative flex min-w-0 flex-1"
@@ -378,7 +383,12 @@ watch(
           :class="{ invisible: expandedBrowser }"
           class="absolute inset-0 flex min-w-0 [--workspace-sidebar-toggle-top:calc(var(--workspace-header-inset)+0.5rem)] [--workspace-sidebar-toggle-size:2.25rem]"
         >
-          <CanvasSplitRoot />
+          <!-- Let the canvas reach the window edges while floating controls keep their inset. -->
+          <CanvasSplitRoot
+            :data-sidebar-hidden="layout[0] === 0 || undefined"
+            :data-browser-hidden="!splitBrowser || undefined"
+            class="data-[split=false]:-my-2 data-[split=false]:data-sidebar-hidden:-ml-2 data-[split=false]:data-browser-hidden:-mr-2"
+          />
           <ActiveRoomOverlay />
           <div
             class="absolute top-(--workspace-sidebar-toggle-top) left-2 z-10 size-(--workspace-sidebar-toggle-size) rounded-full border border-island-border bg-panel p-[3px]"
