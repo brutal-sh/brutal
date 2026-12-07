@@ -58,6 +58,7 @@ pub struct WorktreePreviews {
 #[derive(Default)]
 struct PreviewState {
     entries: HashMap<String, PreviewEntry>,
+    startups: HashMap<String, Arc<()>>,
     #[cfg(target_os = "macos")]
     closed: bool,
 }
@@ -73,7 +74,31 @@ struct PreviewEntry {
 #[cfg(target_os = "macos")]
 struct OwnedPreview {
     process: managed::ManagedProcess,
-    startup: Option<Arc<()>>,
+}
+
+pub(super) struct WorktreeStartup {
+    previews: WorktreePreviews,
+    session: String,
+    ticket: Arc<()>,
+}
+
+impl WorktreeStartup {
+    fn is_current(&self, state: &PreviewState) -> bool {
+        state
+            .startups
+            .get(&self.session)
+            .is_some_and(|ticket| Arc::ptr_eq(ticket, &self.ticket))
+    }
+}
+
+impl Drop for WorktreeStartup {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.previews.lock() {
+            if self.is_current(&state) {
+                state.startups.remove(&self.session);
+            }
+        }
+    }
 }
 
 impl PreviewState {
@@ -101,25 +126,34 @@ impl PreviewState {
         }
         Ok(())
     }
-
-    #[cfg(target_os = "macos")]
-    fn pending(&mut self, session: &str, ticket: &Arc<()>) -> Option<&mut OwnedPreview> {
-        let owned = self.entries.get_mut(session)?.owned.as_mut()?;
-        owned
-            .startup
-            .as_ref()
-            .is_some_and(|active| Arc::ptr_eq(active, ticket))
-            .then_some(owned)
-    }
 }
 
 impl WorktreePreviews {
+    pub(super) fn begin_start(&self, session: &str) -> Result<WorktreeStartup, String> {
+        let mut state = self.lock()?;
+        #[cfg(target_os = "macos")]
+        if state.closed {
+            return Err("The editor is closing.".into());
+        }
+        if state.startups.contains_key(session) || state.entries.contains_key(session) {
+            return Err("A worktree preview is already starting or open.".into());
+        }
+        let ticket = Arc::new(());
+        state.startups.insert(session.into(), Arc::clone(&ticket));
+        Ok(WorktreeStartup {
+            previews: self.clone(),
+            session: session.into(),
+            ticket,
+        })
+    }
+
     /// Performs blocking I/O. Call off the main thread and discard the attachment if the
     /// owning browser session closes before the caller can install it.
-    pub fn attach(
+    pub(super) fn attach(
         &self,
         input: WorktreePreviewInput,
         editor_dev_url: Option<&Url>,
+        startup: Option<WorktreeStartup>,
     ) -> Result<WorktreePreview, String> {
         if input.session.trim().is_empty() {
             return Err("Choose a canvas browser session.".into());
@@ -134,10 +168,14 @@ impl WorktreePreviews {
         };
         if let Some(script) = input.script {
             #[cfg(target_os = "macos")]
-            return self.start(preview, script);
+            return self.start(
+                preview,
+                script,
+                startup.ok_or("The worktree preview was canceled.")?,
+            );
             #[cfg(not(target_os = "macos"))]
             {
-                drop(script);
+                drop((script, startup));
                 return Err("Worktree previews are available on macOS.".into());
             }
         }
@@ -165,11 +203,22 @@ impl WorktreePreviews {
     }
 
     #[cfg(target_os = "macos")]
-    fn start(&self, preview: WorktreePreview, script: String) -> Result<WorktreePreview, String> {
+    fn start(
+        &self,
+        preview: WorktreePreview,
+        script: String,
+        startup: WorktreeStartup,
+    ) -> Result<WorktreePreview, String> {
+        const CANCELED: &str = "The worktree preview was canceled.";
+        if !startup.is_current(&*self.lock()?) {
+            return Err(CANCELED.into());
+        }
         let launch = managed::Launch::prepare(&preview.worktree_root, script, preview.port)?;
-        let ticket = Arc::new(());
         let pid = {
             let mut state = self.lock()?;
+            if !startup.is_current(&state) {
+                return Err(CANCELED.into());
+            }
             state.check_available(&preview)?;
             let process = launch.spawn()?;
             let pid = process.id();
@@ -178,29 +227,24 @@ impl WorktreePreviews {
                 PreviewEntry {
                     preview: preview.clone(),
                     review: None,
-                    owned: Some(OwnedPreview {
-                        process,
-                        startup: Some(Arc::clone(&ticket)),
-                    }),
+                    owned: Some(OwnedPreview { process }),
                 },
             );
             pid
         };
         let ready = managed::wait_for_listener(preview.port, &preview.worktree_root, pid, || {
-            self.lock()
-                .is_ok_and(|mut state| state.pending(&preview.session, &ticket).is_some())
+            self.lock().is_ok_and(|state| startup.is_current(&state))
         });
         let mut state = self.lock()?;
-        let Some(owned) = state.pending(&preview.session, &ticket) else {
-            return Err("The worktree preview was canceled.".into());
-        };
+        if !startup.is_current(&state) {
+            return Err(CANCELED.into());
+        }
         if let Err(error) = ready {
             let failed = state.entries.remove(&preview.session);
             drop(state);
             drop(failed);
             return Err(error);
         }
-        owned.startup = None;
         Ok(preview)
     }
 
@@ -238,7 +282,11 @@ impl WorktreePreviews {
 
     /// Releases the association and stops any server started by Brutal for this session.
     pub fn detach(&self, session: &str) -> Result<Option<WorktreePreview>, String> {
-        let entry = self.lock()?.entries.remove(session);
+        let entry = {
+            let mut state = self.lock()?;
+            state.startups.remove(session);
+            state.entries.remove(session)
+        };
         Ok(entry.map(|entry| entry.preview))
     }
 
@@ -246,6 +294,7 @@ impl WorktreePreviews {
     pub(crate) fn shutdown(&self) {
         let Ok(mut state) = self.lock() else { return };
         state.closed = true;
+        state.startups.clear();
         let entries = std::mem::take(&mut state.entries);
         drop(state);
         managed::stop_all(
@@ -431,6 +480,30 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn closing_during_preflight_cancels_the_old_launch_without_canceling_its_replacement() {
+        let previews = WorktreePreviews::default();
+        let session = "orchid";
+        let canceled = previews.begin_start(session).unwrap();
+        assert!(previews.begin_start(session).is_err());
+        assert_eq!(previews.detach(session).unwrap(), None);
+        let replacement = previews.begin_start(session).unwrap();
+        let fixture = tempfile::tempdir().unwrap();
+        let preview = WorktreePreview {
+            session: session.into(),
+            worktree_root: fixture.path().into(),
+            url: "http://127.0.0.1:63071/".into(),
+            port: 63071,
+        };
+        assert_eq!(
+            previews.start(preview, "dev".into(), canceled),
+            Err("The worktree preview was canceled.".into())
+        );
+        assert!(replacement.is_current(&previews.lock().unwrap()));
+        assert_eq!(previews.get(session).unwrap(), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
     fn skips_an_unavailable_git_and_never_uses_one_from_the_worktree() {
         let temporary = tempfile::tempdir().unwrap();
         let fixture = temporary.path().canonicalize().unwrap();
@@ -573,6 +646,7 @@ mod tests {
                     endpoint: endpoint.into(),
                     script: None,
                 },
+                None,
                 None,
             )
         };

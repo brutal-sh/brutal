@@ -145,13 +145,19 @@ pub async fn canvas_browser_attach_worktree(
     }
     let session = input.session.clone();
     let previews = app.state::<WorktreePreviews>().inner().clone();
+    // Reserve cancellation before the blocking folder and script checks begin.
+    let startup = if input.script.is_some() {
+        Some(previews.begin_start(&session)?)
+    } else {
+        None
+    };
     let scope = app.fs_scope();
     let dev_url = app.config().build.dev_url.clone();
     let preview = tauri::async_runtime::spawn_blocking(move || {
         if !scope.is_allowed(&input.worktree_root) {
             return Err("Choose the worktree folder before attaching the preview.".into());
         }
-        previews.attach(input, dev_url.as_ref())
+        previews.attach(input, dev_url.as_ref(), startup)
     })
     .await
     .map_err(|_| "Could not check the worktree preview.")??;
