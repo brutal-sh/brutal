@@ -108,6 +108,7 @@ const styles = computed(() =>
 
     <LayerTreeActions
       :node="node"
+      :visibility-disabled="store.state.readOnly"
       :ui="{
         actions: styles.actions({ class: ui?.actions }),
         action: styles.action({ class: ui?.action }),

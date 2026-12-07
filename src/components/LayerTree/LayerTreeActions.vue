@@ -4,8 +4,9 @@ import type { LayerNode } from '@open-pencil/vue/primitives/LayerTree'
 
 import Tip from '../ui/overlay/Tip.vue'
 
-const { node, ui } = defineProps<{
+const { node, ui, visibilityDisabled } = defineProps<{
   node: LayerNode
+  visibilityDisabled: boolean
   ui: { actions: string; action: string; lockIcon: string; visibilityIcon: string }
 }>()
 
@@ -42,7 +43,8 @@ const { menu: t } = useI18n()
         type="button"
         data-slot="action"
         :aria-label="node.visible ? t.hide : t.show"
-        :class="ui.action"
+        :disabled="visibilityDisabled"
+        :class="[ui.action, 'disabled:opacity-50 disabled:hover:bg-transparent']"
         @pointerdown.stop
         @click.stop="emit('toggleVisibility')"
         @dblclick.stop
