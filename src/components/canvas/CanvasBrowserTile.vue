@@ -440,10 +440,11 @@ watch(
 
 function refreshParkedStill() {
   if (docked.value || status.value !== 'ready') return
+  const frame = backdrop.src.value ? 'parked' : 'parked-fallback'
   void backdrop
     .prepare(
       () => lease.isCurrent() && !docked.value && !placed.value && status.value === 'ready',
-      () => session.captureFrame('parked')
+      () => session.captureFrame(frame)
     )
     .catch(() => undefined)
 }

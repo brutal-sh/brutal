@@ -366,18 +366,22 @@ pub async fn canvas_browser_sync(
 pub enum CanvasBrowserFrame {
     Backdrop,
     Parked,
+    #[serde(rename = "parked-fallback")]
+    ParkedFallback,
     Attachment,
 }
 
 impl CanvasBrowserFrame {
     async fn acquire(self, captures: &Semaphore) -> Result<SemaphorePermit<'_>, String> {
         const BUSY: &str = "The canvas is preparing other browser frames.";
-        const ATTACHMENT_WAIT: Duration = Duration::from_millis(1500);
+        const SLOT_WAIT: Duration = Duration::from_millis(1500);
         match self {
-            Self::Attachment => tokio::time::timeout(ATTACHMENT_WAIT, captures.acquire())
-                .await
-                .map_err(|_| BUSY)?
-                .map_err(|_| BUSY.into()),
+            Self::Attachment | Self::ParkedFallback => {
+                tokio::time::timeout(SLOT_WAIT, captures.acquire())
+                    .await
+                    .map_err(|_| BUSY)?
+                    .map_err(|_| BUSY.into())
+            }
             Self::Backdrop | Self::Parked => captures.try_acquire().map_err(|_| BUSY.into()),
         }
     }
@@ -426,7 +430,10 @@ pub async fn canvas_browser_frame(
         .width
         .min(420.0)
         .min(bounds.width * 420.0 / bounds.height);
-    let bytes = if matches!(frame, CanvasBrowserFrame::Parked) {
+    let bytes = if matches!(
+        frame,
+        CanvasBrowserFrame::Parked | CanvasBrowserFrame::ParkedFallback
+    ) {
         capture::parked_backdrop(&view, width).await?
     } else {
         capture::backdrop(&view, width).await?
@@ -620,7 +627,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_attachment_can_wait_for_a_busy_canvas_without_queueing_background_frames() {
+    fn attachment_and_missing_still_can_wait_while_routine_refreshes_skip_busy_slots() {
         use std::{
             future::Future,
             pin::pin,
@@ -637,16 +644,19 @@ mod tests {
             assert!(CanvasBrowserFrame::Parked.acquire(&captures).await.is_err());
 
             let mut attachment = pin!(CanvasBrowserFrame::Attachment.acquire(&captures));
+            let mut missing_still = pin!(CanvasBrowserFrame::ParkedFallback.acquire(&captures));
             let mut context = Context::from_waker(Waker::noop());
             assert!(attachment.as_mut().poll(&mut context).is_pending());
-            drop(first);
+            assert!(missing_still.as_mut().poll(&mut context).is_pending());
+            drop((first, second));
             assert!(CanvasBrowserFrame::Backdrop
                 .acquire(&captures)
                 .await
                 .is_err());
-            let captured = attachment.await.unwrap();
+            let attached = attachment.await.unwrap();
+            let recovered = missing_still.await.unwrap();
             assert_eq!(captures.available_permits(), 0);
-            drop((second, captured));
+            drop((attached, recovered));
             assert_eq!(captures.available_permits(), 2);
         });
     }
