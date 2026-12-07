@@ -1,6 +1,7 @@
 import type { EditorStore } from '@/app/editor/active-store'
 
 export function requestRenameSelection(store: EditorStore): void {
+  if (store.state.readOnly) return
   const selectedIds = [...store.state.selectedIds]
   if (selectedIds.length === 0) return
   if (selectedIds.length === 1) {
