@@ -1,28 +1,10 @@
 import { uniq } from 'es-toolkit'
-import { isAbsolute } from 'pathe'
-import * as v from 'valibot'
 
-import { WRITABLE_DOCUMENT_NAME } from '@/app/document/io/names'
 import { openFileFromPath } from '@/app/shell/menu/files'
 import { isTauri } from '@/app/tauri/env'
 
-import { activeTab, getTabsSnapshot, switchTab, type Tab } from './lifecycle'
-
-const storageKey = 'open-pencil:document-tab-session-v1'
-
-function isSavedDocumentPath(path: string): boolean {
-  return isAbsolute(path) && !path.includes('\0') && WRITABLE_DOCUMENT_NAME.test(path)
-}
-
-const savedDocumentPathSchema = v.pipe(v.string(), v.check(isSavedDocumentPath))
-const tabSessionSchema = v.pipe(
-  v.string(),
-  v.parseJson(),
-  v.object({
-    paths: v.array(savedDocumentPathSchema),
-    activePath: v.nullable(savedDocumentPathSchema)
-  })
-)
+import { activeTab, getTabsSnapshot, switchTab, type Tab } from '../lifecycle'
+import { isSavedDocumentPath, readDocumentTabSession, writeDocumentTabSession } from './storage'
 
 function savedPath(tab: Tab): string | null {
   if (tab.kind !== 'document' || tab.store.state.preparation || tab.store.getStorageBinding())
@@ -41,21 +23,7 @@ export function checkpointDocumentTabSession(): void {
     })
   )
   const activePath = activeTab.value ? savedPath(activeTab.value) : null
-  try {
-    if (paths.length) localStorage.setItem(storageKey, JSON.stringify({ paths, activePath }))
-    else localStorage.removeItem(storageKey)
-  } catch (error) {
-    console.warn('[Tabs] Could not checkpoint the saved document session', error)
-  }
-}
-
-function readSession() {
-  try {
-    const saved = v.safeParse(tabSessionSchema, localStorage.getItem(storageKey))
-    return saved.success ? saved.output : null
-  } catch {
-    return null
-  }
+  writeDocumentTabSession({ paths, activePath })
 }
 
 /** Open documents one at a time through the ordinary native open and recovery path. */
@@ -63,7 +31,7 @@ export async function restoreDocumentTabSession(): Promise<void> {
   if (!isTauri()) return
   const home = activeTab.value
   if (home?.kind !== 'home' || getTabsSnapshot().length !== 1) return
-  const session = readSession()
+  const session = readDocumentTabSession()
   if (!session) return
 
   const restored = new Map<string, string>()
