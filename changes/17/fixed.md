@@ -1,1 +1,1 @@
-- Confirm text composition in the presentation address bar without starting navigation.
+- Confirm text composition in canvas browser addresses and during presentation without starting navigation.

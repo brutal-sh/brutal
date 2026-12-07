@@ -4,13 +4,12 @@ import { computed, onScopeDispose, ref, useTemplateRef, watch } from 'vue'
 
 import { isDocumentRelativeBrowserAddress } from '@open-pencil/scene-graph/plugin-data'
 
+import { shouldSubmitBrowserAddress } from '@/app/browser-preview/address-input'
 import type { CanvasBrowserSession, CanvasBrowserStatus } from '@/app/browser-preview/canvas/layers'
 import { PREVIEW_PRESETS, previewInputURL, type PreviewPreset } from '@/app/browser-preview/schema'
 import { appPreferences } from '@/app/settings/preferences/store'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import AppInput from '@/components/ui/input/AppInput.vue'
-
-const IME_PROCESSED_KEY_CODE = 229
 
 const { name, url, session, status, placed, error } = defineProps<{
   name: string
@@ -84,8 +83,7 @@ function cycleDevice() {
 }
 
 async function submitAddress(event: KeyboardEvent) {
-  // WebKit can deliver the confirming keydown after compositionend.
-  if (event.isComposing || event.keyCode === IME_PROCESSED_KEY_CODE || event.repeat) return
+  if (!shouldSubmitBrowserAddress(event)) return
   const address = String(edit.value).trim()
   if (local.value || !placed || !address) return
   event.preventDefault()
