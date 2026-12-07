@@ -9,6 +9,11 @@ export type ImageAttachmentDraft = {
   previewURL: string
 }
 
+export interface ImageAnalysisSelection {
+  pageId: string
+  nodeIds: readonly string[]
+}
+
 export type PreparedImageAttachment = {
   data: Uint8Array
   blob: Blob

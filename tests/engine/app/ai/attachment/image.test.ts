@@ -57,15 +57,29 @@ describe('image attachment analysis', () => {
     const graph = new SceneGraph()
     const page = graph.getPages()[0]
     const frame = graph.createNode('FRAME', page.id, { width: 2560, height: 1600 })
+    const siblingPage = graph.addPage('Sibling page')
+    const sibling = graph.createNode('FRAME', siblingPage.id, { width: 100, height: 100 })
+    const selection = { pageId: page.id, nodeIds: [frame.id] }
     const requests: unknown[] = []
+    const renderExportImage: EditorStore['renderExportImage'] = async (
+      ids,
+      _scale,
+      _format,
+      pageId
+    ) =>
+      ids[0] === frame.id && pageId === page.id
+        ? new Uint8Array([1, 2, 3])
+        : new Uint8Array([9, 9, 9])
     const store = asDouble<EditorStore>({
       graph,
       state: { currentPageId: page.id, selectedIds: new Set([frame.id]) },
-      renderExportImage: async () => new Uint8Array([1, 2, 3])
+      renderExportImage
     })
     const dependencies: ImageAnalysisDependencies = {
-      createRuntime: async () =>
-        ({
+      createRuntime: async () => {
+        store.state.currentPageId = siblingPage.id
+        store.state.selectedIds = new Set([sibling.id])
+        return {
           kind: 'direct',
           model: {} as LanguageModel,
           role: {
@@ -78,7 +92,8 @@ describe('image attachment analysis', () => {
             },
             connection: { providerID: 'openrouter' }
           }
-        }) as never,
+        } as never
+      },
       inspect: async (options) => {
         requests.push(options)
         return { text: 'Use a tighter grid and stronger heading contrast.' } as never
@@ -86,7 +101,8 @@ describe('image attachment analysis', () => {
     }
 
     const findings = await analyzeAttachedImages(store, 'Match this layout', [image, secondImage], {
-      dependencies
+      dependencies,
+      selection
     })
 
     expect(findings).toBe('Use a tighter grid and stronger heading contrast.')
@@ -103,6 +119,7 @@ describe('image attachment analysis', () => {
     ])
     expect(request.messages[0]?.content[1]?.data).toEqual(image.data)
     expect(request.messages[0]?.content[2]?.data).toEqual(secondImage.data)
+    expect(request.messages[0]?.content[3]?.data).toEqual(new Uint8Array([1, 2, 3]))
   })
 
   test('passes textual findings rather than image data to Design', () => {

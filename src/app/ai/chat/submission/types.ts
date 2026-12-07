@@ -2,7 +2,7 @@ import type { Chat } from '@ai-sdk/vue'
 import type { UIMessage } from 'ai'
 import type { Ref } from 'vue'
 
-import type { ImageAttachmentDraft } from '@/app/ai/attachment/image/types'
+import type { ImageAnalysisSelection, ImageAttachmentDraft } from '@/app/ai/attachment/image/types'
 import type { TextAttachmentDraft } from '@/app/ai/attachment/text/types'
 import type { ReferencedNode } from '@/app/ai/chat/context'
 import type { SubmissionErrorOptions } from '@/app/ai/chat/submission/errors'
@@ -15,6 +15,8 @@ export interface ChatSubmission {
   /** User-entered text before adding automatic selection references. */
   draftText?: string
   images: ImageAttachmentDraft[]
+  /** Visual comparison target when the user submitted this message. */
+  imageSelection?: ImageAnalysisSelection
   files?: TextAttachmentDraft[]
   nodes: ReferencedNode[]
 }

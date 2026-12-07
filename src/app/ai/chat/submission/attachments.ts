@@ -57,7 +57,8 @@ export async function sendAttachments(
         context.editor,
         modelText,
         submission.images,
-        context.signal
+        context.signal,
+        submission.imageSelection
       )
       if (!context.isCurrent()) return
       attachments.push(...preparedImagePresentations(messageId, submission.images, prepared))

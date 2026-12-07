@@ -3,7 +3,10 @@ import { generateText } from 'ai'
 import { computeContentBounds } from '@open-pencil/core/io/formats/raster'
 
 import { boundedImageScale, IMAGE_ATTACHMENT_MAX_EDGE } from '@/app/ai/attachment/image/prepare'
-import type { PreparedImageAttachment } from '@/app/ai/attachment/image/types'
+import type {
+  ImageAnalysisSelection,
+  PreparedImageAttachment
+} from '@/app/ai/attachment/image/types'
 import { createAIModelRuntime } from '@/app/ai/models'
 import { runtimeReasoningSettings } from '@/app/ai/models/reasoning/settings'
 import type { VisionModelDependencies } from '@/app/ai/tools/vision/runtime'
@@ -26,15 +29,18 @@ export async function analyzeAttachedImages(
   images: PreparedImageAttachment[],
   {
     signal,
+    selection,
     dependencies = { createRuntime: createAIModelRuntime, inspect: generateText }
   }: {
     signal?: AbortSignal
+    selection?: ImageAnalysisSelection
     dependencies?: ImageAnalysisDependencies
   } = {}
 ): Promise<string> {
   signal?.throwIfAborted()
   const runtime = await dependencies.createRuntime('vision')
   if (runtime?.kind !== 'direct') throw new VisionModelUnavailableError()
+  signal?.throwIfAborted()
 
   const content: Array<
     | { type: 'text'; text: string }
@@ -51,25 +57,24 @@ export async function analyzeAttachedImages(
     }))
   ]
 
-  const nodeIds = [...store.state.selectedIds]
-  if (nodeIds.length > 0) {
-    const bounds = computeContentBounds(store.graph, nodeIds)
+  if (selection) {
+    const { pageId } = selection
+    const nodeIds = selection.nodeIds.filter((id) => store.graph.pageOf(id) === pageId)
+    const bounds = nodeIds.length > 0 ? computeContentBounds(store.graph, nodeIds) : null
     if (bounds) {
       const width = bounds.maxX - bounds.minX
       const height = bounds.maxY - bounds.minY
       const scale = boundedImageScale(width, height, IMAGE_ATTACHMENT_MAX_EDGE)
       if (scale > 0) {
-        const selection = await store.renderExportImage(
-          nodeIds,
-          scale,
-          'PNG',
-          store.state.currentPageId
-        )
-        if (selection) content.push({ type: 'file', mediaType: 'image/png', data: selection })
+        const comparison = await store.renderExportImage(nodeIds, scale, 'PNG', pageId)
+        if (comparison && nodeIds.every((id) => store.graph.pageOf(id) === pageId)) {
+          content.push({ type: 'file', mediaType: 'image/png', data: comparison })
+        }
       }
     }
   }
 
+  signal?.throwIfAborted()
   const result = await dependencies.inspect({
     abortSignal: signal,
     model: runtime.model,

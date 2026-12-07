@@ -61,11 +61,18 @@ export function useAttachmentDrafts(options: AttachmentDraftOptions) {
       .slice(0, MAX_REFERENCED_NODES - mentioned.length)
     const links = selectionLinks(selected)
     const message = text && links ? `${text}\n\n${links}` : text || links
+    const attachments = draft.take()
     return {
       modelText: message,
       displayText: message,
       draftText: text,
-      ...draft.take(),
+      ...attachments,
+      imageSelection: attachments.images.length
+        ? {
+            pageId: options.editor.state.currentPageId,
+            nodeIds: [...options.selectedIds.value]
+          }
+        : undefined,
       nodes: [...mentioned, ...selected]
     }
   }
