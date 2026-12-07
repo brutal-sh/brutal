@@ -1,0 +1,1 @@
+- The editor canvas reaches the window edges without showing contrasting strips around the page.
