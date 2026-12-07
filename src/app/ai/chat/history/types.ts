@@ -32,6 +32,7 @@ export interface HistoryRuntime<TChat extends HistoryChat> {
     agentSession?: AgentSessionLink
   ): Promise<TChat | null>
   resetChat(): Promise<void>
+  restoreDirectChat?(chat: TChat): void
   backend(): ConversationMeta['backend']
   /** The agent the chat runs on, when it continues saved sessions. */
   resumingAgent(): ACPAgentID | null

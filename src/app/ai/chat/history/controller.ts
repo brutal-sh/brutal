@@ -24,6 +24,7 @@ export function createConversationHistory<TChat extends HistoryChat>(
   store: ConversationStore = createConversationStore()
 ) {
   const current = shallowRef<Conversation | null>(null)
+  const activeChat = shallowRef<TChat | null>(null)
   const messages = shallowRef<UIMessage[]>([])
   const conversations = ref<ConversationMeta[]>([])
   const readOnly = ref(false)
@@ -35,6 +36,15 @@ export function createConversationHistory<TChat extends HistoryChat>(
   let owner: WeakRef<ChatDocumentEditor> | null = null
   let operation: Promise<unknown> = Promise.resolve()
   const session = createHistorySession(() => runtime.resetChat())
+  const background = new Map<
+    string,
+    {
+      chat: TChat
+      snapshot: typeof current
+      session: ReturnType<typeof createHistorySession>
+      flush: () => Promise<void>
+    }
+  >()
   const { flush, storageError } = createHistoryPersistence({
     store,
     current,
@@ -63,9 +73,82 @@ export function createConversationHistory<TChat extends HistoryChat>(
   async function refresh() {
     conversations.value = await store.list()
   }
-  function detach() {
+  async function detach() {
+    await session.detach(flush)
+    activeChat.value = null
     chatEnded.value = false
-    return session.detach(flush)
+  }
+
+  async function leaveConversation() {
+    const chat = activeChat.value
+    const conversation = current.value
+    if (
+      !runtime.restoreDirectChat ||
+      owner?.deref() !== runtime.getEditor() ||
+      !chat ||
+      !conversation ||
+      readOnly.value ||
+      conversation.backend !== 'direct' ||
+      (chat.status !== 'submitted' && chat.status !== 'streaming')
+    )
+      return detach()
+
+    // Snapshot while the original conversation still owns the foreground save and selection.
+    await flush()
+    await runtime.resetChat()
+    const snapshot = shallowRef(current.value)
+    const parked = createHistorySession(async () => undefined)
+    const persistence = createHistoryPersistence({
+      store,
+      current: snapshot,
+      messages: shallowRef([]),
+      readOnly: ref(false),
+      select: false,
+      refresh,
+      content: () => ({
+        messages: chat.messages,
+        interrupted:
+          parked.wasInterrupted || chat.status === 'submitted' || chat.status === 'streaming'
+      })
+    })
+    parked.restoreInterrupted(session.wasInterrupted)
+    parked.attach(chat, persistence.flush)
+    background.set(conversation.id, { chat, snapshot, session: parked, flush: persistence.flush })
+    session.release()
+    activeChat.value = null
+    chatEnded.value = false
+  }
+
+  async function stopBackground(id: string) {
+    const parked = background.get(id)
+    if (!parked) return
+    await parked.session.detach(parked.flush)
+    background.delete(id)
+  }
+
+  async function stopBackgroundChats() {
+    await Promise.all([...background.keys()].map(stopBackground))
+  }
+
+  async function restoreBackground(id: string) {
+    const parked = background.get(id)
+    if (!parked) return
+    // A background write cannot mark itself selected or race a resumed writer.
+    parked.session.release()
+    try {
+      await parked.flush()
+      const snapshot = parked.snapshot.value
+      if (!snapshot) throw new Error('Missing saved conversation for a running reply')
+      await activate(snapshot)
+    } catch (error) {
+      parked.session.attach(parked.chat, parked.flush)
+      throw error
+    }
+    session.restoreInterrupted(parked.session.wasInterrupted)
+    runtime.restoreDirectChat?.(parked.chat)
+    session.attach(parked.chat, flush)
+    activeChat.value = parked.chat
+    background.delete(id)
   }
 
   async function activate(conversation: Conversation) {
@@ -112,6 +195,7 @@ export function createConversationHistory<TChat extends HistoryChat>(
 
   async function reassignDocument(editor: ChatDocumentEditor, documentId: string) {
     if (!current.value) return
+    await stopBackgroundChats()
     await flush()
     await store.reassignDocument(current.value.documentId, documentId, editor.state.documentName)
     current.value = { ...current.value, documentId, documentName: editor.state.documentName }
@@ -122,12 +206,13 @@ export function createConversationHistory<TChat extends HistoryChat>(
     const editor = runtime.getEditor()
     const documentId = await resolveChatDocumentId(editor, store)
     if (isIdentityChange(editor, documentId)) await reassignDocument(editor, documentId)
-    if (current.value?.documentId === documentId) {
+    if (current.value?.documentId === documentId && owner?.deref() === editor) {
       readOnly.value = false
       owner = new WeakRef(editor)
       ownerRecoveryId = editor.getRecoveryId()
       return
     }
+    await stopBackgroundChats()
     await detach()
     const id = await store.getSelected(documentId)
     const conversation = id ? await store.read(id) : null
@@ -204,6 +289,7 @@ export function createConversationHistory<TChat extends HistoryChat>(
       }
       if (!next) return null
       session.attach(next, flush)
+      activeChat.value = next
       // An empty draft may predate the provider selection, for example after initial setup.
       if (conversation && !messages.value.length) {
         current.value = { ...conversation, backend, profileId }
@@ -219,16 +305,25 @@ export function createConversationHistory<TChat extends HistoryChat>(
   }
   function newChat() {
     return serialize(async () => {
-      await detach()
+      await leaveConversation()
       await createDraft()
     })
   }
   function open(id: string) {
     return serialize(async () => {
       if (current.value?.id === id) return
-      await detach()
+      if (background.has(id)) {
+        if (owner?.deref() === runtime.getEditor()) {
+          await leaveConversation()
+          await restoreBackground(id)
+          return
+        }
+        await stopBackground(id)
+      }
       const conversation = await store.read(id)
-      if (conversation) await activate(conversation)
+      if (!conversation) return
+      await leaveConversation()
+      await activate(conversation)
     })
   }
   function rename(id: string, title: string) {
@@ -237,7 +332,16 @@ export function createConversationHistory<TChat extends HistoryChat>(
         current.value = { ...current.value, title: title.trim(), titleSource: 'manual' }
         await flush()
       }
+      const parked = background.get(id)
       await store.rename(id, title)
+      if (parked?.snapshot.value && title.trim()) {
+        parked.snapshot.value = {
+          ...parked.snapshot.value,
+          title: title.trim(),
+          titleSource: 'manual'
+        }
+        await parked.flush()
+      }
       if (current.value?.id === id && title.trim())
         current.value = { ...current.value, title: title.trim(), titleSource: 'manual' }
       await refresh()
@@ -250,13 +354,28 @@ export function createConversationHistory<TChat extends HistoryChat>(
         current.value = null
         messages.value = []
       }
+      await stopBackground(id)
       await store.remove(id)
       if (!current.value) await createDraft()
       await refresh()
     })
   }
 
+  function closeEditor(editor: ChatDocumentEditor) {
+    return serialize(async () => {
+      if (owner?.deref() !== editor) return
+      await stopBackgroundChats()
+      await detach()
+      current.value = null
+      messages.value = []
+      owner = null
+      ownerRecoveryId = null
+    })
+  }
+
   return {
+    activeChat,
+    closeEditor,
     current,
     messages,
     conversations,

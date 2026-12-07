@@ -112,15 +112,12 @@ export function createChatSessionManager({
   let acpTransportInstance: { destroy(): Promise<void> } | null = null
   let harnessTransportInstance: { stop(): Promise<void> } | null = null
   let overrideTransport: (() => ChatTransport<UIMessage>) | null = null
-  let activeProviderError: unknown = null
+  const chatFailures = new WeakMap<Chat<UIMessage>, AIChatFailure>()
   const runRecorder = createRunRecorder(createTraceStore())
-
-  function captureProviderError(error: unknown): void {
-    activeProviderError ??= error
-  }
 
   function handleChatFinish(
     context: AIDiagnosticContext,
+    provider: AIProviderID,
     {
       finishReason,
       isAbort,
@@ -136,12 +133,12 @@ export function createChatSessionManager({
     if (isAbort) recordChatStopped(context)
     else if (!isDisconnect && !isError) {
       recordChatCompleted({ finishReason: finishReason ?? null }, context)
-      trackUsage({ name: 'ai_reply_finished', provider: providerID.value })
+      trackUsage({ name: 'ai_reply_finished', provider })
     }
   }
 
   function clearFailure(): void {
-    activeProviderError = null
+    if (chat) chatFailures.delete(chat)
     failure.value = null
   }
 
@@ -232,7 +229,9 @@ export function createChatSessionManager({
   async function createTransport(
     store: EditorStore,
     diagnosticContext: AIDiagnosticContext,
-    onRun: (run: Run) => void
+    onRun: (run: Run) => void,
+    onError: (error: unknown) => void,
+    isForeground: () => boolean
   ) {
     if (overrideTransport) return overrideTransport()
 
@@ -254,11 +253,11 @@ export function createChatSessionManager({
       minReasoningEffort: runtime.minReasoningEffort,
       maxOutputTokens: runtime.role.profile.maxOutputTokens,
       thinkingLevel: () => chatThinkingLevel.value,
-      onError: captureProviderError,
+      onError,
       onRun,
       diagnosticContext,
       recorder: runRecorder,
-      yieldWhen: hasSteeringMessage
+      yieldWhen: () => isForeground() && hasSteeringMessage()
     })
   }
 
@@ -281,7 +280,7 @@ export function createChatSessionManager({
       // Failures belong to the provider this chat was created for, even if the profile changes.
       const chatProviderID = providerID.value
       let transport: ChatTransport<UIMessage>
-      let owningChat: Chat<UIMessage> | undefined
+      let providerError: unknown
       // An ACP or Pi chat's tool calls show as an agent of that kind (`src/app/automation/agents.ts`).
       let agentKind: 'acp' | 'harness' | null = null
       if (isACPProvider.value) {
@@ -296,13 +295,22 @@ export function createChatSessionManager({
         agentKind = 'harness'
         transport = await createActiveHarnessTransport(sessionId, diagnosticContext)
       } else {
-        transport = await createTransport(store, diagnosticContext, (run) => {
-          if (owningChat) rememberChatRun(owningChat, run)
-        })
+        transport = await createTransport(
+          store,
+          diagnosticContext,
+          (run) => {
+            rememberChatRun(created, run)
+          },
+          (error) => {
+            providerError ??= error
+          },
+          () => chat === created
+        )
       }
       const created: Chat<UIMessage> = new Chat<UIMessage>({
         transport: {
           sendMessages: (options) => {
+            providerError = undefined
             diagnosticContext.runId = crypto.randomUUID()
             return transport.sendMessages(options)
           },
@@ -310,26 +318,28 @@ export function createChatSessionManager({
         },
         messages,
         onError: (error) => {
-          const reportedError = activeProviderError ?? error
-          activeProviderError = null
+          const reportedError = providerError ?? error
+          providerError = undefined
           const signInOnly = AI_PROVIDERS.some(
             (provider) => provider.id === chatProviderID && provider.signInOnly
           )
           const classified = classifyAIChatError(reportedError, { signInOnly })
           const refusal =
             chatProviderID === OPENPENCIL_AI_PROVIDER ? cloudCreditRefusal(reportedError) : null
-          failure.value = refusal
+          const nextFailure: AIChatFailure = refusal
             ? {
                 ...classified,
                 reason: 'cloud-credits-exhausted',
                 resetsAt: refusal.resetsAt ?? undefined
               }
             : classified
+          chatFailures.set(created, nextFailure)
+          if (chat === created) failure.value = nextFailure
           const { errorName, errorCode, message, stack } = diagnosticErrorDetails(reportedError)
           recordChatFailed({ errorName, errorCode, message, stack }, diagnosticContext)
         },
         onFinish: (event) => {
-          handleChatFinish(diagnosticContext, event)
+          handleChatFinish(diagnosticContext, chatProviderID, event)
           // The reply is over, however it ended; its agent rests instead of waiting it out.
           if (agentKind === 'harness') restAgents(agentKind)
           if (event.isAbort || event.isDisconnect || event.isError) {
@@ -337,7 +347,6 @@ export function createChatSessionManager({
           }
         }
       })
-      owningChat = created
       chat = created
       currentChatStore = store
       transportDirty = false
@@ -354,10 +363,26 @@ export function createChatSessionManager({
     transportDirty = false
   }
 
+  function restoreDirectChat(restored: Chat<UIMessage>) {
+    chat = restored
+    currentChatStore = getActiveEditorStore()
+    failure.value = chatFailures.get(restored) ?? null
+    // Re-resolve the provider when the next turn is actually sent.
+    transportDirty = true
+  }
+
   function setOverrideTransport(factory: (() => ChatTransport<UIMessage>) | null) {
     overrideTransport = factory
     markTransportDirty()
   }
 
-  return { ensureChat, resetChat, markTransportDirty, setOverrideTransport, failure, clearFailure }
+  return {
+    ensureChat,
+    resetChat,
+    restoreDirectChat,
+    markTransportDirty,
+    setOverrideTransport,
+    failure,
+    clearFailure
+  }
 }

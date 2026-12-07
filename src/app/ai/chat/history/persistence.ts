@@ -9,6 +9,7 @@ interface PersistenceOptions {
   current: Ref<Conversation | null>
   messages: Ref<UIMessage[]>
   readOnly: Ref<boolean>
+  select?: boolean
   content(): { messages: UIMessage[]; interrupted: boolean }
   refresh(): Promise<void>
 }
@@ -39,7 +40,7 @@ export function createHistoryPersistence(options: PersistenceOptions) {
       .catch(() => undefined)
       .then(async () => {
         await options.store.write(snapshot)
-        await options.store.select(snapshot.documentId, snapshot.id)
+        if (options.select !== false) await options.store.select(snapshot.documentId, snapshot.id)
         storageError.value = false
         await options.refresh()
         return undefined

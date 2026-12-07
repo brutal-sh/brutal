@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
 import { ACP_AGENTS, IS_BROWSER } from '@open-pencil/core/constants'
 import type { AIProviderID } from '@open-pencil/core/constants'
@@ -33,6 +33,7 @@ import {
   setUnsplashKey,
   setRememberCredentials
 } from '@/app/settings/credentials/media'
+import { activeTab as activeDocumentTab, getTabById } from '@/app/tabs'
 
 export type PropertiesTab = 'design' | 'code' | 'ai' | 'lint'
 
@@ -64,8 +65,15 @@ const history = createConversationHistory({
   getEditor: getActiveEditorStore,
   ensureChat: chatSession.ensureChat,
   resetChat: chatSession.resetChat,
+  restoreDirectChat: chatSession.restoreDirectChat,
   backend: () => backendForProvider(providerID.value),
   resumingAgent: () => resumingAgentForProvider(providerID.value)
+})
+
+watch(activeDocumentTab, (_tab, previous) => {
+  if (previous?.kind === 'document' && !getTabById(previous.id)) {
+    void history.closeEditor(previous.store).catch(() => undefined)
+  }
 })
 
 function canContinueWithProvider(provider: AIProviderID) {

@@ -41,25 +41,33 @@ export function createHistorySession(reset: () => Promise<void>) {
     }
   }
 
+  function release(): void {
+    generation++
+    stopWatch?.()
+    stopWatch = undefined
+    live = null
+  }
+
   async function detach(flush: () => Promise<void>): Promise<void> {
     interrupted ||= live?.status === 'submitted' || live?.status === 'streaming'
     await live?.stop()
     await flush()
-    generation++
-    stopWatch?.()
-    stopWatch = undefined
     await reset()
-    live = null
+    release()
   }
 
   return {
     attach,
     detach,
+    release,
     get chat() {
       return live
     },
     get interrupted() {
       return interrupted || live?.status === 'submitted' || live?.status === 'streaming'
+    },
+    get wasInterrupted() {
+      return interrupted
     },
     restoreInterrupted(value: boolean) {
       interrupted = value

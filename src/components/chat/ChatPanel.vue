@@ -34,6 +34,7 @@ import {
   type AIModelProfileId
 } from '@/app/ai/models'
 import { openAISetup } from '@/app/ai/models/settings/onboarding/dialog'
+import { runForChat } from '@/app/ai/reply/run'
 import { didHitStepLimit } from '@/app/ai/tools'
 import { cloudBillingURL } from '@/app/cloud/integration'
 import { getActiveEditorStore, useEditorStore } from '@/app/editor/active-store'
@@ -177,9 +178,15 @@ async function submitMessage(message: ChatSubmission) {
   } else for (const image of message.images) revokeImagePreviewURL(image.previewURL)
 }
 // Restoring local history must not open a provider connection or read credentials.
-void history.initialize().catch(() => {
-  toast.error(ai.value.chatHistoryFailed)
-})
+void history
+  .initialize()
+  .then(() => {
+    if (!viewClosed && viewGeneration === 0) chat.value = history.activeChat.value
+    return undefined
+  })
+  .catch(() => {
+    toast.error(ai.value.chatHistoryFailed)
+  })
 
 const messages = computed(() => chat.value?.messages ?? history.messages.value)
 const transcript = computed(() => {
@@ -213,7 +220,6 @@ async function historyAction(action: () => Promise<unknown>, revealChat = false)
   submission.cancel()
   queueHeld = true
   try {
-    await chat.value?.stop()
     await action()
     switched = true
   } catch {
@@ -224,8 +230,8 @@ async function historyAction(action: () => Promise<unknown>, revealChat = false)
       // Waiting messages belong to the conversation that was left, which a switch failing part
       // way, after it opened another, has left too; a switch that failed before keeps them.
       if (switched || history.current.value?.id !== left) {
-        chat.value = null
         clearQueuedMessages()
+        chat.value = history.activeChat.value
         if (switched && revealChat && activePanel === 'chat-history') void revealConversation()
       } else if (status.value === 'ready') {
         // The stopped reply may have ended while the switch held the queue, which then waits
@@ -428,7 +434,8 @@ const showContinue = computed(() => {
   if (status.value !== 'ready') return false
   if (messages.value.length === 0) return false
   const last = messages.value[messages.value.length - 1]
-  return last.role === 'assistant' && didHitStepLimit()
+  const run = chat.value ? runForChat(chat.value) : undefined
+  return last.role === 'assistant' && (run?.hitLimit() ?? didHitStepLimit())
 })
 
 // Asking again clears the failure, and its notice goes with it.
@@ -483,8 +490,11 @@ watch(
       return
     }
     // A page switch keeps the document and its conversation, so a running chat stays attached.
-    if (generation === viewGeneration && history.current.value?.id !== conversationId) {
-      chat.value = null
+    if (
+      generation === viewGeneration &&
+      (tabId !== previousTabId || history.current.value?.id !== conversationId)
+    ) {
+      chat.value = history.activeChat.value
     }
   }
 )

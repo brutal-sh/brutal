@@ -124,11 +124,11 @@ const rectangle = {
 
 test('overlapping direct replies edit their own pages and account for their own steps', async () => {
   await withStore(async (store, { a, b }) => {
-    const started = createDeferred<void>()
-    const release = createDeferred<void>()
+    const started = createDeferred<undefined>()
+    const release = createDeferred<undefined>()
     const first = runMessage(store, [
       async () => {
-        started.resolve()
+        started.resolve(undefined)
         await release.promise
       },
       rectangle
@@ -145,7 +145,7 @@ test('overlapping direct replies edit their own pages and account for their own 
       expect(firstRun.currentSteps).toBe(0)
       expect(firstRun.active).toBe(true)
       const agentsAfterSecond = presenceOf(store).agents.value.map(({ status }) => status)
-      release.resolve()
+      release.resolve(undefined)
       await first
       expect(store.graph.getChildren(a).map(({ x }) => x)).toEqual([0])
       expect(store.graph.getChildren(b).map(({ x }) => x)).toEqual([40])
@@ -155,7 +155,7 @@ test('overlapping direct replies edit their own pages and account for their own 
       expect(agentsAfterSecond).toEqual(['thinking'])
       expect(presenceOf(store).agents.value[0]?.status).toBe('idle')
     } finally {
-      release.resolve()
+      release.resolve(undefined)
       await first
     }
   })

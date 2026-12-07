@@ -84,3 +84,70 @@ test('saved transcripts remain readable after reload without provider setup', as
   await expect(chat.userMessage()).toContainText('A durable conversation')
   await expect(chat.assistantMessage()).toBeVisible()
 })
+
+test('switching running direct chats retains both replies and stops only the selected chat', async ({
+  configuredChat: chat,
+  page
+}) => {
+  await page.evaluate(() => {
+    const setTransport = window.openPencil?.setChatTransport
+    if (!setTransport) throw new Error('Chat transport unavailable')
+    const active = new Set<string>()
+    const record = () => {
+      document.documentElement.dataset.activeTestReplies = [...active].sort().join(',')
+    }
+    setTransport(() => ({
+      async sendMessages({ messages, abortSignal }) {
+        const part = messages.at(-1)?.parts.find((candidate) => candidate.type === 'text')
+        const text = part?.type === 'text' ? part.text : ''
+        return new ReadableStream({
+          start(controller) {
+            active.add(text)
+            record()
+            controller.enqueue({ type: 'text-start', id: text })
+            controller.enqueue({ type: 'text-delta', id: text, delta: 'Holding ' + text })
+            abortSignal?.addEventListener(
+              'abort',
+              () => {
+                active.delete(text)
+                record()
+                controller.close()
+              },
+              { once: true }
+            )
+          }
+        })
+      },
+      async reconnectToStream() {
+        return null
+      }
+    }))
+  })
+
+  const receipts = page.locator('html')
+  const stop = page.getByTestId('chat-stop-button')
+  await chat.submit('First reply')
+  await expect(receipts).toHaveAttribute('data-active-test-replies', 'First reply')
+  await expect(chat.assistantMessage()).toContainText('Holding First reply')
+
+  await page.getByRole('button', { name: 'New chat', exact: true }).first().click()
+  await expect(chat.userMessage()).toHaveCount(0)
+  await chat.submit('Second reply')
+  await expect(chat.assistantMessage()).toContainText('Holding Second reply')
+  await expect(receipts).toHaveAttribute('data-active-test-replies', 'First reply,Second reply')
+
+  await stop.click()
+  await expect(receipts).toHaveAttribute('data-active-test-replies', 'First reply')
+  await page.getByRole('tab', { name: 'Chat history', exact: true }).click()
+  const history = page.getByRole('tabpanel', { name: 'Chat history', exact: true })
+  await history.getByRole('button', { name: 'First reply', exact: true }).click()
+  await expect(chat.assistantMessage()).toContainText('Holding First reply')
+  await expect(stop).toBeVisible()
+  await page.locator('[data-slot="tab-item"]').first().hover()
+  await page
+    .locator('[data-slot="tab-item"]')
+    .first()
+    .getByRole('button', { name: /Close/ })
+    .click()
+  await expect(receipts).toHaveAttribute('data-active-test-replies', '')
+})
