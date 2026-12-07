@@ -204,6 +204,39 @@ export function writeInstance(
     return false
   }
 
+  function matchChild(
+    owner: SceneNode,
+    copy: SceneNode,
+    original: SceneNode,
+    definition: SceneNode
+  ) {
+    const replaced = hasInstanceOverride(
+      owner.instanceOverrides,
+      owner.id,
+      copy.id,
+      INSTANCE_SUBTREE_REPLACEMENT
+    )
+    if (!copiesSource(owner, copy, original) || (!replaced && copy.type !== original.type)) {
+      add(
+        copy,
+        'children',
+        'Instance reordering, replacement or component swaps are not supported.'
+      )
+      return undefined
+    }
+    const defined =
+      instanceLayerOrigin(graph, original, (layer) => isLocalInstanceReplacement(graph, layer)) ??
+      definition
+    return { defined, replaced }
+  }
+
+  function contentDefinition(original: SceneNode, definition: SceneNode): SceneNode {
+    if (!slotPropertyId(definition, graph)) return definition
+    return (
+      instanceLayerOrigin(graph, original, (layer) => ownsSlotContent(graph, layer)) ?? definition
+    )
+  }
+
   function children(
     from: SceneNode,
     to: SceneNode,
@@ -222,23 +255,9 @@ export function writeInstance(
     }
     for (const [index, original] of originals.entries()) {
       const copy = copies[index]
-      const replaced = hasInstanceOverride(
-        owner.instanceOverrides,
-        owner.id,
-        copy.id,
-        INSTANCE_SUBTREE_REPLACEMENT
-      )
-      if (!copiesSource(owner, copy, original) || (!replaced && copy.type !== original.type)) {
-        add(
-          copy,
-          'children',
-          'Instance reordering, replacement or component swaps are not supported.'
-        )
-        continue
-      }
-      const defined =
-        instanceLayerOrigin(graph, original, (layer) => isLocalInstanceReplacement(graph, layer)) ??
-        definitions[index]
+      const matched = matchChild(owner, copy, original, definitions[index])
+      if (!matched) continue
+      const { defined, replaced } = matched
       const key = `${prefix}${sourceLayerId(defined)}`
       const at = `${path}/descendants/${key}`
       if (replaced) {
@@ -279,12 +298,8 @@ export function writeInstance(
           original,
           `${key}/`
         )
-      } else {
-        const content = slotPropertyId(defined, graph)
-          ? instanceLayerOrigin(graph, original, (layer) => ownsSlotContent(graph, layer))
-          : undefined
-        children(original, copy, content ?? defined, owner, sourceOwner, prefix)
-      }
+      } else
+        children(original, copy, contentDefinition(original, defined), owner, sourceOwner, prefix)
     }
   }
   if (ownsInstanceChildren(instance) || ownsSlotContent(graph, instance)) {
