@@ -7,7 +7,7 @@ import type { DragState } from '#vue/shared/input/types'
 
 type NodeEditMethods = Partial<{ enterNodeEditMode: (nodeId: string) => void }>
 type GetCoords = (e: MouseEvent) => { cx: number; cy: number }
-type HitTest = (cx: number, cy: number, deep: boolean) => SceneNode | null
+type HitTest = (cx: number, cy: number, deep: boolean, includeLocked?: boolean) => SceneNode | null
 type SetDrag = (drag: DragState) => void
 
 type TextEditInputOptions = {
@@ -51,7 +51,7 @@ export function createTextEditInput(options: TextEditInputOptions) {
     const localY = cy - abs.y
     if (localX < 0 || localY < 0 || localX > editNode.width || localY > editNode.height) {
       editor.commitTextEdit()
-      const hit = hitTestInScope(cx, cy, true)
+      const hit = hitTestInScope(cx, cy, true, false)
       if (hit?.type === 'TEXT' && hit.id !== editNode.id) {
         startTextEditingAt(hit, cx, cy)
         return true
@@ -137,7 +137,7 @@ export function createTextEditInput(options: TextEditInputOptions) {
       !selectedNode ||
       !selectedId ||
       !editor.graph.isContainer(selectedId) ||
-      selectedNode.locked
+      editor.graph.isLockedInTree(selectedId)
     ) {
       return false
     }
@@ -161,7 +161,7 @@ export function createTextEditInput(options: TextEditInputOptions) {
       editor.state.selectedIds.size === 1 ? [...editor.state.selectedIds][0] : undefined
     if (handleContainerDoubleClick(selectedId, cx, cy)) return
 
-    const found = hitTestInScope(cx, cy, true)
+    const found = hitTestInScope(cx, cy, true, false)
     if (!found) return
     // A generated frame's sublayers are edited through the frame.
     const hit = generatedFrameOwner(editor.graph, found) ?? found

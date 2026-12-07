@@ -5,20 +5,9 @@ import { duplicateAndDrag } from '#vue/shared/input/duplicate-drag'
 import { collectFlowDrags } from '#vue/shared/input/flow-reorder'
 import type { DragState } from '#vue/shared/input/types'
 
-function isLockedInTree(id: string, editor: Editor) {
-  for (
-    let node = editor.graph.getNode(id);
-    node;
-    node = editor.graph.getNode(node.parentId ?? '')
-  ) {
-    if (node.locked) return true
-  }
-  return false
-}
-
 /** Whether nothing selected can move: locked layers, and layers inside locked ones, stay put. */
 export function selectionIsLocked(editor: Editor) {
-  return [...editor.state.selectedIds].every((id) => isLockedInTree(id, editor))
+  return [...editor.state.selectedIds].every((id) => editor.graph.isLockedInTree(id))
 }
 
 /**
@@ -27,7 +16,7 @@ export function selectionIsLocked(editor: Editor) {
  */
 export function pressesSelection(hit: SceneNode, cx: number, cy: number, editor: Editor) {
   return [...editor.state.selectedIds].some((id) => {
-    if (id === hit.id) return false
+    if (id === hit.id || editor.graph.isLockedInTree(id)) return false
     if (editor.graph.isDescendant(hit.id, id)) return true
     return editor.graph.isDescendant(id, hit.id) && editor.graph.isPointInNode(id, cx, cy)
   })
@@ -74,7 +63,7 @@ function joinsLayer(node: SceneNode) {
 function collectMoveOriginals(editor: Editor) {
   const originals = new Map<string, MovePlace>()
   for (const selectedId of editor.state.selectedIds) {
-    if (isLockedInTree(selectedId, editor)) continue
+    if (editor.graph.isLockedInTree(selectedId)) continue
     const id = autoLayoutMoveTarget(selectedId, editor)
     const node = editor.graph.getNode(id)
     if (node) {
