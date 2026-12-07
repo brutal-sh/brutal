@@ -68,13 +68,28 @@ function focusAddress() {
   addressField.value?.focus()
   addressField.value?.select()
 }
+function captureAddressFocus() {
+  const input = document.activeElement
+  if (!(input instanceof HTMLInputElement) || input.id !== inputId) return
+  const { selectionStart, selectionEnd, selectionDirection } = input
+  return async () => {
+    const active = document.activeElement
+    if (!input.isConnected || (active !== input && active !== document.body)) return
+    input.focus({ preventScroll: true })
+    // The usual focus handler selects the full address after its display updates.
+    await nextTick()
+    if (document.activeElement === input && selectionStart !== null && selectionEnd !== null) {
+      input.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? 'none')
+    }
+  }
+}
 watch(
   () => status?.failedUrl ?? status?.url,
   (url) => {
     if (url && document.activeElement?.id !== inputId) address.value = url
   }
 )
-defineExpose({ focusAddress })
+defineExpose({ focusAddress, captureAddressFocus })
 </script>
 
 <template>

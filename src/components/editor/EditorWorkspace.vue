@@ -179,6 +179,21 @@ const browserHost = computed(() => {
   if (isMobile.value) return compactBrowserTarget.value
   return expandedBrowser.value ? expandedBrowserTarget.value : browserTarget.value
 })
+let restoreBrowserAddressFocus: (() => Promise<void>) | undefined
+watch(
+  browserHost,
+  async (host) => {
+    restoreBrowserAddressFocus ??= browserControl.value?.captureAddressFocus()
+    if (!host || !restoreBrowserAddressFocus) return
+    // The target briefly disappears as the compact and split layouts replace one another.
+    await nextTick()
+    if (browserHost.value !== host) return
+    const restore = restoreBrowserAddressFocus
+    restoreBrowserAddressFocus = undefined
+    await restore?.()
+  },
+  { flush: 'sync' }
+)
 let browserWidth = 32
 let layoutRevision = 0
 watch(
