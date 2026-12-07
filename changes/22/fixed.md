@@ -1,0 +1,1 @@
+- Regular canvas clicks pass through locked layers so you can select the unlocked layers underneath.
