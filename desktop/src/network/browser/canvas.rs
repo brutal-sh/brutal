@@ -48,7 +48,11 @@ pub async fn canvas_browser_location(
     if location.loading {
         return Ok(None);
     }
-    let Some(url) = location.url else {
+    let url = location.url;
+    // A provisional failure can leave the old page visible. Use the same address Reload retries.
+    #[cfg(target_os = "macos")]
+    let url = canvas_navigation::failed_url(&view).await?.or(url);
+    let Some(url) = url else {
         return Ok(None);
     };
     #[cfg(target_os = "macos")]
