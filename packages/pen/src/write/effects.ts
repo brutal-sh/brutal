@@ -4,11 +4,17 @@ import { blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 
 import { penBlendMode } from '../paints'
 import type { PenEffect } from '../schema'
+import type { PenExportDiagnostic } from './diagnostics'
 
 export function writeEffects(
   node: SceneNode,
   path: string,
-  add: (node: SceneNode, path: string, message: string) => unknown
+  add: (
+    node: SceneNode,
+    path: string,
+    message: string,
+    supportedTarget?: PenExportDiagnostic['supportedTarget']
+  ) => unknown
 ): PenEffect[] {
   return node.effects.flatMap<PenEffect>((effect, index) => {
     const at = `${path}/${index}`
@@ -29,14 +35,20 @@ export function writeEffects(
         }
       ]
     }
+    const shadow = effect.type === 'DROP_SHADOW' || effect.type === 'INNER_SHADOW'
     if (effect.spread !== 0)
-      add(node, `${at}/spread`, 'Shadow spread is not supported by .pen 2.21.')
+      add(
+        node,
+        `${at}/spread`,
+        'Spread is not supported by .pen export.',
+        shadow ? 'brut' : undefined
+      )
     const blendMode = effect.blendMode ? penBlendMode(effect.blendMode) : undefined
     if (effect.blendMode && !blendMode)
       add(node, `${at}/blendMode`, `Effect blend mode ${effect.blendMode} is not supported.`)
     if (effect.showShadowBehindNode === false)
       add(node, `${at}/showShadowBehindNode`, 'Hidden shadows behind nodes are not supported.')
-    if (effect.type === 'DROP_SHADOW' || effect.type === 'INNER_SHADOW')
+    if (shadow)
       return [
         {
           type: 'shadow',

@@ -355,10 +355,30 @@ describe('bounded .pen writer', () => {
         if (error instanceof PenExportError) {
           expect(error.diagnostics[0].nodeId).toBe(node.id)
           expect(error.diagnostics[0].path).toStartWith('/children/0/')
-          expect(error.message).toContain('Keep the .fig original')
+          expect(error.message).toContain('Keep the original file')
         }
       }
       expect(node).toEqual(before)
     }
   )
+
+  test('points to a Brutal copy when shadow spread blocks Pen export', () => {
+    const graph = parseDocument(
+      [
+        {
+          id: 'legacy-shadow',
+          type: 'rectangle',
+          width: 40,
+          height: 30,
+          effect: { type: 'shadow', blur: 12, spread: 9, color: '#00000080' }
+        }
+      ],
+      { version: '2.6' }
+    )
+    expect(() => writePenFile(graph)).toThrow('Use Save As to save a new .brut copy')
+
+    graph.updateNode('legacy-shadow', { locked: true })
+    expect(() => writePenFile(graph)).toThrow('simplify a copy before exporting')
+    expect(() => writePenFile(graph)).not.toThrow('Use Save As to save a new .brut copy')
+  })
 })

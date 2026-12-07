@@ -20,18 +20,26 @@ export interface PenExportDiagnostic {
   nodeId?: string
   path: string
   message: string
+  supportedTarget?: 'brut'
 }
 
 export class PenExportError extends Error {
   readonly code = 'pen-export-loss'
   constructor(readonly diagnostics: readonly PenExportDiagnostic[]) {
+    const saveAsBrut =
+      diagnostics.length > 0 &&
+      diagnostics.every(({ supportedTarget }) => supportedTarget === 'brut')
+    const guidance = saveAsBrut
+      ? 'Keep the original file. Use Save As to save a new .brut copy with these features intact.'
+      : 'Keep the original file and simplify a copy before exporting.'
+    const details = diagnostics.slice(0, 8).map(({ path, message }) => `${path}: ${message}`)
+    if (diagnostics.length > 8) details.push(`…and ${diagnostics.length - 8} more.`)
     super(
-      `Cannot export this content to .pen without losing unsupported features:\n${diagnostics
-        .slice(0, 8)
-        .map((d) => `${d.path}: ${d.message}`)
-        .join(
-          '\n'
-        )}${diagnostics.length > 8 ? `\n…and ${diagnostics.length - 8} more.` : ''}\nKeep the .fig original, or simplify a copy before exporting.`
+      [
+        'Cannot export this content to .pen without losing unsupported features.',
+        guidance,
+        ...details
+      ].join('\n')
     )
     this.name = 'PenExportError'
   }

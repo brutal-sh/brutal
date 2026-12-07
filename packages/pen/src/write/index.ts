@@ -114,8 +114,18 @@ export function writePenDocument(
   const missingImports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryImports)
   const slots = createSlotWriter(graph, diagnostics)
   const variableContext = writeVariables(graph, diagnostics)
-  const add = (node: SceneNode, path: string, message: string) =>
-    diagnostics.push({ nodeId: node.id, path, message })
+  const add = (
+    node: SceneNode,
+    path: string,
+    message: string,
+    supportedTarget?: PenExportDiagnostic['supportedTarget']
+  ) =>
+    diagnostics.push({
+      nodeId: node.id,
+      path,
+      message,
+      ...(supportedTarget && { supportedTarget })
+    })
 
   const paints = (node: SceneNode, fills: SceneNode['fills'], path: string) =>
     writePaints(graph, fills, path, (at, message) => add(node, at, message), node, imageURL)
