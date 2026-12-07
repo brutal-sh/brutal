@@ -12,7 +12,7 @@ const siblingAddress = new URL('/view-03.html', address).href
 test('keeps canvas browser wake available when the parked capture is rejected', async ({
   page
 }) => {
-  const { actions, allowBackdropCapture, finishInitialLoad } = await openBrowserFixture(page)
+  const { actions, allowParkedFallbackCapture, finishInitialLoad } = await openBrowserFixture(page)
   finishInitialLoad()
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.evaluate(
@@ -86,7 +86,7 @@ test('keeps canvas browser wake available when the parked capture is rejected', 
         args &&
         typeof args === 'object' &&
         'frame' in args &&
-        args.frame === 'parked'
+        args.frame === 'parked-fallback'
     )
   await expect.poll(lastParkedCapture).toBeDefined()
   const parkedArgs = lastParkedCapture()?.args
@@ -98,7 +98,6 @@ test('keeps canvas browser wake available when the parked capture is rejected', 
     command: 'canvas_browser_action',
     args: expect.objectContaining({ session, action: 'focus' })
   }
-  allowBackdropCapture()
   const wakeStart = actions.length
   await resume.focus()
   await resume.press('Enter')
@@ -112,6 +111,7 @@ test('keeps canvas browser wake available when the parked capture is rejected', 
       args: expect.objectContaining({ session, frame: 'backdrop' })
     })
 
+  allowParkedFallbackCapture()
   await focusBrowserPair()
   const parkStart = actions.length
   await page.clock.fastForward(5_100)
@@ -119,10 +119,11 @@ test('keeps canvas browser wake available when the parked capture is rejected', 
     .poll(() => actions.slice(parkStart))
     .toContainEqual({
       command: 'canvas_browser_frame',
-      args: expect.objectContaining({ session, frame: 'parked' })
+      args: expect.objectContaining({ session, frame: 'parked-fallback' })
     })
   await expect(resume).toBeVisible()
-  await expect(resume.getByText('Resume browser', { exact: true })).toHaveCount(0)
+  await page.mouse.move(0, 0)
+  await expect(resume.getByText('Resume browser', { exact: true })).toHaveCSS('opacity', '0')
   const still = resume.locator('..').locator('img[src^="blob:"]')
   await expect(still).toBeVisible()
   await expect

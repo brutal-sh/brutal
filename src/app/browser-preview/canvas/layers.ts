@@ -324,7 +324,9 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
         throw reason
       }
     },
-    captureFrame: async (frame: 'backdrop' | 'parked' | 'attachment' = 'backdrop') => {
+    captureFrame: async (
+      frame: 'backdrop' | 'parked' | 'parked-fallback' | 'attachment' = 'backdrop'
+    ) => {
       if (disposed) throw new Error('The canvas browser closed.')
       if (localDocument) throw new Error('Local HTML previews do not retain captured frames.')
       // A slow capture must never delay hiding or closing the native view.

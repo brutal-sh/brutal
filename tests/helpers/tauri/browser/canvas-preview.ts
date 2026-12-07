@@ -18,6 +18,7 @@ export async function openBrowserFixture(
   const actions: { command: string; args: unknown }[] = []
   let holdInitialLoad = true
   let allowCanvasBackdrop = false
+  let allowParkedFallback = false
   let dockURL: string | null = null
   let canvasLocation: string | null = null
   let dockFailedURL: string | undefined
@@ -52,14 +53,10 @@ export async function openBrowserFixture(
     return null
   }
   function canvasFrame(args: unknown): true {
-    if (
-      allowCanvasBackdrop &&
-      args &&
-      typeof args === 'object' &&
-      'frame' in args &&
-      args.frame === 'backdrop'
-    )
-      return true
+    if (args && typeof args === 'object' && 'frame' in args) {
+      if (allowCanvasBackdrop && args.frame === 'backdrop') return true
+      if (allowParkedFallback && args.frame === 'parked-fallback') return true
+    }
     throw new Error('Capture unavailable')
   }
   async function completeCanvasPlacement() {
@@ -212,6 +209,9 @@ export async function openBrowserFixture(
     },
     allowBackdropCapture() {
       allowCanvasBackdrop = true
+    },
+    allowParkedFallbackCapture() {
+      allowParkedFallback = true
     },
     failDockNavigation(url: string) {
       dockFailedURL = url
