@@ -223,14 +223,20 @@ export async function openFileFromPath(path: string, options?: NativeOpenOptions
 }
 
 export async function reopenClosedTab(): Promise<void> {
+  let firstFailure: { path: string; error: unknown } | undefined
   await reopenClosedDocument(async ({ path, view }) => {
     try {
-      return await openLocalDocumentFromPath(path, { reselectIfDenied: true }, view)
+      const opened = await openLocalDocumentFromPath(path, { reselectIfDenied: true }, view)
+      return opened ? 'opened' : 'cancelled'
     } catch (error) {
-      reportOpenFileFailure(basename(path) || path, error)
-      return false
+      firstFailure ??= { path, error }
+      return 'failed'
     }
   })
+  if (firstFailure) {
+    const { path, error } = firstFailure
+    reportOpenFileFailure(basename(path) || path, error)
+  }
 }
 
 /** Focuses the tab already showing this path without touching the disk. */

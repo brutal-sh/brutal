@@ -1,0 +1,1 @@
+- Reopen the next available closed tab when a more recently closed file cannot be opened.

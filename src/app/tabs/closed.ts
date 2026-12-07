@@ -42,15 +42,21 @@ export function rememberClosedDocument(store: EditorStore): void {
 }
 
 export async function reopenClosedDocument(
-  open: (entry: ClosedDocument) => Promise<boolean>
+  open: (entry: ClosedDocument) => Promise<'opened' | 'cancelled' | 'failed'>
 ): Promise<void> {
-  const entry = closedDocuments.at(-1)
-  if (reopening || !entry) return
+  if (reopening) return
   reopening = true
   try {
-    if (!(await open(entry))) return
-    const index = closedDocuments.indexOf(entry)
-    if (index !== -1) closedDocuments.splice(index, 1)
+    for (const entry of closedDocuments.toReversed()) {
+      if (!closedDocuments.includes(entry)) continue
+      const result = await open(entry)
+      if (result === 'failed') continue
+      if (result === 'opened') {
+        const index = closedDocuments.indexOf(entry)
+        if (index !== -1) closedDocuments.splice(index, 1)
+      }
+      return
+    }
   } finally {
     reopening = false
   }
