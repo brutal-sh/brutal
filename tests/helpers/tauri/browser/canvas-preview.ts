@@ -15,6 +15,7 @@ export async function openBrowserFixture(
   await mockOfficialCloudDiscovery(page)
   const actions: { command: string; args: unknown }[] = []
   let holdInitialLoad = true
+  let allowCanvasBackdrop = false
   let dockURL: string | null = null
   let dockNavigationFailed = false
   function dockCall(command: string, args: unknown) {
@@ -43,6 +44,17 @@ export async function openBrowserFixture(
       }
     return null
   }
+  function canvasFrame(args: unknown): true {
+    if (
+      allowCanvasBackdrop &&
+      args &&
+      typeof args === 'object' &&
+      'frame' in args &&
+      args.frame === 'backdrop'
+    )
+      return true
+    throw new Error('Capture unavailable')
+  }
   await page.exposeBinding('ownedNativeBrowserCall', (_, command: string, args: unknown) => {
     actions.push({ command, args })
     if (command === 'take_pending_open') return { queued: [], interrupted: [] }
@@ -50,7 +62,7 @@ export async function openBrowserFixture(
       return []
     if (command === 'credential_status') return 'missing'
     if (command === 'plugin:event|listen') return 1
-    if (command === 'canvas_browser_frame') throw new Error('Capture unavailable')
+    if (command === 'canvas_browser_frame') return canvasFrame(args)
     if (command === 'browser_preview_choose_document_html') return confirmLocalHTML?.()
     if (command === 'canvas_browser_sync') return !holdInitialLoad
     if (
@@ -115,7 +127,7 @@ export async function openBrowserFixture(
           }
         ) {
           const result = await record(command, args)
-          if (command === 'browser_preview_backdrop') {
+          if (command === 'browser_preview_backdrop' || command === 'canvas_browser_frame') {
             const png =
               'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEAQH/69cbGAAAAABJRU5ErkJggg=='
             return (await fetch(png)).arrayBuffer()
@@ -156,6 +168,9 @@ export async function openBrowserFixture(
   }
   return {
     actions,
+    allowBackdropCapture() {
+      allowCanvasBackdrop = true
+    },
     failDockNavigation() {
       dockNavigationFailed = true
     },
