@@ -58,6 +58,50 @@ async function readPreparedPage(page: Page) {
   return validateExtractedPage(prepared, requestId, page.url())
 }
 
+test('preserves the propagated body color below a short page in editable import', async ({
+  page
+}) => {
+  const result = await readFixture(
+    page,
+    '<style>body{margin:0;background:#234b6b}</style><main>Compact import QA</main>'
+  )
+  expect(result.background).toBe('rgb(35, 75, 107)')
+  const body = result.nodes.find(({ tag }) => tag === 'body')
+  expect(body?.style['background-color']).toBe('rgba(0, 0, 0, 0)')
+  expect(body?.box.height).toBeLessThan(result.height)
+  const { graph, root } = extractedPageToGraph(result)
+  const codec = createCanvasKitRasterCodec(await initCanvasKit())
+  const bytes = await headlessRenderNodes(graph, graph.getPages()[0].id, [root.id], { scale: 1 })
+  const imported = bytes && codec.decode(bytes)
+  if (!imported) throw new Error('Could not read the imported page pixels')
+  const index = ((imported.height - 4) * imported.width + 4) * 4
+  expect(Array.from(imported.data.subarray(index, index + 4))).toEqual([35, 75, 107, 255])
+})
+
+test('keeps independent root and body paint when body color does not propagate', async ({
+  page
+}) => {
+  const translucentBody = 'body{margin:0;background:rgba(35,75,107,.5)}'
+  for (const [css, background] of [
+    ['html{background:#242136}', 'rgb(36, 33, 54)'],
+    ['body{contain:paint}', 'rgb(255, 255, 255)']
+  ]) {
+    const result = await readFixture(
+      page,
+      `<style>${translucentBody}${css}</style><main>Page</main>`
+    )
+    expect(result.background).toBe(background)
+    expect(result.nodes.find(({ tag }) => tag === 'body')?.style['background-color']).toBe(
+      'rgba(35, 75, 107, 0.5)'
+    )
+  }
+  const result = await readFixture(page, `<style>${translucentBody}</style><main>Page</main>`)
+  expect(result.background).toBe('rgba(35, 75, 107, 0.5)')
+  expect(result.nodes.find(({ tag }) => tag === 'body')?.style['background-color']).toBe(
+    'rgba(0, 0, 0, 0)'
+  )
+})
+
 test('imports what browsers paint when disclosure content and accessibility text are hidden', async ({
   page
 }) => {

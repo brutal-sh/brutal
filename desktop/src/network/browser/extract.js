@@ -8,6 +8,8 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   const imageSlots = []
   const gridDecorations = new WeakMap()
   const rectangularClips = new WeakSet()
+  const transparentBackground = 'rgba(0, 0, 0, 0)'
+  let propagatedBodyColor = null
   let origin = { x: 0, y: 0 }
   const diagnostics = []
   const nodes = []
@@ -39,6 +41,21 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   const boxOf = (rect) => ({ x: rect.x + scrollX - origin.x, y: rect.y + scrollY - origin.y,
     width: rect.width, height: rect.height })
   const styleOf = (style) => Object.fromEntries(properties.map((key) => [key, style.getPropertyValue(key)]))
+  function bodyCanvasColor(rootStyle, body, bodyStyle) {
+    if (document.documentElement.localName !== 'html' ||
+      document.documentElement.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
+      body.localName !== 'body' || body.parentElement !== document.documentElement ||
+      rootStyle.backgroundColor !== transparentBackground || rootStyle.backgroundImage !== 'none' ||
+      bodyStyle.backgroundColor === transparentBackground || bodyStyle.backgroundImage !== 'none')
+      return null
+    // Containment keeps the body's background on its own box.
+    if ([rootStyle, bodyStyle].some((style) => style.display === 'none' ||
+      style.contain !== 'none' ||
+      !['', 'visible'].includes(style.getPropertyValue('content-visibility')) ||
+      /(?:^|\s)(?:inline-)?size(?:\s|$)/.test(style.getPropertyValue('container-type'))))
+      return null
+    return bodyStyle.backgroundColor
+  }
   const standardFamilies = new Map()
   function macStandardFamily(locale) {
     if (standardFamilies.has(locale)) return standardFamilies.get(locale)
@@ -751,6 +768,9 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     const hasBox = rect.width > 0 && rect.height > 0
     if (hasBox) {
       const measuredStyle = background?.style ?? styleOf(style)
+      // The propagated paint belongs to the canvas and is painted only once.
+      if (propagatedBodyColor && node === document.body)
+        measuredStyle['background-color'] = transparentBackground
       if (videoScale !== null && videoScale !== 1) {
         for (const corner of corners) {
           const radius = `border-${corner}-radius`
@@ -809,6 +829,8 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     const height = selection ? Math.ceil(rect.height) : Math.max(innerHeight, document.documentElement.scrollHeight, document.body.scrollHeight)
     if (width < 1 || height < 1) throw new Error('The selected element has no visible bounds.')
     if (width > 32768 || height > 32768) throw new Error('This page exceeds the 32768-pixel import dimensions.')
+    const rootStyle = getComputedStyle(document.documentElement)
+    if (!selection) propagatedBodyColor = bodyCanvasColor(rootStyle, root, getComputedStyle(root))
     walk(root, null, root.tagName.toLowerCase(), 0)
     if (phase === 'prepare') {
       const images = []
@@ -845,7 +867,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       const poster = phase === 'finish' ? imageState.posters.get(node) : undefined
       layer.image = layer.tag === 'video' ? videoBytes(node, poster, style, path, box) : imageBytes(node, style, path, box)
     }
-    const background = getComputedStyle(document.documentElement).backgroundColor
+    const background = propagatedBodyColor ?? rootStyle.backgroundColor
     const orderedNodes = paintOrderedNodes()
     const manifest = {}
     if (rasterRegions.size && !diagnostics.length) {
@@ -861,7 +883,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       : document.title
     return { version: 1, requestId, url: location.href, title: title.slice(0, 256),
       width, height, viewportWidth: innerWidth, viewportHeight: innerHeight,
-      background: selection ? 'rgba(0, 0, 0, 0)' : background === 'rgba(0, 0, 0, 0)' ? 'rgb(255, 255, 255)' : background,
+      background: selection ? transparentBackground : background === transparentBackground ? 'rgb(255, 255, 255)' : background,
       nodes: orderedNodes, diagnostics, ...manifest }
   } catch (error) {
     return { requestId, error: error instanceof Error ? error.message : 'Page extraction failed.' }
