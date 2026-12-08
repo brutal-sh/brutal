@@ -41,8 +41,12 @@ impl SourceSyntax {
         matches!(self, Self::Jsx | Self::Tsx)
     }
 
-    pub(super) fn folds_source_lines(self, raw: &str) -> bool {
+    fn folds_source_lines(self, raw: &str) -> bool {
         self.is_jsx() && raw.contains(jsx::is_line_break)
+    }
+
+    pub(super) fn needs_context_check(self, raw: &str) -> bool {
+        !matches!(self, Self::Plain) && (raw.contains('&') || self.folds_source_lines(raw))
     }
 
     pub(super) fn is_source_line_break(self, ch: char) -> bool {
@@ -159,6 +163,8 @@ impl SourceSyntax {
                 '>' => "&gt;",
                 '{' => "&#123;",
                 '}' => "&#125;",
+                '\u{2028}' if self.is_jsx() => "&#8232;",
+                '\u{2029}' if self.is_jsx() => "&#8233;",
                 _ => {
                     encoded.push(ch);
                     continue;

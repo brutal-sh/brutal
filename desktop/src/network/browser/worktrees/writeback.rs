@@ -661,6 +661,22 @@ mod tests {
     }
 
     #[test]
+    fn markup_review_rejects_an_edit_that_forms_an_entity_at_its_boundary() {
+        let jsx = "const view = <><span>X</span><p>Read &Xcopy;</p></>;";
+        let (_, locations) = find_occurrences(jsx, "X", "", SourceSyntax::Tsx).unwrap();
+        assert_eq!(locations.len(), 1);
+        assert_eq!(
+            locations[0].1.after,
+            "const view = <><span></span><p>Read &Xcopy;</p></>;"
+        );
+        let html = "<p>Read &Xcopy;</p>";
+        assert!(find_occurrences(html, "X", "", SourceSyntax::Html).is_err());
+        let (replacement, _) =
+            find_occurrences(jsx, "X", "A\u{2028}B\u{2029}C", SourceSyntax::Tsx).unwrap();
+        assert_eq!(replacement, "A&#8232;B&#8233;C");
+    }
+
+    #[test]
     fn markup_review_rejects_non_rendered_text_and_partial_character_references() {
         let html = concat!(
             "<main data-label=\"Orchid\"><!-- Orchid -->",

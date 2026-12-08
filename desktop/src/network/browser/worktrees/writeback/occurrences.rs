@@ -37,10 +37,11 @@ pub(super) fn find_occurrences(
     let replacement = syntax.encode(after);
     let mut occurrences = Vec::new();
     let mut candidates = 0;
+    let mut changes_context = false;
     for span in syntax.text_ranges(source)? {
         let raw = &source[span.clone()];
         let run = syntax.decode(raw);
-        let folds_lines = syntax.folds_source_lines(raw);
+        let needs_context_check = syntax.needs_context_check(raw);
         let mut search_from = 0;
         while let Some(found) = run.text[search_from..].find(before) {
             let start = search_from + found;
@@ -57,11 +58,12 @@ pub(super) fn find_occurrences(
                 );
             }
             candidates += 1;
-            if folds_lines {
+            if needs_context_check {
                 let patched = [&raw[..first], &replacement, &raw[last..]].concat();
                 let expected = [&run.text[..start], after, &run.text[end..]].concat();
                 if syntax.decode(&patched).text != expected {
-                    // Dropping a whole line or changing its edge whitespace can affect nearby text.
+                    // A join can form a new entity or change how JSX folds nearby whitespace.
+                    changes_context = true;
                     continue;
                 }
             }
@@ -72,6 +74,12 @@ pub(super) fn find_occurrences(
         }
     }
     if occurrences.is_empty() {
+        if changes_context {
+            return Err(
+                "That edit would change nearby text. Edit the whole text region and review it again."
+                    .into(),
+            );
+        }
         return Err(
             "The original text does not appear in a literal text region of that file.".into(),
         );
