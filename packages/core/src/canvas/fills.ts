@@ -4,7 +4,11 @@ import type { SceneNode, SceneGraph, Fill } from '@open-pencil/scene-graph'
 import { invertGradientTransform } from '@open-pencil/scene-graph/gradient'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import type { Color, Rect, Vector } from '@open-pencil/scene-graph/primitives'
-import { fragmentShaderOf, shaderOfPaint } from '@open-pencil/scene-graph/shaders'
+import {
+  fragmentShaderOf,
+  nodeShaderFrameKey,
+  shaderOfPaint
+} from '@open-pencil/scene-graph/shaders'
 
 import { figmaBlendModeToSkia } from './blend'
 import { makeDiamondGradient } from './gradients/diamond'
@@ -438,6 +442,11 @@ function setImageShader(
   return true
 }
 
+function liveShaderFrame(r: SkiaRenderer, hash: string, nodeId: string) {
+  if (!r.liveImages.size) return undefined
+  return r.liveImages.get(nodeShaderFrameKey(hash, nodeId)) ?? r.liveImages.get(hash)
+}
+
 export function applyImageFill(
   r: SkiaRenderer,
   fill: Fill,
@@ -448,7 +457,7 @@ export function applyImageFill(
   const hash = fill.imageHash
   if (!hash)
     return fill.imageSource?.unavailable === 'invalid' && applyInvalidImagePattern(r, paint)
-  const live = r.liveImages.get(hash)
+  const live = liveShaderFrame(r, hash, node.id)
   if (live?.surface === r.surface) return setImageShader(r, fill, node, live.image, paint)
   const preview = r.viewportImageRendering
     ? // eslint-disable-next-line open-pencil/no-zoom-in-scene-drawing -- picks the preview resolution, not a size; preview mode draws the scene uncached on every frame.

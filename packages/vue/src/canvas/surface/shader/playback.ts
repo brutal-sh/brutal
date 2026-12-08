@@ -1,13 +1,16 @@
-import { useRafFn, watchThrottled } from '@vueuse/core'
+import { useEventListener, useRafFn, watchThrottled } from '@vueuse/core'
 import type { createRendererFromJSON } from 'shaders/core'
 import { onScopeDispose, watch } from 'vue'
 
 import type { Editor, EditorState } from '@open-pencil/core'
 import type { SkiaRenderer } from '@open-pencil/core/canvas'
-import type { Rect, Size } from '@open-pencil/scene-graph/primitives'
+import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
+import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
+import type { Rect, Size, Vector } from '@open-pencil/scene-graph/primitives'
 import {
   readShaderPaints,
   shaderOfPaint,
+  nodeShaderFrameKey,
   fragmentShaderOf,
   type ShaderPreset
 } from '@open-pencil/scene-graph/shaders'
@@ -42,6 +45,9 @@ interface Player {
     | ReturnType<typeof createFragmentRenderer>
     | null
   fragment: boolean
+  worldToLocal?: Mat3
+  pointer?: Vector
+  timed: boolean
   logicalSize: Size
   /** Whether it is on screen, the only time it draws. */
   visible: boolean
@@ -54,7 +60,27 @@ interface Player {
   elapsed: number
 }
 
+/** Bind input in logical shader coordinates. A stationary pointer-only fill can sleep. */
+function needsShaderFrame(player: Player, world: Vector | undefined, delta: number): boolean {
+  if (!player.worldToLocal) return true
+  const center = { x: player.logicalSize.width / 2, y: player.logicalSize.height / 2 }
+  const local = world && Matrix.mapPoint(player.worldToLocal, world)
+  const target = local ? { x: local.x, y: player.logicalSize.height - local.y } : center
+  const previous = player.pointer ?? center
+  const dx = previous.x - target.x
+  const dy = previous.y - target.y
+  if (player.drawnAt && !player.timed && dx === 0 && dy === 0) return false
+  // Pen eases a node's pointer in its own axes at five inverse seconds.
+  const decay = Math.exp(-5 * delta)
+  player.pointer =
+    Math.abs(dx) + Math.abs(dy) < 0.01
+      ? target
+      : { x: target.x + dx * decay, y: target.y + dy * decay }
+  return true
+}
+
 interface PageShader {
+  worldToLocal?: Mat3
   preset: ShaderPreset
   nodeIds: Set<string>
   /** Where the layers that paint it are, on the page. */
@@ -72,23 +98,28 @@ function shadersOnPage(editor: Editor, pageId: string, preview: boolean) {
       if (!shader || !paint.visible) continue
       const fragment = fragmentShaderOf(shader.preset)
       if (fragment && (fragment.error || !fragment.source.trim())) continue
-      if (!preview && (!fragment || !/@time\b/.test(fragment.source))) continue
-      const entry = found.get(shader.image) ?? {
+      const pointer = !!fragment && /@mouse\b/.test(fragment.source)
+      if (!preview && !pointer && (!fragment || !/@time\b/.test(fragment.source))) continue
+      const key = pointer ? nodeShaderFrameKey(shader.image, node.id) : shader.image
+      const entry = found.get(key) ?? {
+        worldToLocal: pointer
+          ? (Matrix.invert(getWorldMatrix(node, editor.graph)) ?? undefined)
+          : undefined,
         preset: shader.preset,
         nodeIds: new Set<string>(),
         bounds: [],
         size: { width: node.width, height: node.height }
       }
       entry.nodeIds.add(node.id)
-      entry.bounds.push(editor.graph.getAbsoluteBounds(node.id))
-      found.set(shader.image, entry)
+      entry.bounds.push(getAxisAlignedWorldBounds(node, editor.graph))
+      found.set(key, entry)
     }
   }
   return found
 }
 
 /**
- * Plays visible shader paints in preview and time-annotated GLSL in the ordinary editor.
+ * Plays visible shader paints in preview and time- or pointer-driven GLSL in the editor.
  * GPU frames replace their still image while preserving the canvas's masks and clipping;
  * offscreen shaders pause, and unsupported renderers retain their saved still frame.
  */
@@ -97,10 +128,32 @@ export function useShaderPlayback(options: {
   getRenderer: () => SkiaRenderer | null
   /** The view this canvas draws: its pan, zoom, page, and whether it previews. */
   getView: () => Pick<EditorState, 'panX' | 'panY' | 'zoom' | 'currentPageId' | 'play'>
+  getCanvas: () => HTMLCanvasElement | null
   getViewport: () => { width: number; height: number }
   markDirty: () => void
 }) {
   const { editor, getRenderer, getView, getViewport, markDirty } = options
+  let clientPointer: Vector | undefined
+  let waitingForPointer = false
+  useEventListener(
+    'pointermove',
+    (event: PointerEvent) => {
+      clientPointer = { x: event.clientX, y: event.clientY }
+      if (waitingForPointer) wake()
+    },
+    { passive: true }
+  )
+
+  function worldPointer(): Vector | undefined {
+    const canvas = options.getCanvas()
+    if (!clientPointer || !canvas) return undefined
+    const rect = canvas.getBoundingClientRect()
+    const { panX, panY, zoom } = getView()
+    return {
+      x: (clientPointer.x - rect.left - panX) / zoom,
+      y: (clientPointer.y - rect.top - panY) / zoom
+    }
+  }
   const frames = shaderFrames(editor)
   const players = new Map<string, Player>()
   /** Players starting at a new size beside the ones they replace, by image. */
@@ -121,6 +174,18 @@ export function useShaderPlayback(options: {
   let turn = 0
   /** Whether this browser needs each frame copied before the canvas can show it. */
   let copyFrames = false
+
+  function wake() {
+    if (waitingForPointer) {
+      // Sleeping ends when input or the view changes; ease from the last visible position.
+      const now = performance.now()
+      for (const player of players.values()) {
+        if (player.drawnAt && !player.timed) player.drawnAt = now
+      }
+      waitingForPointer = false
+    }
+    resume()
+  }
 
   function release() {
     for (const player of retired.splice(0)) {
@@ -194,6 +259,7 @@ export function useShaderPlayback(options: {
       canvas,
       renderer: null,
       fragment: fragment !== null,
+      timed: !fragment || /@time\b/.test(fragment.source),
       logicalSize,
       visible: true,
       disposed: false,
@@ -232,7 +298,10 @@ export function useShaderPlayback(options: {
       return
     }
     player.renderer = renderer
-    if (replacing.get(hash) !== player) return
+    if (replacing.get(hash) !== player) {
+      wake()
+      return
+    }
     replacing.delete(hash)
     const previous = players.get(hash)
     // The one it replaces may have stopped meanwhile, as when preview ended; then so does this.
@@ -242,11 +311,14 @@ export function useShaderPlayback(options: {
       if (!stepping) release()
       return
     }
+    player.worldToLocal = previous.worldToLocal
+    player.pointer = previous.pointer
     player.nodeIds = previous.nodeIds
     player.visible = previous.visible
     // The old player kept drawing while this one started, so it takes over from there.
     player.elapsed = previous.elapsed
     players.set(hash, player)
+    wake()
     // Its frame replaces the old one's at the next draw, so the canvas never shows the still.
     previous.disposed = true
     retired.push(previous)
@@ -312,9 +384,10 @@ export function useShaderPlayback(options: {
       const player = players.get(hash)
       if (!player) continue
       player.nodeIds = shader.nodeIds
+      player.worldToLocal = shader.worldToLocal
       player.visible = visible
     }
-    if (players.size > 0) resume()
+    if (players.size > 0) wake()
     else {
       pause()
       last = 0
@@ -350,15 +423,20 @@ export function useShaderPlayback(options: {
     }>[] = []
     let drew = false
     const drawing = [...players].filter(([, player]) => player.visible && player.renderer)
+    const input = clientPointer
+    const world = drawing.some(([, p]) => p.worldToLocal) ? worldPointer() : undefined
     const started = performance.now()
     for (let index = 0; index < drawing.length; index++) {
       const [hash, player] = drawing[(turn + index) % drawing.length]
       // A player's first frame jumps to where the one it replaced had got to.
-      const delta = player.drawnAt === 0 ? player.elapsed : (now - player.drawnAt) / 1000
+      const delta =
+        player.drawnAt === 0 ? player.elapsed : Math.max(0, (now - player.drawnAt) / 1000)
+      if (!needsShaderFrame(player, world, delta)) continue
       if (player.drawnAt !== 0) player.elapsed += delta
       player.drawnAt = now
       await player.renderer?.renderFrame({
         deltaSeconds: delta,
+        pointer: player.pointer,
         waitForGpu: false
       })
       if (player.disposed) continue
@@ -392,6 +470,14 @@ export function useShaderPlayback(options: {
       drew = true
     }
     if (drew) markDirty()
+    else if (
+      clientPointer === input &&
+      drawing.length &&
+      drawing.every(([, p]) => p.worldToLocal && !p.timed)
+    ) {
+      waitingForPointer = true
+      pause()
+    }
   }
 
   /** Whether the canvas shows `player`'s WebGPU canvas uploaded as it is. */

@@ -2,9 +2,27 @@ import type { Page } from '@playwright/test'
 
 import type * as Shaders from '@open-pencil/scene-graph/shaders'
 
+import type { CanvasHelper } from '#tests/helpers/canvas'
+import { testPath } from '#tests/helpers/paths'
+import { propertyItems } from '#tests/helpers/properties'
+
 /** Read the selected shader and its real, current rendered still frame. */
 export function shaderDriver(page: () => Page) {
   return {
+    async openPicker(canvas: CanvasHelper) {
+      await this.resetViewport()
+      await canvas.drawRect(300, 300, 320, 240)
+      await propertyItems(page(), 'fills')
+        .first()
+        .getByRole('button', { name: 'Fill', exact: true })
+        .click()
+      await page().getByRole('button', { name: 'Shader', exact: true }).click()
+    },
+    async chooseSource(name = 'checks.glsl') {
+      const choosing = page().waitForEvent('filechooser')
+      await page().getByRole('button', { name: 'Choose shader file', exact: true }).click()
+      await (await choosing).setFiles(testPath('fixtures/shaders', name))
+    },
     settle() {
       return page().evaluate(async () => {
         const store = window.openPencil?.getStore?.()

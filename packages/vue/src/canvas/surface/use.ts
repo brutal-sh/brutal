@@ -58,6 +58,7 @@ export function useCanvas(
     useShaderPlayback({
       editor,
       getRenderer: surface.getRenderer,
+      getCanvas: () => canvasRef.value,
       getView: () => options?.getRenderState?.() ?? editor.state,
       getViewport: () => ({ width: viewport.width.value, height: viewport.height.value }),
       markDirty: surface.markDirty

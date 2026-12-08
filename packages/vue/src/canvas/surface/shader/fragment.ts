@@ -1,5 +1,5 @@
 import { tryParseColor } from '@open-pencil/scene-graph/color'
-import type { Size } from '@open-pencil/scene-graph/primitives'
+import type { Size, Vector } from '@open-pencil/scene-graph/primitives'
 import {
   fragmentUniforms,
   type FragmentShader,
@@ -110,11 +110,11 @@ export function createFragmentRenderer(
 
   function bindUniforms(width: number, height: number) {
     for (const control of controls) {
-      if (control.automatic === 'sdf' || control.automatic === 'mouse')
-        throw new Error(`Shader @${control.automatic} input is not supported yet.`)
+      if (control.automatic === 'sdf') throw new Error('Shader @sdf input is not supported yet.')
       let value = shader.uniforms[control.name] ?? control.value
       if (control.automatic === 'resolution') value = [width, height]
       if (control.automatic === 'time') value = 0
+      if (control.automatic === 'mouse') value = [width / 2, height / 2]
       setUniform(control, value)
     }
   }
@@ -191,10 +191,16 @@ export function createFragmentRenderer(
     }
   }
 
-  function renderFrame({ deltaSeconds = 0 }: { deltaSeconds?: number; waitForGpu?: boolean } = {}) {
+  function renderFrame({
+    deltaSeconds = 0,
+    pointer
+  }: { deltaSeconds?: number; waitForGpu?: boolean; pointer?: Vector } = {}) {
     if (!gl || !program) return
     elapsed += deltaSeconds
-    for (const control of controls) if (control.automatic === 'time') setUniform(control, elapsed)
+    for (const control of controls) {
+      if (control.automatic === 'time') setUniform(control, elapsed)
+      if (control.automatic === 'mouse' && pointer) setUniform(control, [pointer.x, pointer.y])
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     gl.flush()
   }

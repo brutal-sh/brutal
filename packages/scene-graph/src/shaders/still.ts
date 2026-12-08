@@ -39,3 +39,8 @@ export function shaderFrameEncoding(rgba: ArrayLike<number>): ShaderFrameEncodin
   }
   return { type: 'image/jpeg', quality: JPEG_QUALITY }
 }
+
+/** A transient image for one instance of a pointer-driven shader, even when still frames are shared. */
+export function nodeShaderFrameKey(image: string, nodeId: string): string {
+  return `${image}\0${nodeId}`
+}
