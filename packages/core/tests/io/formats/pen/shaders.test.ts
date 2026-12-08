@@ -115,7 +115,7 @@ void main() { gl_FragColor = texture2D(swatch, vec2(0.5)); }`
     fragmentShaderOf(readShaderPaints(getNodeOrThrow(target, 'target'))[0].preset)
   const sameFolder = await io.writeDocument('pen', graph, {
     imageAssets: 'external',
-    readExistingLinkedImage: async (path) => (path === texturePath ? image : null)
+    readExistingLinkedImage: async (path: string) => (path === texturePath ? image : null)
   })
   expect(sameFolder.assets).toBeUndefined()
   expect(sameFolder.data).toContain(texturePath)

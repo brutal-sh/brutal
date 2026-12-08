@@ -35,7 +35,7 @@ test('a document-relative shader image animates on canvas and keeps its time-zer
       const { showImportedGraph }: typeof ImportedTabs = await import(tabsModule)
       const store = window.openPencil?.getStore?.()
       if (!store) throw new Error('Editor unavailable')
-      const byPath = new Map(assets)
+      const byPath = new Map<string, number[]>(assets)
       const requestedAssets: string[] = []
       const { graph } = await new IORegistry([penFormat]).readDocument({
         name: 'Image sampler.pen',
