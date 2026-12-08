@@ -344,11 +344,12 @@ function drawRetainedChild(
   }
 }
 
-function drawSettledScene(
+export function drawSettledScene(
   r: SkiaRenderer,
   canvas: Canvas,
   graph: SceneGraph,
-  sceneVersion: number
+  sceneVersion: number,
+  liveRoots?: ReadonlySet<string>
 ): void {
   // Analytic AA depends on framebuffer dimensions as well as pixel/quad phase.
   // Reuse existing pictures at the live viewport origin and size. Overscan
@@ -359,7 +360,8 @@ function drawSettledScene(
     canvas.scale(r.zoom, r.zoom)
     const page = graph.getNode(r.pageId ?? graph.rootId)
     for (const childId of page?.childIds ?? []) {
-      drawRetainedChild(r, graph, canvas, childId, sceneVersion, false)
+      if (liveRoots?.has(childId)) r.renderNode(canvas, graph, childId, {})
+      else drawRetainedChild(r, graph, canvas, childId, sceneVersion, false)
     }
   } finally {
     canvas.restore()

@@ -24,6 +24,7 @@ import { shaderFrames } from '#vue/canvas/surface/shader/frames'
 import { canDrawShaders } from '#vue/canvas/surface/shader/rasterizer'
 
 import { createFragmentRenderer } from './fragment'
+import { needsShaderFrame, type ShaderPointerState } from './pointer'
 
 /** The longest side a playing shader is drawn at, however large it is on screen. */
 const MAX_PLAY_EDGE = 1024
@@ -41,7 +42,7 @@ const VIEW_CHECK_MS = 200
 const RESIZE_FACTOR = 1.5
 
 /** A shader playing on its own GPU canvas, shown wherever its image is painted. */
-interface Player {
+interface Player extends ShaderPointerState {
   preset: string
   shapeKey?: string
   nodeIds: Set<string>
@@ -51,38 +52,13 @@ interface Player {
     | ReturnType<typeof createFragmentRenderer>
     | null
   fragment: boolean
-  worldToLocal?: Mat3
-  pointer?: Vector
-  timed: boolean
-  logicalSize: Size
   /** Whether it is on screen, the only time it draws. */
   visible: boolean
   disposed: boolean
   /** The copy of its last frame shown, where frames are copied, closed when the next replaces it. */
   copied: ImageBitmap | null
-  /** When it last drew, so its clock advances by the time since then however often it draws. */
-  drawnAt: number
   /** How far its animation has run, in seconds, so a player that replaces it goes on from there. */
   elapsed: number
-}
-
-/** Bind input in logical shader coordinates. A stationary pointer-only fill can sleep. */
-function needsShaderFrame(player: Player, world: Vector | undefined, delta: number): boolean {
-  if (!player.worldToLocal) return true
-  const center = { x: player.logicalSize.width / 2, y: player.logicalSize.height / 2 }
-  const local = world && Matrix.mapPoint(player.worldToLocal, world)
-  const target = local ? { x: local.x, y: player.logicalSize.height - local.y } : center
-  const previous = player.pointer ?? center
-  const dx = previous.x - target.x
-  const dy = previous.y - target.y
-  if (player.drawnAt && !player.timed && dx === 0 && dy === 0) return false
-  // The replacement's first delta synchronizes its clock. Pointer easing resumes next frame.
-  const decay = player.drawnAt === 0 ? 1 : Math.exp(-5 * delta)
-  player.pointer =
-    Math.abs(dx) + Math.abs(dy) < 0.01
-      ? target
-      : { x: target.x + dx * decay, y: target.y + dy * decay }
-  return true
 }
 
 interface PageShader {
@@ -220,6 +196,13 @@ export function useShaderPlayback(options: {
     }
   }
 
+  function removeLiveFrame(hash: string, player: Player) {
+    const renderer = getRenderer()
+    if (!renderer?.liveImages.has(hash)) return
+    renderer.setLiveImage(hash, null, player.nodeIds)
+    markDirty()
+  }
+
   function stop(hash: string) {
     failedSizes.delete(hash)
     cancelReplacement(hash)
@@ -227,7 +210,7 @@ export function useShaderPlayback(options: {
     if (!player) return
     player.disposed = true
     players.delete(hash)
-    getRenderer()?.setLiveImage(hash, null, player.nodeIds)
+    removeLiveFrame(hash, player)
     retired.push(player)
     if (!stepping) release()
   }
@@ -418,6 +401,15 @@ export function useShaderPlayback(options: {
     return false
   }
 
+  function setPlayerVisibility(hash: string, player: Player, visible: boolean) {
+    if (player.visible && !visible) {
+      removeLiveFrame(hash, player)
+      player.copied?.close()
+      player.copied = null
+    }
+    player.visible = visible
+  }
+
   function syncPlayer(hash: string, shader: PageShader) {
     if (!fragmentShaderOf(shader.preset) && !canDrawShaders()) return
     const target = { preset: JSON.stringify(shader.preset), shapeKey: shader.shape?.key }
@@ -439,9 +431,9 @@ export function useShaderPlayback(options: {
     if (!players.has(hash) && visible && !failed.has(hash)) void start(hash, shader, size)
     const player = players.get(hash)
     if (!player) return
+    setPlayerVisibility(hash, player, visible)
     player.nodeIds = shader.nodeIds
     player.worldToLocal = shader.worldToLocal
-    player.visible = visible
   }
 
   function sync() {
@@ -483,6 +475,25 @@ export function useShaderPlayback(options: {
     { immediate: false }
   )
 
+  async function drawPlayerFrame(
+    player: Player,
+    world: Vector | undefined,
+    now: number,
+    hasFrame: boolean
+  ): Promise<boolean> {
+    // A player's first frame jumps to where the one it replaced had got to.
+    const delta = player.drawnAt === 0 ? player.elapsed : Math.max(0, (now - player.drawnAt) / 1000)
+    if (!needsShaderFrame(player, world, delta) && hasFrame) return false
+    if (player.drawnAt !== 0) player.elapsed += delta
+    player.drawnAt = now
+    await player.renderer?.renderFrame({
+      deltaSeconds: delta,
+      pointer: player.pointer,
+      waitForGpu: false
+    })
+    return !player.disposed && player.visible
+  }
+
   /**
    * Draws every visible shader and shows its frame. The WebGPU canvas itself is uploaded right
    * after drawing, in the same task, since it keeps its frame only until that task ends. A
@@ -504,18 +515,7 @@ export function useShaderPlayback(options: {
     const started = performance.now()
     for (let index = 0; index < drawing.length; index++) {
       const [hash, player] = drawing[(turn + index) % drawing.length]
-      // A player's first frame jumps to where the one it replaced had got to.
-      const delta =
-        player.drawnAt === 0 ? player.elapsed : Math.max(0, (now - player.drawnAt) / 1000)
-      if (!needsShaderFrame(player, world, delta)) continue
-      if (player.drawnAt !== 0) player.elapsed += delta
-      player.drawnAt = now
-      await player.renderer?.renderFrame({
-        deltaSeconds: delta,
-        pointer: player.pointer,
-        waitForGpu: false
-      })
-      if (player.disposed) continue
+      if (!(await drawPlayerFrame(player, world, now, renderer.liveImages.has(hash)))) continue
       // Preview's islands draw their shader layers from this frame, in this same task.
       frames.publish(hash, player.canvas)
       if (!copyFrames && uploads(renderer, hash, player)) drew = true
@@ -536,7 +536,7 @@ export function useShaderPlayback(options: {
       }
     }
     for (const { hash, player, frame } of await Promise.all(copies)) {
-      if (player.disposed) {
+      if (player.disposed || !player.visible) {
         frame.close()
         continue
       }

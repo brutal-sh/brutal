@@ -1,1 +1,1 @@
-- GLSL fills can follow a layer’s shape while animating, and PNG export reflects edits to that shape.
+- GLSL fills animate inside frames, follow edits to a layer’s shape, and export the updated contour to PNG.

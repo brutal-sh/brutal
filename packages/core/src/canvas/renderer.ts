@@ -96,7 +96,10 @@ export class SkiaRenderer {
    * Images drawn in place of stored ones while they play, such as a shader's live frames, each
    * with the surface whose GL context holds its texture.
    */
-  readonly liveImages = new Map<string, { image: Skia.Image; surface: Skia.Surface }>()
+  readonly liveImages = new Map<
+    string,
+    { image: Skia.Image; surface: Skia.Surface; nodeIds: readonly string[] }
+  >()
   viewportImageRendering = false
   fragmentEffectRenderer: FragmentEffectRenderer | null = null
   renderingIsolatedScene = false
