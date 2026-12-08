@@ -16,6 +16,7 @@ import { computed, nextTick, ref, useTemplateRef, watch, watchPostEffect } from 
 
 import { useI18n } from '@open-pencil/vue/i18n'
 
+import type { HistoryReferenceKind } from '@/app/ai/chat/references/link'
 import ChatHistoryList from '@/components/chat/ChatHistoryList.vue'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
@@ -31,6 +32,7 @@ const chatHistoryTheme = tv(historyTheme)
 const {
   conversations,
   selectedId,
+  copyableIds,
   disabled = false,
   saved = false,
   docked = false,
@@ -38,6 +40,7 @@ const {
 } = defineProps<{
   conversations: { id: string; title: string; documentName: string; available: boolean }[]
   selectedId?: string
+  copyableIds?: ReadonlySet<string>
   disabled?: boolean
   saved?: boolean
   docked?: boolean
@@ -45,6 +48,7 @@ const {
 }>()
 const emit = defineEmits<{
   select: [id: string]
+  copyReference: [id: string, kind: HistoryReferenceKind]
   create: []
   rename: [id: string, title: string]
   saveTrace: [id: string]
@@ -177,8 +181,10 @@ function closeMenu(event: Event) {
               v-model:query="query"
               :conversations="conversations"
               :selected-id="selectedId"
+              :copyable-ids="copyableIds"
               :disabled="disabled"
               @select="choose"
+              @copy-reference="(id, kind) => emit('copyReference', id, kind)"
             />
           </PopoverContent>
         </PopoverPortal>

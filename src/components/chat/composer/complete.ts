@@ -6,7 +6,7 @@ import IconGlobe from '~icons/lucide/globe'
 import IconSquareSlash from '~icons/lucide/square-slash'
 
 import type { CommandCandidate, ReferenceCandidate } from '@/app/ai/chat/references/candidates'
-import { referenceLink, type ChatReferenceKind } from '@/app/ai/chat/references/link'
+import { referenceLink } from '@/app/ai/chat/references/link'
 import { sceneNodeIcon } from '@/components/icons'
 
 /** A completion with the glyph its row shows: a layer's kind, a page, a skill, a command. */
@@ -27,14 +27,19 @@ export interface ComposerSections {
 }
 
 /** A layer shows its own kind's glyph; these stand in for the rest. */
-const KIND_ICONS: Record<ChatReferenceKind, Component> = {
+const KIND_ICONS: Record<ReferenceCandidate['reference']['kind'], Component> = {
   node: IconFile,
   browser: IconGlobe,
   page: IconFile,
   skill: IconBookOpen
 }
 
-const SECTION_RANK: Record<ChatReferenceKind, number> = { node: 0, browser: 1, page: 2, skill: 3 }
+const SECTION_RANK: Record<ReferenceCandidate['reference']['kind'], number> = {
+  node: 0,
+  browser: 1,
+  page: 2,
+  skill: 3
+}
 
 /** What may stand before an `@` that starts a reference: nothing, a space, or an opening bracket. */
 const REFERENCE_START = /^[\s([]?$/

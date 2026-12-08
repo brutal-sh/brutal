@@ -4,7 +4,7 @@ import { requestSkillSettings } from '@/app/ai/skills/settings/request'
 import type { EditorStore } from '@/app/editor/active-store'
 import { focusNodesOnTheirPage } from '@/app/editor/selection/focus'
 
-import type { ChatReference } from './link'
+import { isHistoryReference, type ChatReference } from './link'
 
 /** A reference as the open document has it now. */
 export interface ResolvedReference extends ChatReference {
@@ -29,6 +29,8 @@ export function resolveReference(
     const present = skillNames.has(reference.id)
     return { ...reference, name: reference.id, present, node: null }
   }
+  if (isHistoryReference(reference.kind))
+    return { ...reference, name: reference.label, present: false, node: null }
   const node = store?.graph.getNode(reference.id)
   const fits = reference.kind === 'page' ? node?.type === 'CANVAS' : node && node.type !== 'CANVAS'
   if (!node || !fits) return { ...reference, name: reference.label, present: false, node: null }
@@ -44,5 +46,5 @@ export function resolveReference(
 export async function openReference(store: EditorStore, reference: ChatReference): Promise<void> {
   if (reference.kind === 'skill') requestSkillSettings(reference.id)
   else if (reference.kind === 'page') await store.switchPage(reference.id)
-  else await focusNodesOnTheirPage(store, [reference.id])
+  else if (!isHistoryReference(reference.kind)) await focusNodesOnTheirPage(store, [reference.id])
 }

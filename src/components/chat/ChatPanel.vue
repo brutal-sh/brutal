@@ -1,10 +1,21 @@
 <script setup lang="ts">
 import type { Chat } from '@ai-sdk/vue'
+import { useClipboard } from '@vueuse/core'
 import type { UIMessage } from 'ai'
 import { animate } from 'motion-v'
 import { TabsContent } from 'reka-ui'
-import { computed, nextTick, onScopeDispose, ref, shallowRef, useTemplateRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onScopeDispose,
+  provide,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch
+} from 'vue'
 
+import { IS_TAURI } from '@open-pencil/core/constants'
 import { useI18n } from '@open-pencil/vue/i18n'
 
 import { revokeImagePreviewURL } from '@/app/ai/attachment/image/prepare'
@@ -21,6 +32,7 @@ import {
   removeQueuedMessage,
   takeNextMessage
 } from '@/app/ai/chat/queue'
+import { referenceLink, type HistoryReferenceKind } from '@/app/ai/chat/references/link'
 import { useChatRunLocation } from '@/app/ai/chat/run-location'
 import type { ChatSubmission } from '@/app/ai/chat/submission/types'
 import { useChatSubmission } from '@/app/ai/chat/submission/use'
@@ -42,8 +54,10 @@ import { homeCreation, takeHomeCreation } from '@/app/home/creation'
 import { useDateFormat } from '@/app/i18n/date'
 import { openSettingsDialog } from '@/app/settings/dialog'
 import { useMotionTransition } from '@/app/shell/motion/transitions'
+import { useActionToast } from '@/app/shell/toast/action'
 import { openExternalLink, toast } from '@/app/shell/ui'
 import { activeTab } from '@/app/tabs'
+import { writeTauriClipboardText } from '@/app/tauri/clipboard'
 import ChatDraftAttachments from '@/components/chat/attachment/ChatDraftAttachments.vue'
 import ChatFollowAgentsToggle from '@/components/chat/ChatFollowAgentsToggle.vue'
 import ChatHistory from '@/components/chat/ChatHistory.vue'
@@ -56,6 +70,7 @@ import ChatProviderSetup from '@/components/chat/ChatProviderSetup.vue'
 import ChatRunLocation from '@/components/chat/ChatRunLocation.vue'
 import ChatTranscript from '@/components/chat/ChatTranscript.vue'
 import { useImageDrop } from '@/components/chat/input/useImageDrop'
+import { OPEN_CHAT_REFERENCE } from '@/components/chat/tool/context'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
 import { AppConfirmationDialog } from '@/components/ui/dialog'
@@ -77,6 +92,7 @@ const {
   isConfigured,
   ensureChat,
   history,
+  historyReferences,
   canContinueWithProvider,
   chatFailure,
   clearChatFailure,
@@ -85,6 +101,8 @@ const {
 const emit = defineEmits<{ showChat: [] }>()
 const { ai, common, menu } = useI18n()
 const dates = useDateFormat()
+const { copy, isSupported: clipboardSupported } = useClipboard()
+const { showActionToast } = useActionToast()
 const runLocation = useChatRunLocation()
 const editor = useEditorStore()
 const {
@@ -200,6 +218,7 @@ const savedChats = computed(() => {
     available: conversation.documentId === documentId
   }))
 })
+const copyableChatIds = computed(() => new Set(history.conversations.value.map(({ id }) => id)))
 const historyOptions = computed(() => {
   const current = history.current.value
   if (!current || savedChats.value.some((row) => row.id === current.id)) return savedChats.value
@@ -264,6 +283,24 @@ function openConversation(id: string, revealChat = false) {
     return
   }
   void historyAction(() => history.open(id), revealChat)
+}
+
+provide(OPEN_CHAT_REFERENCE, (id) => openConversation(id, true))
+
+async function copyHistoryReference(id: string, kind: HistoryReferenceKind) {
+  const reference = historyReferences.forCopy(id, kind, ai.value.newChat)
+  if (!reference || (!IS_TAURI && !clipboardSupported.value)) {
+    toast.error(ai.value.copyChatReferenceFailed)
+    return
+  }
+  try {
+    const text = referenceLink(reference)
+    if (IS_TAURI) await writeTauriClipboardText(text)
+    else await copy(text)
+    showActionToast(common.value.copied)
+  } catch {
+    toast.error(ai.value.copyChatReferenceFailed)
+  }
 }
 
 async function renameConversation(id: string, title: string) {
@@ -569,10 +606,12 @@ function handleStop() {
                 history.conversations.value.some((row) => row.id === history.current.value?.id)
               "
               :conversations="historyOptions"
+              :copyable-ids="copyableChatIds"
               :selected-id="history.current.value?.id"
               :disabled="history.busy.value"
               @create="historyAction(history.newChat)"
               @select="openConversation($event)"
+              @copy-reference="copyHistoryReference"
               @rename="renameConversation"
               @save-trace="saveTrace"
               @delete="historyAction(() => history.remove($event))"
@@ -692,9 +731,11 @@ function handleStop() {
         <ChatHistoryList
           inline
           :conversations="savedChats"
+          :copyable-ids="copyableChatIds"
           :selected-id="history.current.value?.id"
           :disabled="history.busy.value"
           @select="openConversation($event, true)"
+          @copy-reference="copyHistoryReference"
         />
       </TabsContent>
       <slot name="panel" />

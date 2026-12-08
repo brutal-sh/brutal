@@ -4,6 +4,7 @@ import { ACP_AGENTS, IS_BROWSER } from '@open-pencil/core/constants'
 import type { AIProviderID } from '@open-pencil/core/constants'
 
 import { createConversationHistory } from '@/app/ai/chat/history/controller'
+import { createHistoryReferences } from '@/app/ai/chat/references/history'
 import { createChatSessionManager } from '@/app/ai/chat/session'
 import {
   apiKeyStatus,
@@ -70,6 +71,8 @@ const history = createConversationHistory({
   resumingAgent: () => resumingAgentForProvider(providerID.value)
 })
 
+const historyReferences = createHistoryReferences(history.conversations)
+
 watch(activeDocumentTab, (_tab, previous) => {
   if (previous?.kind === 'document' && !getTabById(previous.id)) {
     void history.closeEditor(previous.store).catch(() => undefined)
@@ -110,6 +113,7 @@ export function useAIChat() {
     advancedProperties,
     isConfigured,
     history,
+    historyReferences,
     canContinueWithProvider,
     ensureChat: history.ensureChat,
     resetChat: history.newChat,

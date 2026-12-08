@@ -3,8 +3,9 @@ import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 
 import { useAIMessages } from '@open-pencil/vue/i18n'
 
-import type { ChatReference } from '@/app/ai/chat/references/link'
+import { isHistoryReference, type ChatReference } from '@/app/ai/chat/references/link'
 import { openReference, resolveReference } from '@/app/ai/chat/references/resolve'
+import { useAIChat } from '@/app/ai/chat/use'
 import { foundSkills } from '@/app/ai/skills/library'
 import {
   getActiveEditorStoreOrNull,
@@ -13,12 +14,12 @@ import {
 } from '@/app/editor/active-store'
 import { notificationMessages } from '@/app/i18n/notifications'
 import { toast } from '@/app/shell/ui'
-import { CHAT_NODES_LIVE } from '@/components/chat/tool/context'
+import { CHAT_NODES_LIVE, OPEN_CHAT_REFERENCE } from '@/components/chat/tool/context'
 import { chatReferenceTheme } from '@/components/chat/ui'
 import { sceneNodeIcon } from '@/components/icons'
 
 /**
- * A layer, page, or skill named in chat text. In the transcript it shows its target when
+ * A resource named in chat text. In the transcript it shows its target when
  * clicked; in the composer it is part of the text and only shows what it names.
  */
 const { reference, interactive = true } = defineProps<{
@@ -30,8 +31,15 @@ const ai = useAIMessages()
 const ui = chatReferenceTheme()
 const live = inject(CHAT_NODES_LIVE, ref(true))
 const activeStore = useActiveEditorStoreRef()
+const openChatReference = inject(OPEN_CHAT_REFERENCE, undefined)
+const { historyReferences } = useAIChat()
+const fromHistory = computed(() => isHistoryReference(reference.kind))
 
 const resolved = computed(() => {
+  if (fromHistory.value) {
+    const name = historyReferences.name(reference)
+    return { ...reference, name: name ?? reference.label, present: name !== undefined, node: null }
+  }
   const store = activeStore.value
   // The graph is not reactive; the scene version changes with every edit to it.
   void store?.state.sceneVersion
@@ -39,11 +47,19 @@ const resolved = computed(() => {
   return resolveReference(live.value ? (store ?? null) : null, reference, skillNames)
 })
 
-const label = computed(() =>
-  reference.kind === 'skill'
-    ? ai.value.openSkillSettings({ name: resolved.value.name })
-    : ai.value.showNodeOnCanvas({ name: resolved.value.name })
-)
+const label = computed(() => {
+  const target = { name: resolved.value.name }
+  switch (reference.kind) {
+    case 'chat':
+      return ai.value.openChatReference(target)
+    case 'document':
+      return ai.value.openDocumentReference(target)
+    case 'skill':
+      return ai.value.openSkillSettings(target)
+    default:
+      return ai.value.showNodeOnCanvas(target)
+  }
+})
 
 let highlighted: { store: EditorStore; id: string } | null = null
 
@@ -74,6 +90,16 @@ watch(
 onBeforeUnmount(clearHighlight)
 
 async function open() {
+  if (reference.kind === 'chat') {
+    if (resolved.value.present && openChatReference) openChatReference(reference.id)
+    else toast.error(ai.value.chatReferenceUnavailable)
+    return
+  }
+  if (reference.kind === 'document') {
+    const opened = await historyReferences.openDocument(reference.id).catch(() => false)
+    if (!opened) toast.error(ai.value.chatReferenceUnavailable)
+    return
+  }
   const store = getActiveEditorStoreOrNull()
   if (!store || !resolved.value.present) return
   try {
@@ -95,7 +121,8 @@ async function open() {
     :is="interactive ? 'button' : 'span'"
     :type="interactive ? 'button' : undefined"
     :class="ui.root()"
-    :disabled="interactive && !resolved.present ? true : undefined"
+    :disabled="interactive && !fromHistory && !resolved.present ? true : undefined"
+    :aria-description="fromHistory && !resolved.present ? ai.chatReferenceUnavailable : undefined"
     :aria-label="interactive ? label : undefined"
     :data-present="resolved.present"
     :data-reference-kind="reference.kind"
@@ -108,6 +135,16 @@ async function open() {
     <component
       :is="sceneNodeIcon(resolved.node)"
       v-else-if="resolved.node"
+      :class="ui.icon()"
+      aria-hidden="true"
+    />
+    <icon-lucide-message-square
+      v-else-if="reference.kind === 'chat'"
+      :class="ui.icon()"
+      aria-hidden="true"
+    />
+    <icon-lucide-file-text
+      v-else-if="reference.kind === 'document'"
       :class="ui.icon()"
       aria-hidden="true"
     />
