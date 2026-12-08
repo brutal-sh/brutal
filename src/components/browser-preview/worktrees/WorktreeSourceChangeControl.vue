@@ -12,6 +12,7 @@ import { toast } from '@/app/shell/ui'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import AppDialog from '@/components/ui/dialog/AppDialog.vue'
 import { useHeldContent } from '@/components/ui/overlay/held'
+import AppSelect from '@/components/ui/select/AppSelect.vue'
 
 const { nodeId } = defineProps<{ nodeId: string }>()
 const store = useEditorStore()
@@ -41,6 +42,14 @@ type Ticket = {
 }
 const review = shallowRef<{ ticket: Ticket; change: WorktreeSourceChange } | null>(null)
 const shown = useHeldContent(review)
+const occurrence = ref(-1)
+const options = computed(() =>
+  (shown.value?.change.occurrences ?? []).map(({ line, column }, index) => ({
+    label: `Line ${line}, column ${column}`,
+    value: index
+  }))
+)
+const selectedOccurrence = computed(() => shown.value?.change.occurrences[occurrence.value])
 let active: Ticket | null = null
 let trigger: HTMLButtonElement | null = null
 
@@ -113,7 +122,10 @@ async function startReview(event: MouseEvent) {
       before: origin.before,
       after: text
     })
-    if (isCurrent(ticket)) review.value = { ticket, change }
+    if (isCurrent(ticket)) {
+      occurrence.value = change.occurrences.length === 1 ? 0 : -1
+      review.value = { ticket, change }
+    }
   } catch (reason) {
     if (isCurrent(ticket)) report(reason)
   } finally {
@@ -131,12 +143,13 @@ async function startReview(event: MouseEvent) {
 
 async function apply() {
   const ticket = review.value?.ticket
-  if (!ticket || !isCurrent(ticket) || applying.value) return
+  const location = occurrence.value
+  if (!ticket || !selectedOccurrence.value || !isCurrent(ticket) || applying.value) return
   applying.value = true
   const { origin, text, worktree } = ticket.selection
   const pool = store.canvasBrowsers
   try {
-    await finishWorktreeSource(worktree.session, ticket.token, true)
+    await finishWorktreeSource(worktree.session, ticket.token, true, location)
     pool.acceptTextChange(nodeId, origin, text)
     toast.info('Source change applied.')
   } catch (reason) {
@@ -178,29 +191,47 @@ async function apply() {
     <template v-if="shown">
       <p class="text-sm wrap-anywhere">
         <span class="font-medium">{{ shown.change.path }}</span>
-        <span class="text-muted"> · {{ shown.change.branch }} · Line {{ shown.change.line }}</span>
+        <span class="text-muted"> · {{ shown.change.branch }}</span>
+        <span v-if="options.length === 1" class="text-muted"> · {{ options[0]?.label }}</span>
       </p>
       <p class="mt-1 mb-3 text-xs wrap-anywhere text-muted">
         {{ shown.ticket.selection.worktree.root }}
       </p>
-      <dl class="max-h-80 overflow-auto rounded-md border border-border">
+      <div v-if="options.length > 1" class="mb-3 space-y-1">
+        <p class="text-sm">{{ options.length }} exact matches in this file</p>
+        <AppSelect
+          v-model="occurrence"
+          label="Source location to change"
+          placeholder="Choose a source location"
+          size="sm"
+          :options="options"
+          :disabled="applying"
+        />
+      </div>
+      <dl v-if="selectedOccurrence" class="max-h-80 overflow-auto rounded-md border border-border">
         <div class="space-y-1 bg-error-bg px-3 py-2">
           <dt class="text-xs font-medium text-error">Before</dt>
           <dd class="font-mono text-sm wrap-anywhere whitespace-pre-wrap">
-            {{ shown.change.before }}
+            {{ selectedOccurrence.before }}
           </dd>
         </div>
         <div class="space-y-1 border-t border-border bg-success/10 px-3 py-2">
           <dt class="text-xs font-medium text-success">After</dt>
           <dd class="font-mono text-sm wrap-anywhere whitespace-pre-wrap">
-            {{ shown.change.after }}
+            {{ selectedOccurrence.after }}
           </dd>
         </div>
       </dl>
     </template>
     <template #footer>
       <AppButton variant="outline" :disabled="applying" @click="cancel">Cancel</AppButton>
-      <AppButton color="primary" variant="solid" :loading="applying" @click="apply">
+      <AppButton
+        color="primary"
+        variant="solid"
+        :disabled="!selectedOccurrence"
+        :loading="applying"
+        @click="apply"
+      >
         Apply change
       </AppButton>
     </template>

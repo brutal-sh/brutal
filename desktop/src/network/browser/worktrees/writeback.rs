@@ -2,6 +2,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{File, Metadata},
     io::{Read, Write},
+    ops::Range,
     os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Component, Path, PathBuf},
     time::SystemTime,
@@ -22,6 +23,10 @@ use crate::{
         policy::require_editor,
     },
 };
+
+mod occurrences;
+
+use occurrences::{find_occurrences, SourceOccurrence};
 
 const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
 const PREVIEW_CHANGED: &str = "The live preview changed. Review the change again.";
@@ -44,9 +49,7 @@ pub struct SourceChangeInput {
 pub struct SourceChange {
     path: PathBuf,
     branch: String,
-    line: usize,
-    before: String,
-    after: String,
+    occurrences: Vec<SourceOccurrence>,
 }
 
 #[derive(Eq, PartialEq)]
@@ -70,6 +73,7 @@ pub(super) struct Review {
     path: PathBuf,
     git: GitState,
     original: Snapshot,
+    matches: Vec<Range<usize>>,
     replacement: String,
 }
 
@@ -224,69 +228,19 @@ fn git_state(root: &Path, path: &Path) -> Result<GitState, String> {
     })
 }
 
-fn replacement(
-    source: &str,
-    before: &str,
-    after: &str,
-) -> Result<(String, usize, String, String), String> {
-    if before.trim().is_empty()
-        || before == after
-        || [before, after]
-            .iter()
-            .any(|text| text.len() > 4096 || text.contains(['\n', '\r', '\0']))
-    {
-        return Err("Edit one line of imported text before reviewing its source.".into());
-    }
-    let index = source
-        .find(before)
-        .ok_or("The original text does not appear exactly in that file.")?;
-    // Search again past the first scalar so overlapping matches are counted too.
-    let next = before.chars().next().map_or(0, char::len_utf8);
-    if source[index + next..].contains(before) {
-        return Err(
-            "The original text appears more than once. Choose a file with one exact match.".into(),
-        );
-    }
-    let end = index + before.len();
-    let line_start = source[..index]
-        .rfind('\n')
-        .map_or(0, |position| position + 1);
-    let line_end = source[end..]
-        .find('\n')
-        .map_or(source.len(), |position| end + position);
-    let line = source[..line_start]
-        .bytes()
-        .filter(|byte| *byte == b'\n')
-        .count()
-        + 1;
-    let new_line = format!(
-        "{}{}{}",
-        &source[line_start..index],
-        after,
-        &source[end..line_end]
-    );
-    let new_file = format!("{}{}{}", &source[..index], after, &source[end..]);
-    Ok((
-        new_file,
-        line,
-        source[line_start..line_end].to_owned(),
-        new_line,
-    ))
-}
-
 impl Review {
     fn prepare(root: &Path, input: SourceChangeInput) -> Result<(Self, SourceChange), String> {
         let relative = relative_target(root, &input.path)?;
         let git = git_state(root, relative)?;
         let original = Target::open(root, relative, OFlags::RDONLY)?.snapshot;
-        let (replacement, line, before, after) =
-            replacement(&original.bytes, &input.before, &input.after)?;
+        let (matches, occurrences) =
+            find_occurrences(&original.bytes, &input.before, &input.after)?
+                .into_iter()
+                .unzip();
         let display = SourceChange {
             path: relative.to_owned(),
             branch: git.branch.trim_start_matches("refs/heads/").to_owned(),
-            line,
-            before,
-            after,
+            occurrences,
         };
         Ok((
             Self {
@@ -295,13 +249,23 @@ impl Review {
                 path: input.path,
                 git,
                 original,
-                replacement,
+                matches,
+                replacement: input.after,
             },
             display,
         ))
     }
 
-    fn apply(&self, root: &Path, is_current: impl Fn() -> bool) -> Result<(), String> {
+    fn apply(
+        &self,
+        root: &Path,
+        occurrence: usize,
+        is_current: impl Fn() -> bool,
+    ) -> Result<(), String> {
+        let range = self
+            .matches
+            .get(occurrence)
+            .ok_or("Choose a reviewed source location.")?;
         let relative = relative_target(root, &self.path)?;
         let target = Target::open(root, relative, OFlags::RDWR)?;
         if target.snapshot != self.original {
@@ -318,8 +282,11 @@ impl Review {
             .map_err(|_| "Could not prepare the source change.")?,
         );
         let result = (|| {
+            let bytes = self.original.bytes.as_bytes();
             output
-                .write_all(self.replacement.as_bytes())
+                .write_all(&bytes[..range.start])
+                .and_then(|_| output.write_all(self.replacement.as_bytes()))
+                .and_then(|_| output.write_all(&bytes[range.end..]))
                 .map_err(|_| "Could not prepare the source change.")?;
             copy_file_metadata(&target.file, &output)
                 .map_err(|_| "Could not preserve source file metadata.")?;
@@ -400,6 +367,7 @@ pub async fn finish_worktree_source_change(
     session: String,
     token: String,
     approve: bool,
+    occurrence: Option<usize>,
 ) -> Result<(), String> {
     require_editor(webview.label())?;
     let previews = webview.state::<WorktreePreviews>().inner().clone();
@@ -441,9 +409,10 @@ pub async fn finish_worktree_source_change(
                 return Err(PREVIEW_CHANGED.into());
             }
             permitted_destination(&webview, &review.change.path, false)?;
+            let occurrence = occurrence.ok_or("Choose a reviewed source location.")?;
             review
                 .change
-                .apply(&entry.preview.worktree_root, is_current)?;
+                .apply(&entry.preview.worktree_root, occurrence, is_current)?;
         }
         Ok(())
     })
@@ -547,23 +516,47 @@ mod tests {
         let (review, display) = fixture.review();
         assert_eq!(display.branch, "orchid");
         assert_eq!(display.path, Path::new("index.html"));
-        assert_eq!(display.line, 2);
-        assert_eq!(display.before, "<h1>Orchid dashboard ready</h1>");
-        assert_eq!(display.after, "<h1>Orchid dashboard reviewed</h1>");
+        assert_eq!(display.occurrences.len(), 1);
+        let location = &display.occurrences[0];
+        assert_eq!((location.line, location.column), (2, 5));
+        assert_eq!(location.before, "<h1>Orchid dashboard ready</h1>");
+        assert_eq!(location.after, "<h1>Orchid dashboard reviewed</h1>");
         assert_eq!(fs::read_to_string(fixture.path()).unwrap(), ORIGINAL);
-        review.apply(&fixture.orchid, || true).unwrap();
+        review.apply(&fixture.orchid, 0, || true).unwrap();
         assert_eq!(fs::read_to_string(fixture.path()).unwrap(), EDITED);
         assert_eq!(fs::read(other_path).unwrap(), other);
     }
 
     #[test]
-    fn rejects_missing_or_nonunique_matches_including_overlaps() {
-        assert!(replacement("other", "missing", "new").is_err());
-        assert!(replacement("same and same", "same", "new").is_err());
-        assert!(replacement("aaaa", "aa", "new").is_err());
-        let (text, line, _, _) = replacement("é\r\n🌱 Orchid\r\n", "Orchid", "Iris").unwrap();
-        assert_eq!(text, "é\r\n🌱 Iris\r\n");
-        assert_eq!(line, 2);
+    fn reviews_distinct_exact_locations_with_overlaps_and_unicode_columns() {
+        assert!(find_occurrences("other", "missing", "new").is_err());
+        let overlap = find_occurrences("aaaa", "aa", "new").unwrap();
+        assert_eq!(overlap.len(), 3);
+        assert_eq!(overlap[1].0, 1..3);
+        assert_eq!(overlap[1].1.column, 2);
+        let unicode = find_occurrences("é\r\n🌱 Orchid Orchid\r\n", "Orchid", "Iris").unwrap();
+        assert_eq!(unicode.len(), 2);
+        let location = &unicode[1].1;
+        assert_eq!((location.line, location.column), (2, 10));
+        assert_eq!(location.before, "🌱 Orchid Orchid");
+        assert_eq!(location.after, "🌱 Orchid Iris");
+    }
+
+    #[test]
+    fn applies_only_the_chosen_occurrence_and_rejects_an_invalid_location() {
+        let fixture = Fixture::new();
+        let repeated = format!("{ORIGINAL}{ORIGINAL}");
+        fs::write(fixture.path(), &repeated).unwrap();
+        let (review, display) = fixture.review();
+        assert_eq!(display.occurrences.len(), 2);
+        assert_eq!(display.occurrences[1].line, 5);
+        assert!(review.apply(&fixture.orchid, 2, || true).is_err());
+        assert_eq!(fs::read_to_string(fixture.path()).unwrap(), repeated);
+        review.apply(&fixture.orchid, 1, || true).unwrap();
+        assert_eq!(
+            fs::read_to_string(fixture.path()).unwrap(),
+            format!("{ORIGINAL}{EDITED}")
+        );
     }
 
     #[test]
@@ -581,7 +574,7 @@ mod tests {
         fs::remove_file(&path).unwrap();
         symlink(&outside, &path).unwrap();
         assert!(Review::prepare(&fixture.orchid, fixture.input(path.clone())).is_err());
-        assert!(review.apply(&fixture.orchid, || true).is_err());
+        assert!(review.apply(&fixture.orchid, 0, || true).is_err());
         fs::remove_file(&path).unwrap();
         fs::hard_link(&outside, &path).unwrap();
         assert!(Review::prepare(&fixture.orchid, fixture.input(path)).is_err());
@@ -595,13 +588,13 @@ mod tests {
         let (review, _) = fixture.review();
         let changed = format!("<!-- Local edit -->\n{ORIGINAL}");
         fs::write(&path, &changed).unwrap();
-        assert!(review.apply(&fixture.orchid, || true).is_err());
+        assert!(review.apply(&fixture.orchid, 0, || true).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), changed);
 
         fs::write(&path, ORIGINAL).unwrap();
         let (review, _) = fixture.review();
         git(&fixture.orchid, &["branch", "-m", "orchid-new"]);
-        assert!(review.apply(&fixture.orchid, || true).is_err());
+        assert!(review.apply(&fixture.orchid, 0, || true).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), ORIGINAL);
 
         let (review, _) = fixture.review();
@@ -609,12 +602,12 @@ mod tests {
             &fixture.orchid,
             &["update-index", "--chmod=+x", "index.html"],
         );
-        assert!(review.apply(&fixture.orchid, || true).is_err());
+        assert!(review.apply(&fixture.orchid, 0, || true).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), ORIGINAL);
 
         let (review, _) = fixture.review();
         assert_eq!(
-            review.apply(&fixture.orchid, || false),
+            review.apply(&fixture.orchid, 0, || false),
             Err(PREVIEW_CHANGED.into())
         );
         assert_eq!(fs::read_to_string(&path).unwrap(), ORIGINAL);
