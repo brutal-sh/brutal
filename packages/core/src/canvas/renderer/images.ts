@@ -1,6 +1,8 @@
 import type { Image, TextureSource } from 'canvaskit-wasm'
 import { toUint8Array } from 'js-base64'
 
+import type { SceneGraph } from '@open-pencil/scene-graph'
+
 import type { SkiaRenderer } from '#core/canvas/renderer'
 
 /** A texture source with dimensions, including the canvas uploaded in its drawing task. */
@@ -13,6 +15,36 @@ function hasSameImageSize(image: Image | null, source: LiveImageSource): image i
   return image !== null && image.width() === source.width && image.height() === source.height
 }
 
+/** Top-level children to draw together with their live paints, masks and effects. */
+export function liveImageRoots(r: SkiaRenderer, graph: SceneGraph): ReadonlySet<string> {
+  const roots = new Set<string>()
+  const pageId = r.pageId ?? graph.rootId
+  for (const { surface, nodeIds } of r.liveImages.values()) {
+    if (surface !== r.surface) continue
+    for (const id of nodeIds) {
+      const root = graph.closest(
+        id,
+        (node) => node.parentId === pageId || !node.visible || node.opacity <= 0
+      )
+      if (root?.parentId === pageId && root.visible && root.opacity > 0) roots.add(root.id)
+    }
+  }
+  return roots
+}
+
+function invalidateLiveImageOwners(r: SkiaRenderer, ids: readonly string[]): void {
+  const visited = new Set<string>()
+  const graph = r.fontGraph
+  for (const id of ids) {
+    let owner: string | null = id
+    while (owner && owner !== r.pageId && !visited.has(owner)) {
+      visited.add(owner)
+      r.invalidateNodePicture(owner, [])
+      owner = graph?.getNode(owner)?.parentId ?? null
+    }
+  }
+}
+
 export const rendererImagesMethods = {
   setLiveImage(
     hash: string,
@@ -20,18 +52,27 @@ export const rendererImagesMethods = {
     nodeIds: Iterable<string> = []
   ): boolean {
     const live = this.liveImages.get(hash)
+    if (!source && !live) return false
     // A texture made on a surface since replaced has no context left to update or free it in.
     const current = live?.surface === this.surface ? live.image : null
+    const owners = Array.from(nodeIds)
+    let image: Image | null
     if (source && hasSameImageSize(current, source)) {
       this.surface.updateTextureFromSource(current, textureSource(source))
+      image = current
     } else {
       current?.delete()
-      this.liveImages.delete(hash)
-      const image = source && this.surface.makeImageFromTextureSource(textureSource(source))
-      if (image) this.liveImages.set(hash, { image, surface: this.surface })
+      image = source && this.surface.makeImageFromTextureSource(textureSource(source))
     }
-    for (const id of nodeIds) this.invalidateNodePicture(id)
-    return this.liveImages.has(hash)
+    if (image) this.liveImages.set(hash, { image, surface: this.surface, nodeIds: owners })
+    else this.liveImages.delete(hash)
+    invalidateLiveImageOwners(this, [...(live?.nodeIds ?? []), ...owners])
+    // Neither snapshot family may be reused across a transition between still and live paints.
+    if (Boolean(current) !== Boolean(image)) {
+      this.invalidateScenePicture()
+      this.tiledScene.invalidateStructure()
+    }
+    return Boolean(image)
   },
 
   forgetImage(hash: string): void {

@@ -1,0 +1,1 @@
+- GLSL fills animate inside frames, follow edits to a layer’s shape, and export the updated contour to PNG.

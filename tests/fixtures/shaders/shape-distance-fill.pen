@@ -1,0 +1,64 @@
+{
+  "version": "2.26",
+  "fileToken": "9d693ad3-f2ee-450b-a781-ee925e0b0fb8",
+  "children": [
+    {
+      "id": "page",
+      "type": "page",
+      "name": "Shape fills",
+      "children": [
+        {
+          "type": "frame",
+          "id": "shape-panel",
+          "name": "Distance samples",
+          "x": 340,
+          "y": 270,
+          "width": 288,
+          "height": 120,
+          "layout": "none",
+          "children": [
+            {
+              "type": "ellipse",
+              "id": "circle",
+              "name": "Circle",
+              "x": 0,
+              "y": 0,
+              "width": 120,
+              "height": 120,
+              "fill": {
+                "type": "shader",
+                "url": "./contour-bands.glsl",
+                "openPenSource": "precision mediump float;\n/** @resolution */\nuniform vec2 size;\n/** @sdf */\nuniform sampler2D contour;\nvoid main() {\n  float distanceToEdge = texture2D(contour, gl_FragCoord.xy / size).r;\n  gl_FragColor = distanceToEdge >= 12.\n    ? vec4(0., 1., 0., 1.)\n    : vec4(0., 0., 1., 1.);\n}\n"
+              }
+            },
+            {
+              "type": "path",
+              "id": "notched-path",
+              "name": "Notched path",
+              "x": 146,
+              "y": 0,
+              "width": 120,
+              "height": 120,
+              "geometry": "M0 0 H120 V45 H66 V75 H120 V120 H0 Z",
+              "fill": {
+                "type": "shader",
+                "url": "./contour-bands.glsl",
+                "openPenSource": "precision mediump float;\n/** @resolution */\nuniform vec2 size;\n/** @sdf */\nuniform sampler2D contour;\nvoid main() {\n  float distanceToEdge = texture2D(contour, gl_FragCoord.xy / size).r;\n  gl_FragColor = distanceToEdge >= 12.\n    ? vec4(0., 1., 0., 1.)\n    : vec4(0., 0., 1., 1.);\n}\n"
+              }
+            },
+            {
+              "type": "rectangle",
+              "id": "unshaded-sibling",
+              "name": "Orange control",
+              "x": 272,
+              "y": 0,
+              "width": 16,
+              "height": 16,
+              "fill": "#F47D20"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

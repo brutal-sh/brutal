@@ -3,7 +3,9 @@ import type { createRendererFromJSON } from 'shaders/core'
 import { onScopeDispose, watch } from 'vue'
 
 import type { Editor, EditorState } from '@open-pencil/core'
-import type { SkiaRenderer } from '@open-pencil/core/canvas'
+import { rasterizeShaderShape, type SkiaRenderer } from '@open-pencil/core/canvas'
+import { getCanvasKit } from '@open-pencil/core/canvaskit'
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import type { Rect, Size, Vector } from '@open-pencil/scene-graph/primitives'
@@ -12,6 +14,9 @@ import {
   shaderOfPaint,
   nodeShaderFrameKey,
   fragmentShaderOf,
+  shaderShapeKey,
+  shaderUsesShapeDistance,
+  type FragmentShader,
   type ShaderPreset
 } from '@open-pencil/scene-graph/shaders'
 
@@ -19,6 +24,7 @@ import { shaderFrames } from '#vue/canvas/surface/shader/frames'
 import { canDrawShaders } from '#vue/canvas/surface/shader/rasterizer'
 
 import { createFragmentRenderer } from './fragment'
+import { needsShaderFrame, type ShaderPointerState } from './pointer'
 
 /** The longest side a playing shader is drawn at, however large it is on screen. */
 const MAX_PLAY_EDGE = 1024
@@ -36,8 +42,9 @@ const VIEW_CHECK_MS = 200
 const RESIZE_FACTOR = 1.5
 
 /** A shader playing on its own GPU canvas, shown wherever its image is painted. */
-interface Player {
+interface Player extends ShaderPointerState {
   preset: string
+  shapeKey?: string
   nodeIds: Set<string>
   canvas: HTMLCanvasElement
   renderer:
@@ -45,73 +52,60 @@ interface Player {
     | ReturnType<typeof createFragmentRenderer>
     | null
   fragment: boolean
-  worldToLocal?: Mat3
-  pointer?: Vector
-  timed: boolean
-  logicalSize: Size
   /** Whether it is on screen, the only time it draws. */
   visible: boolean
   disposed: boolean
   /** The copy of its last frame shown, where frames are copied, closed when the next replaces it. */
   copied: ImageBitmap | null
-  /** When it last drew, so its clock advances by the time since then however often it draws. */
-  drawnAt: number
   /** How far its animation has run, in seconds, so a player that replaces it goes on from there. */
   elapsed: number
-}
-
-/** Bind input in logical shader coordinates. A stationary pointer-only fill can sleep. */
-function needsShaderFrame(player: Player, world: Vector | undefined, delta: number): boolean {
-  if (!player.worldToLocal) return true
-  const center = { x: player.logicalSize.width / 2, y: player.logicalSize.height / 2 }
-  const local = world && Matrix.mapPoint(player.worldToLocal, world)
-  const target = local ? { x: local.x, y: player.logicalSize.height - local.y } : center
-  const previous = player.pointer ?? center
-  const dx = previous.x - target.x
-  const dy = previous.y - target.y
-  if (player.drawnAt && !player.timed && dx === 0 && dy === 0) return false
-  // Pen eases a node's pointer in its own axes at five inverse seconds.
-  const decay = Math.exp(-5 * delta)
-  player.pointer =
-    Math.abs(dx) + Math.abs(dy) < 0.01
-      ? target
-      : { x: target.x + dx * decay, y: target.y + dy * decay }
-  return true
 }
 
 interface PageShader {
   worldToLocal?: Mat3
   preset: ShaderPreset
+  shape?: { node: SceneNode; key: string }
   nodeIds: Set<string>
   /** Where the layers that paint it are, on the page. */
   bounds: Rect[]
   size: { width: number; height: number }
 }
 
+function playbackInputs(fragment: FragmentShader | null, preview: boolean) {
+  const source = fragment?.source ?? ''
+  if (fragment && (fragment.error || !source.trim())) return null
+  const pointer = /@mouse\b/.test(source)
+  if (!preview && !pointer && !/@time\b/.test(source)) return null
+  return { pointer, usesShape: fragment && shaderUsesShapeDistance(fragment) }
+}
+
 /** Each image a shader paint on `pageId` shows, with its preset and the layers painting it. */
 function shadersOnPage(editor: Editor, pageId: string, preview: boolean) {
   const found = new Map<string, PageShader>()
-  for (const node of editor.graph.getAllNodes()) {
-    if (readShaderPaints(node).length === 0 || !editor.graph.isDescendant(node.id, pageId)) continue
+  const { graph } = editor
+  for (const node of graph.getAllNodes()) {
+    if (readShaderPaints(node).length === 0 || !graph.isDescendant(node.id, pageId)) continue
+    let shape: PageShader['shape']
     for (const paint of [...node.fills, ...node.strokes]) {
       const shader = shaderOfPaint(node, paint)
       if (!shader || !paint.visible) continue
-      const fragment = fragmentShaderOf(shader.preset)
-      if (fragment && (fragment.error || !fragment.source.trim())) continue
-      const pointer = !!fragment && /@mouse\b/.test(fragment.source)
-      if (!preview && !pointer && (!fragment || !/@time\b/.test(fragment.source))) continue
-      const key = pointer ? nodeShaderFrameKey(shader.image, node.id) : shader.image
+      const inputs = playbackInputs(fragmentShaderOf(shader.preset), preview)
+      if (!inputs) continue
+      const { pointer, usesShape } = inputs
+      if (usesShape) shape ??= { node, key: shaderShapeKey(node, graph) }
+      const key = pointer || usesShape ? nodeShaderFrameKey(shader.image, node.id) : shader.image
       const entry = found.get(key) ?? {
         worldToLocal: pointer
-          ? (Matrix.invert(getWorldMatrix(node, editor.graph)) ?? undefined)
+          ? (Matrix.invert(getWorldMatrix(node, graph)) ?? undefined)
           : undefined,
         preset: shader.preset,
+        shape: usesShape ? shape : undefined,
         nodeIds: new Set<string>(),
         bounds: [],
         size: { width: node.width, height: node.height }
       }
       entry.nodeIds.add(node.id)
-      entry.bounds.push(getAxisAlignedWorldBounds(node, editor.graph))
+      entry.bounds.push(getAxisAlignedWorldBounds(node, graph))
       found.set(key, entry)
     }
   }
@@ -156,16 +150,16 @@ export function useShaderPlayback(options: {
   }
   const frames = shaderFrames(editor)
   const players = new Map<string, Player>()
-  /** Players starting at a new size beside the ones they replace, by image. */
+  /** Players starting beside the ones they replace for a different size or geometry. */
   const replacing = new Map<string, Player>()
+  type ShaderIdentity = Pick<Player, 'preset' | 'shapeKey'>
   /**
-   * Sizes a replacement failed to start at, by image, with the preset it was for. The player it
-   * would have replaced plays on, and no replacement is tried again near that size until the
-   * preset changes or the view moves well away from it.
+   * A failed replacement leaves its previous player drawing. Retry after the shader or
+   * geometry changes, or after the view moves well away from the failed size.
    */
-  const failedSizes = new Map<string, { preset: string; size: Size; logicalSize: Size }>()
-  /** Shaders that failed to start, by the preset that failed, which are not tried again. */
-  const failed = new Map<string, string>()
+  const failedSizes = new Map<string, ShaderIdentity & { size: Size; logicalSize: Size }>()
+  const failed = new Map<string, ShaderIdentity>()
+  let activeGraph = editor.graph
   /** Renderers to let go of once the frame being drawn is done with them. */
   const retired: Player[] = []
   let last = 0
@@ -194,18 +188,29 @@ export function useShaderPlayback(options: {
     }
   }
 
-  function stop(hash: string) {
-    failedSizes.delete(hash)
+  function cancelReplacement(hash: string) {
     const replacement = replacing.get(hash)
     if (replacement) {
       replacement.disposed = true
       replacing.delete(hash)
     }
+  }
+
+  function removeLiveFrame(hash: string, player: Player) {
+    const renderer = getRenderer()
+    if (!renderer?.liveImages.has(hash)) return
+    renderer.setLiveImage(hash, null, player.nodeIds)
+    markDirty()
+  }
+
+  function stop(hash: string) {
+    failedSizes.delete(hash)
+    cancelReplacement(hash)
     const player = players.get(hash)
     if (!player) return
     player.disposed = true
     players.delete(hash)
-    getRenderer()?.setLiveImage(hash, null, player.nodeIds)
+    removeLiveFrame(hash, player)
     retired.push(player)
     if (!stepping) release()
   }
@@ -234,19 +239,51 @@ export function useShaderPlayback(options: {
     )
   }
 
+  async function createPlayerRenderer(
+    player: Player,
+    shader: PageShader,
+    graph: SceneGraph,
+    discardStale: () => boolean
+  ): Promise<Player['renderer']> {
+    const { canvas, logicalSize } = player
+    const { preset, shape } = shader
+    const fragment = fragmentShaderOf(preset)
+    let mask: Parameters<typeof createFragmentRenderer>[4]
+    if (shape) {
+      const skia = getRenderer()
+      const ck = skia?.ck ?? (await getCanvasKit())
+      if (discardStale()) return null
+      const node = graph.getNode(shape.node.id)
+      if (!node) return null
+      const resolution = { width: canvas.width, height: canvas.height }
+      const alpha = rasterizeShaderShape(ck, graph, node, resolution, skia ?? undefined)
+      mask = { ...resolution, alpha }
+    }
+
+    const renderer = fragment
+      ? createFragmentRenderer(fragment, logicalSize, undefined, undefined, mask)
+      : (await import('shaders/core')).createRendererFromJSON(structuredClone(preset))
+    try {
+      if (!discardStale()) {
+        await renderer.initialize(canvas)
+        return renderer
+      }
+    } catch (error) {
+      renderer.dispose()
+      throw error
+    }
+    renderer.dispose()
+    return null
+  }
+
   /**
    * Starts playing `hash`'s shader at `size`. A player that `replaces` one already playing, at
-   * another size, starts beside it: the old one keeps drawing until the new one is ready, and the
-   * new one takes over at the same point in the animation, so a zoom neither flashes the still
-   * frame nor starts the animation over.
+   * another size or shape, starts beside it. The old one keeps drawing until the new one is
+   * ready, and the new one takes over at the same point in the animation.
    */
-  async function start(
-    hash: string,
-    preset: ShaderPreset,
-    size: { width: number; height: number },
-    logicalSize: { width: number; height: number },
-    replaces?: Player
-  ) {
+  async function start(hash: string, shader: PageShader, size: Size, replaces?: Player) {
+    const { preset, shape, size: logicalSize } = shader
+    const { graph } = editor
     const canvas = document.createElement('canvas')
     // The renderer sizes its buffer at the device pixel ratio itself.
     const fragment = fragmentShaderOf(preset)
@@ -255,6 +292,7 @@ export function useShaderPlayback(options: {
     canvas.height = Math.max(1, Math.round(size.height / ratio))
     const player: Player = {
       preset: JSON.stringify(preset),
+      shapeKey: shape?.key,
       nodeIds: new Set(),
       canvas,
       renderer: null,
@@ -269,31 +307,34 @@ export function useShaderPlayback(options: {
     }
     if (replaces) replacing.set(hash, player)
     else players.set(hash, player)
-    // Read through a call: the player may be stopped while the library loads.
-    const stopped = () => player.disposed
-    let renderer: Player['renderer'] = null
+    function discardStale() {
+      if (player.disposed) return true
+      const node = shape && graph.getNode(shape.node.id)
+      if (editor.graph === graph && (!shape || (node && shaderShapeKey(node, graph) === shape.key)))
+        return false
+      if (replaces) cancelReplacement(hash)
+      else stop(hash)
+      return true
+    }
+
+    let renderer: Player['renderer']
     try {
-      if (stopped()) return
-      renderer = fragment
-        ? createFragmentRenderer(fragment, logicalSize)
-        : (await import('shaders/core')).createRendererFromJSON(structuredClone(preset))
-      await renderer.initialize(canvas)
+      renderer = await createPlayerRenderer(player, shader, graph, discardStale)
     } catch (error) {
-      // A shader that cannot play keeps its still frame until its preset changes. A newer
-      // player that replaced this one while it started is left alone.
+      if (discardStale()) return
+      const identity = { preset: player.preset, shapeKey: player.shapeKey }
       console.warn('Could not play a shader', error)
-      renderer?.dispose()
-      // A replacement that fails leaves the player it would have replaced playing.
       if (replacing.get(hash) === player) {
         replacing.delete(hash)
-        failedSizes.set(hash, { preset: player.preset, size, logicalSize })
+        failedSizes.set(hash, { ...identity, size, logicalSize })
       } else if (players.get(hash) === player) {
         stop(hash)
-        failed.set(hash, player.preset)
+        failed.set(hash, identity)
       }
       return
     }
-    if (stopped()) {
+    if (!renderer) return
+    if (discardStale()) {
       renderer.dispose()
       return
     }
@@ -341,12 +382,16 @@ export function useShaderPlayback(options: {
     return differs(player.canvas.width * (window.devicePixelRatio || 1), size)
   }
 
-  /** Whether a replacement for `hash` failed at about `size`, for the preset it plays now. */
-  function failedNear(hash: string, preset: string, size: Size, logicalSize: Size) {
+  function matchesShader(identity: ShaderIdentity | undefined, target: ShaderIdentity) {
+    return identity?.preset === target.preset && identity.shapeKey === target.shapeKey
+  }
+
+  /** Whether a replacement for `hash` failed at about `size` with this shader and shape. */
+  function failedNear(hash: string, target: ShaderIdentity, size: Size, logicalSize: Size) {
     const failure = failedSizes.get(hash)
     if (!failure) return false
     if (
-      failure.preset === preset &&
+      matchesShader(failure, target) &&
       failure.logicalSize.width === logicalSize.width &&
       failure.logicalSize.height === logicalSize.height &&
       !differs(failure.size.width, size)
@@ -356,37 +401,60 @@ export function useShaderPlayback(options: {
     return false
   }
 
+  function setPlayerVisibility(hash: string, player: Player, visible: boolean) {
+    if (player.visible && !visible) {
+      removeLiveFrame(hash, player)
+      player.copied?.close()
+      player.copied = null
+    }
+    player.visible = visible
+  }
+
+  function syncPlayer(hash: string, shader: PageShader) {
+    if (!fragmentShaderOf(shader.preset) && !canDrawShaders()) return
+    const target = { preset: JSON.stringify(shader.preset), shapeKey: shader.shape?.key }
+    if (!matchesShader(failed.get(hash), target)) failed.delete(hash)
+    const replacement = replacing.get(hash)
+    if (replacement && !matchesShader(replacement, target)) cancelReplacement(hash)
+    const visible = onScreen(shader.bounds)
+    const size = screenSize(shader.bounds)
+    const existing = players.get(hash)
+    if (
+      existing?.renderer &&
+      visible &&
+      !replacing.has(hash) &&
+      (existing.shapeKey !== target.shapeKey || resized(existing, size, shader.size)) &&
+      !failedNear(hash, target, size, shader.size)
+    ) {
+      void start(hash, shader, size, existing)
+    }
+    if (!players.has(hash) && visible && !failed.has(hash)) void start(hash, shader, size)
+    const player = players.get(hash)
+    if (!player) return
+    setPlayerVisibility(hash, player, visible)
+    player.nodeIds = shader.nodeIds
+    player.worldToLocal = shader.worldToLocal
+  }
+
   function sync() {
+    if (activeGraph !== editor.graph) {
+      for (const hash of players.keys()) stop(hash)
+      failed.clear()
+      activeGraph = editor.graph
+    }
     const view = getView()
     const playing = view.play !== null
     const wanted = shadersOnPage(editor, view.currentPageId, playing)
     for (const [hash, player] of players) {
       const shader = wanted.get(hash)
-      if (!shader || JSON.stringify(shader.preset) !== player.preset) stop(hash)
-    }
-    for (const [hash, shader] of wanted) {
-      if (!fragmentShaderOf(shader.preset) && !canDrawShaders()) continue
-      if (failed.get(hash) !== JSON.stringify(shader.preset)) failed.delete(hash)
-      const visible = onScreen(shader.bounds)
-      const size = screenSize(shader.bounds)
-      const existing = players.get(hash)
       if (
-        existing &&
-        visible &&
-        !replacing.has(hash) &&
-        resized(existing, size, shader.size) &&
-        !failedNear(hash, existing.preset, size, shader.size)
-      ) {
-        void start(hash, shader.preset, size, shader.size, existing)
-      }
-      if (!players.has(hash) && visible && !failed.has(hash))
-        void start(hash, shader.preset, size, shader.size)
-      const player = players.get(hash)
-      if (!player) continue
-      player.nodeIds = shader.nodeIds
-      player.worldToLocal = shader.worldToLocal
-      player.visible = visible
+        !shader ||
+        JSON.stringify(shader.preset) !== player.preset ||
+        (!player.renderer && shader.shape?.key !== player.shapeKey)
+      )
+        stop(hash)
     }
+    for (const [hash, shader] of wanted) syncPlayer(hash, shader)
     if (players.size > 0) wake()
     else {
       pause()
@@ -406,6 +474,25 @@ export function useShaderPlayback(options: {
     },
     { immediate: false }
   )
+
+  async function drawPlayerFrame(
+    player: Player,
+    world: Vector | undefined,
+    now: number,
+    hasFrame: boolean
+  ): Promise<boolean> {
+    // A player's first frame jumps to where the one it replaced had got to.
+    const delta = player.drawnAt === 0 ? player.elapsed : Math.max(0, (now - player.drawnAt) / 1000)
+    if (!needsShaderFrame(player, world, delta) && hasFrame) return false
+    if (player.drawnAt !== 0) player.elapsed += delta
+    player.drawnAt = now
+    await player.renderer?.renderFrame({
+      deltaSeconds: delta,
+      pointer: player.pointer,
+      waitForGpu: false
+    })
+    return !player.disposed && player.visible
+  }
 
   /**
    * Draws every visible shader and shows its frame. The WebGPU canvas itself is uploaded right
@@ -428,18 +515,7 @@ export function useShaderPlayback(options: {
     const started = performance.now()
     for (let index = 0; index < drawing.length; index++) {
       const [hash, player] = drawing[(turn + index) % drawing.length]
-      // A player's first frame jumps to where the one it replaced had got to.
-      const delta =
-        player.drawnAt === 0 ? player.elapsed : Math.max(0, (now - player.drawnAt) / 1000)
-      if (!needsShaderFrame(player, world, delta)) continue
-      if (player.drawnAt !== 0) player.elapsed += delta
-      player.drawnAt = now
-      await player.renderer?.renderFrame({
-        deltaSeconds: delta,
-        pointer: player.pointer,
-        waitForGpu: false
-      })
-      if (player.disposed) continue
+      if (!(await drawPlayerFrame(player, world, now, renderer.liveImages.has(hash)))) continue
       // Preview's islands draw their shader layers from this frame, in this same task.
       frames.publish(hash, player.canvas)
       if (!copyFrames && uploads(renderer, hash, player)) drew = true
@@ -460,7 +536,7 @@ export function useShaderPlayback(options: {
       }
     }
     for (const { hash, player, frame } of await Promise.all(copies)) {
-      if (player.disposed) {
+      if (player.disposed || !player.visible) {
         frame.close()
         continue
       }
@@ -489,9 +565,16 @@ export function useShaderPlayback(options: {
     }
   }
 
-  watch(() => [getView().play !== null, getView().currentPageId, editor.state.sceneVersion], sync, {
-    immediate: true
-  })
+  watch(
+    () => [
+      editor.graph,
+      getView().play !== null,
+      getView().currentPageId,
+      editor.state.sceneVersion
+    ],
+    sync,
+    { immediate: true }
+  )
   // The view moving or the canvas resizing, as it does when preview hides the panels, changes
   // what is on screen.
   watchThrottled(

@@ -1,5 +1,13 @@
 import type { ShaderRasterizer } from '@open-pencil/core'
-import { fragmentShaderOf, shaderFrameEncoding } from '@open-pencil/scene-graph/shaders'
+import { rasterizeShaderShape } from '@open-pencil/core/canvas'
+import { getCanvasKit } from '@open-pencil/core/canvaskit'
+import {
+  fragmentShaderOf,
+  shaderFrameEncoding,
+  shaderShapeKey,
+  shaderUsesShapeDistance,
+  type FragmentShader
+} from '@open-pencil/scene-graph/shaders'
 
 import { createFragmentRenderer } from './fragment'
 import { renderEmptyShader, renderShaderError } from './placeholder'
@@ -33,6 +41,28 @@ async function encodeFrame(canvas: HTMLCanvasElement, lossless = false): Promise
   })
 }
 
+function shaderPlaceholder(fragment: FragmentShader) {
+  if (fragment.error || (fragment.url.trim() && !fragment.source.trim())) return renderShaderError
+  if (!fragment.source.trim()) return renderEmptyShader
+  return undefined
+}
+
+async function currentShapeMask(
+  source: Parameters<ShaderRasterizer['render']>[3],
+  canvas: HTMLCanvasElement,
+  isDestroyed: () => boolean
+): Promise<Parameters<typeof createFragmentRenderer>[4]> {
+  if (!source) return undefined
+  const { graph, renderer, shape } = source
+  const ck = renderer?.ck ?? (await getCanvasKit())
+  if (isDestroyed()) return undefined
+  const node = graph.getNode(source.node.id)
+  if (!node || shaderShapeKey(node, graph) !== shape) return undefined
+  const resolution = { width: canvas.width, height: canvas.height }
+  const alpha = rasterizeShaderShape(ck, graph, node, resolution, renderer)
+  return { ...resolution, alpha }
+}
+
 /**
  * Draws GLSL with WebGL and inherited presets with the lazy-loaded WebGPU renderer.
  * GLSL frames retain lossless alpha; inherited frames use `shaderFrameEncoding`.
@@ -43,14 +73,11 @@ export function createShaderRasterizer(): ShaderRasterizer | null {
   // Read through a call: `destroy` may run while a frame is drawn.
   const isDestroyed = () => destroyed
   return {
-    async render(preset, size, logicalSize) {
+    async render(preset, size, logicalSize, source) {
       const fragment = fragmentShaderOf(preset)
-      if (fragment && (fragment.error || (fragment.url.trim() && !fragment.source.trim()))) {
-        const bytes = await renderShaderError(size, logicalSize)
-        return isDestroyed() ? null : bytes
-      }
-      if (fragment && !fragment.source.trim()) {
-        const bytes = await renderEmptyShader(size, logicalSize)
+      const placeholder = fragment && shaderPlaceholder(fragment)
+      if (placeholder) {
+        const bytes = await placeholder(size, logicalSize)
         return isDestroyed() ? null : bytes
       }
       if (!fragment && !canDrawShaders()) return null
@@ -60,8 +87,13 @@ export function createShaderRasterizer(): ShaderRasterizer | null {
       const ratio = fragment ? 1 : window.devicePixelRatio || 1
       canvas.width = Math.max(1, Math.round(size.width / ratio))
       canvas.height = Math.max(1, Math.round(size.height / ratio))
+      let mask: Parameters<typeof createFragmentRenderer>[4]
+      if (fragment && shaderUsesShapeDistance(fragment)) {
+        mask = await currentShapeMask(source, canvas, isDestroyed)
+        if (!mask || isDestroyed()) return null
+      }
       const renderer = fragment
-        ? createFragmentRenderer(fragment, logicalSize)
+        ? createFragmentRenderer(fragment, logicalSize, undefined, undefined, mask)
         : (await import('shaders/core')).createRendererFromJSON(structuredClone(preset))
       try {
         await renderer.initialize(canvas)

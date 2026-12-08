@@ -9,9 +9,11 @@ import { playIslandRoots } from '#core/editor/play/islands'
 import type { EditorState } from '#core/editor/types'
 import { emitNavigationTrace } from '#core/profiler'
 
+import { liveImageRoots } from './images'
 import { drawChromePass, drawLabelPass, drawOverlayPass } from './overlay-pass'
 import {
   continueVisibleSceneBacking,
+  drawSettledScene,
   renderSceneBacking,
   updateSceneBackingPreviewState
 } from './retained-backing'
@@ -190,7 +192,8 @@ function getSceneRenderPolicy(
   graph: SceneGraph,
   overlays: RenderOverlays,
   sceneVersion: number,
-  interactive: boolean
+  interactive: boolean,
+  layer: RenderLayer
 ) {
   const hasPositionPreview =
     graph.positionPreviewVersion !== r.scenePicturePositionPreviewVersion &&
@@ -201,12 +204,22 @@ function getSceneRenderPolicy(
     hasPositionPreview ||
     sceneContentDependsOnOverlay(overlays) ||
     hasTransientPreviews(r, graph)
+  const liveRoots = layer !== 'overlays' && r.liveImages.size > 0 ? liveImageRoots(r, graph) : null
+  let liveComposition: ReadonlySet<string> | null = null
+  let cacheMissReason = interactive
+    ? 'active-edit'
+    : scenePictureMissReason(r, graph, overlays, sceneVersion, hasPositionPreview)
+  let bypassSceneSnapshot = requiresUncachedSceneRender
+  if (liveRoots?.size) {
+    bypassSceneSnapshot = true
+    cacheMissReason = 'live-images'
+    if (layer === 'scene' && !requiresUncachedSceneRender) liveComposition = liveRoots
+  }
   return {
-    requiresUncachedSceneRender,
-    canUsePicture: canUseScenePicture(r, graph, sceneVersion, requiresUncachedSceneRender),
-    cacheMissReason: interactive
-      ? 'active-edit'
-      : scenePictureMissReason(r, graph, overlays, sceneVersion, hasPositionPreview)
+    requiresUncachedSceneRender: bypassSceneSnapshot,
+    canUsePicture: canUseScenePicture(r, graph, sceneVersion, bypassSceneSnapshot),
+    cacheMissReason,
+    liveComposition
   }
 }
 
@@ -261,6 +274,58 @@ function prepareSceneFrame(
   )
 }
 
+function drawTiledScene(
+  r: SkiaRenderer,
+  canvas: Canvas,
+  graph: SceneGraph,
+  overlays: RenderOverlays,
+  sceneVersion: number,
+  policy: ReturnType<typeof getSceneRenderPolicy>
+): void {
+  if (!renderSceneBacking(r, canvas, graph, sceneVersion)) {
+    canvas.save()
+    canvas.translate(r.panX, r.panY)
+    canvas.scale(r.zoom, r.zoom)
+    renderSceneContent(r, canvas, graph, overlays, sceneVersion, policy)
+    canvas.restore()
+  }
+  const tiled = r.tiledScene.renderFrame(r, canvas, graph, sceneVersion, r.navigationGeneration)
+  r.tiledScenePending = tiled.pending
+  r.tiledSceneCovered = tiled.covered
+  r.profiler.setScenePictureMode('hit', tiled.covered ? 'tiled' : 'tiled-fallback')
+}
+
+function drawScenePass(
+  r: SkiaRenderer,
+  canvas: Canvas,
+  graph: SceneGraph,
+  overlays: RenderOverlays,
+  layer: RenderLayer,
+  sceneVersion: number,
+  policy: ReturnType<typeof getSceneRenderPolicy>
+): void {
+  if (policy.liveComposition) {
+    // Draw the live subtree in ordinary stacking order. Static siblings retain their pictures.
+    drawSettledScene(r, canvas, graph, sceneVersion, policy.liveComposition)
+    r.profiler.setScenePictureMode('volatile', 'live-images')
+    return
+  }
+  if (layer === 'scene' && !policy.requiresUncachedSceneRender) {
+    if (r.tiledSceneEnabled) {
+      drawTiledScene(r, canvas, graph, overlays, sceneVersion, policy)
+      return
+    }
+    const presentation = renderSceneBacking(r, canvas, graph, sceneVersion)
+    if (presentation) {
+      r.profiler.setScenePictureMode('hit', presentation)
+      return
+    }
+  }
+  canvas.translate(r.panX, r.panY)
+  canvas.scale(r.zoom, r.zoom)
+  renderSceneContent(r, canvas, graph, overlays, sceneVersion, policy)
+}
+
 export function render(
   r: SkiaRenderer,
   graph: SceneGraph,
@@ -296,15 +361,9 @@ export function render(
   }
   updateSceneBackingPreviewState(r, layer)
 
-  const { requiresUncachedSceneRender, canUsePicture, cacheMissReason } = getSceneRenderPolicy(
-    r,
-    graph,
-    overlays,
-    sceneVersion,
-    interactive
-  )
+  const policy = getSceneRenderPolicy(r, graph, overlays, sceneVersion, interactive, layer)
 
-  if (prepareSceneFrame(r, graph, layer, sceneVersion, requiresUncachedSceneRender)) {
+  if (prepareSceneFrame(r, graph, layer, sceneVersion, policy.requiresUncachedSceneRender)) {
     p.setScenePictureMode('hit', 'backing-build')
     finishRenderFrame(r, layer, sceneVersion, 0)
     return
@@ -322,52 +381,7 @@ export function render(
     canvas.scale(r.dpr, r.dpr)
 
     p.beginPhase('render:scene')
-    let renderedScene = false
-    if (layer === 'scene' && !requiresUncachedSceneRender && r.tiledSceneEnabled) {
-      const backingPresented = renderSceneBacking(r, canvas, graph, sceneVersion)
-      if (!backingPresented) {
-        canvas.save()
-        canvas.translate(r.panX, r.panY)
-        canvas.scale(r.zoom, r.zoom)
-        renderSceneContent(
-          r,
-          canvas,
-          graph,
-          overlays,
-          sceneVersion,
-          canUsePicture,
-          cacheMissReason,
-          requiresUncachedSceneRender
-        )
-        canvas.restore()
-      }
-      const tiled = r.tiledScene.renderFrame(r, canvas, graph, sceneVersion, r.navigationGeneration)
-      r.tiledScenePending = tiled.pending
-      r.tiledSceneCovered = tiled.covered
-      renderedScene = true
-      p.setScenePictureMode('hit', tiled.covered ? 'tiled' : 'tiled-fallback')
-    }
-    if (!renderedScene && layer === 'scene' && !requiresUncachedSceneRender) {
-      const presentation = renderSceneBacking(r, canvas, graph, sceneVersion)
-      if (presentation) {
-        renderedScene = true
-        p.setScenePictureMode('hit', presentation)
-      }
-    }
-    if (!renderedScene) {
-      canvas.translate(r.panX, r.panY)
-      canvas.scale(r.zoom, r.zoom)
-      renderSceneContent(
-        r,
-        canvas,
-        graph,
-        overlays,
-        sceneVersion,
-        canUsePicture,
-        cacheMissReason,
-        requiresUncachedSceneRender
-      )
-    }
+    drawScenePass(r, canvas, graph, overlays, layer, sceneVersion, policy)
     p.endPhase('render:scene')
 
     canvas.restore()
@@ -411,9 +425,11 @@ function renderSceneContent(
   graph: SceneGraph,
   overlays: RenderOverlays,
   sceneVersion: number,
-  canUsePicture: boolean,
-  cacheMissReason: string,
-  requiresUncachedSceneRender: boolean
+  {
+    canUsePicture,
+    cacheMissReason,
+    requiresUncachedSceneRender
+  }: ReturnType<typeof getSceneRenderPolicy>
 ): void {
   const p = r.profiler
   if (canUsePicture) {
