@@ -1,0 +1,1 @@
+- Reduce repeated shader compilation when many different shader fills or effects share a canvas.

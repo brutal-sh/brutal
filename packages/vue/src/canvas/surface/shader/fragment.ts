@@ -62,6 +62,7 @@ interface ShapeMask extends Size {
 const OBJECT_INPUT = 'pencil:object'
 const SHAPE_INPUT = Symbol('shape distance texture')
 const MAX_CACHED_PROGRAMS = 12
+const PROGRAM_IDLE_LOOKUPS = MAX_CACHED_PROGRAMS * 3
 
 interface FragmentProgram {
   handle: WebGLProgram
@@ -139,22 +140,44 @@ function deleteProgram(context: WebGLRenderingContext, program: FragmentProgram)
   context.deleteProgram(program.handle)
 }
 
+interface CachedFragmentProgram {
+  program: FragmentProgram
+  lastUse: number
+}
+
 /** Sharing stays within one detached canvas and retains at most one backdrop texture. */
 export function createFragmentResources(gl: WebGLRenderingContext) {
-  const programs = new Map<string, FragmentProgram>()
+  const resident = new Map<string, CachedFragmentProgram>()
+  let overflow: { source: string; program: FragmentProgram } | undefined
   let backdrop: BackdropTexture | undefined
+  let lookup = 0
+
   return {
     gl,
     program(source: string, needsWebGL2: boolean) {
       // Each owner creates a different context per GLSL dialect.
-      const cached = programs.get(source)
-      const program = cached ?? createProgram(gl, source, needsWebGL2)
-      if (cached) programs.delete(source)
-      programs.set(source, program)
-      const oldest = programs.entries().next().value
-      if (programs.size > MAX_CACHED_PROGRAMS && oldest) {
-        programs.delete(oldest[0])
-        deleteProgram(gl, oldest[1])
+      lookup++
+      const cached = resident.get(source)
+      if (cached) {
+        resident.delete(source)
+        cached.lastUse = lookup
+        resident.set(source, cached)
+        return cached.program
+      }
+      if (overflow?.source === source) return overflow.program
+
+      const program = createProgram(gl, source, needsWebGL2)
+      const oldest = resident.entries().next().value
+      if (resident.size < MAX_CACHED_PROGRAMS - 1) {
+        resident.set(source, { program, lastUse: lookup })
+      } else if (oldest && lookup - oldest[1].lastUse > PROGRAM_IDLE_LOOKUPS) {
+        resident.delete(oldest[0])
+        deleteProgram(gl, oldest[1].program)
+        resident.set(source, { program, lastUse: lookup })
+      } else {
+        // A scan through more programs than fit should only churn the overflow slot.
+        if (overflow) deleteProgram(gl, overflow.program)
+        overflow = { source, program }
       }
       return program
     },
@@ -167,8 +190,10 @@ export function createFragmentResources(gl: WebGLRenderingContext) {
       return backdrop
     },
     dispose() {
-      for (const program of programs.values()) deleteProgram(gl, program)
-      programs.clear()
+      for (const { program } of resident.values()) deleteProgram(gl, program)
+      resident.clear()
+      if (overflow) deleteProgram(gl, overflow.program)
+      overflow = undefined
       if (backdrop) gl.deleteTexture(backdrop.texture)
       backdrop = undefined
     }
