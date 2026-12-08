@@ -1,6 +1,6 @@
 import { CORNER_FIELDS } from '@open-pencil/scene-graph/fields'
 
-import type { NodeFields, PenOverride } from './schema'
+import type { NodeFields, PenNode, PenOverride } from './schema'
 
 const PLACEMENT_FIELDS = ['x', 'y', 'rotation', 'flipX', 'flipY'] as const
 
@@ -93,6 +93,13 @@ const isProperty = (key: string): key is keyof typeof PROPERTY_FIELDS => key in 
  * an instance sets even when it equals its component's, so a later change to the component does
  * not reach it.
  */
-export function fieldsSetBy(pen: PenOverride): string[] {
-  return Object.keys(pen).flatMap((key) => (isProperty(key) ? PROPERTY_FIELDS[key] : []))
+export function fieldsSetBy(pen: PenOverride, layerType?: PenNode['type']): string[] {
+  return Object.keys(pen).flatMap((key) => {
+    if (!isProperty(key)) return []
+    if (layerType && layerType !== 'text' && layerType !== 'icon_font') {
+      // Legacy refs sometimes carry text properties on a frame or shape that never draws text.
+      if (key === 'textGrowth' || (key === 'content' && layerType !== 'note')) return []
+    }
+    return PROPERTY_FIELDS[key]
+  })
 }

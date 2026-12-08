@@ -78,7 +78,13 @@ export function finishNote(
   const problem = (message: string) => diagnostics.push({ nodeId: node.id, path, message })
   if (definition.legacyPromptModel !== undefined) {
     if (target === 'brut') result.brutalLegacyPromptModel = definition.legacyPromptModel
-    else problem('Save as .brut to preserve the legacy prompt model. Pen export cannot store it.')
+    else
+      diagnostics.push({
+        nodeId: node.id,
+        path,
+        message: 'Save as .brut to preserve the legacy prompt model. Pen export cannot store it.',
+        supportedTarget: 'brut'
+      })
   }
   inspectFrame(graph, node, definition, problem)
   finishNoteBody(graph, node, result, diagnostics)
