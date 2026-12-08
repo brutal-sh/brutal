@@ -146,7 +146,7 @@ export function useShaderPlayback(options: {
 
   function worldPointer(): Vector | undefined {
     const canvas = options.getCanvas()
-    if (!clientPointer || !canvas) return
+    if (!clientPointer || !canvas) return undefined
     const rect = canvas.getBoundingClientRect()
     const { panX, panY, zoom } = getView()
     return {

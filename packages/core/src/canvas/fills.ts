@@ -443,7 +443,7 @@ function setImageShader(
 }
 
 function liveShaderFrame(r: SkiaRenderer, hash: string, nodeId: string) {
-  if (!r.liveImages.size) return
+  if (!r.liveImages.size) return undefined
   return r.liveImages.get(nodeShaderFrameKey(hash, nodeId)) ?? r.liveImages.get(hash)
 }
 

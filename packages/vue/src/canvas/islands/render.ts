@@ -42,9 +42,9 @@ export interface ElementOverride {
 function shaderImage(element: DesignElement): string | undefined {
   const node = element.sourceSceneNode
   const fill = node?.fills.at(0)
-  if (!node || !fill) return
+  if (!node || !fill) return undefined
   const shader = shaderOfPaint(node, fill)
-  if (!shader) return
+  if (!shader) return undefined
   return /@mouse\b/.test(fragmentShaderOf(shader.preset)?.source ?? '')
     ? nodeShaderFrameKey(shader.image, node.id)
     : shader.image
