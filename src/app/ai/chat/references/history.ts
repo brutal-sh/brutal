@@ -2,6 +2,7 @@ import { computedAsync } from '@vueuse/core'
 import type { Ref } from 'vue'
 
 import { chatDocumentId } from '@/app/ai/chat/history/document'
+import { findChatDocumentTab } from '@/app/ai/chat/history/origin'
 import type { ConversationMeta } from '@/app/ai/chat/history/types'
 import { hashNativeSource } from '@/app/document/io/source/native'
 import { recentFiles } from '@/app/recent-files/store'
@@ -76,11 +77,7 @@ export function createHistoryReferences(conversations: Readonly<Ref<Conversation
   async function openDocument(id: string): Promise<boolean> {
     const target = documents.value.get(id)
     if (!target?.canOpen) return false
-    const findTab = () =>
-      getTabsSnapshot().find(
-        (tab) => tab.kind === 'document' && chatDocumentId(tab.store) === target.identity
-      )
-    const open = findTab()
+    const open = findChatDocumentTab(target.identity)
     if (open) return switchTab(open.id)
 
     const local = recentFiles.value.find(
@@ -89,7 +86,7 @@ export function createHistoryReferences(conversations: Readonly<Ref<Conversation
     if (!local) return false
     const { openRecentDocument } = await import('@/app/recent-files/workspace')
     await openRecentDocument(local)
-    return findTab() !== undefined
+    return findChatDocumentTab(target.identity) !== undefined
   }
 
   return { name, forCopy, openDocument }

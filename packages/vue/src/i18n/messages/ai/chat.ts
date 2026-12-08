@@ -53,6 +53,11 @@ export const aiChatDefaults = {
   deleteChatDescription: params('“{title}” and its messages are removed. This cannot be undone.'),
   chatDocumentHint: 'Open a chat’s document to continue it.',
   chatReadOnly: 'This conversation belongs to another document. Open its document to continue.',
+  chatOriginDocument: params('Conversation from {name}'),
+  chatOriginOpen: 'Open source document',
+  chatOriginFailed: params('Could not open {name}'),
+  chatOriginRecovery: 'You can still read this conversation. Try again or locate the file.',
+  chatOriginLocate: 'Locate file…',
   chatSwitchAgent:
     'Switching to this model starts a new chat. You can reopen this conversation from Chat history.',
   chatAgentReadOnly:

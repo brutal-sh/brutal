@@ -48,6 +48,8 @@ Messages name layers, pages, and skills with Markdown links in the `brutal:` sch
 
 Saved rows in Chat history can copy a link to the conversation or its document. Pasting either link creates a chip. A conversation reference opens the saved transcript. A document reference points to an opaque local ID and opens a matching tab or local recent file. If the target is unavailable, the chip keeps its label. Copying these links shares the label and ID without including document contents or the transcript.
 
+A transcript from another document stays read-only. Its source action focuses the matching tab or opens the saved local path. If the file cannot be read, the transcript stays visible and the file picker can open a document chosen by the user. The picker preserves the conversation’s saved document identity.
+
 On macOS, drag an element from an armed canvas browser into the composer to attach its reference. The attachment uses the same selector, frame path and bounds as Add to Chat. It excludes query strings, form values and page text, and it replaces the previous browser element reference without editing the draft text.
 
 ## Messages while the agent works

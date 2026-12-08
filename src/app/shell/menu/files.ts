@@ -161,7 +161,11 @@ export async function chooseTauriOpenPaths(): Promise<string[]> {
   return typeof paths === 'string' ? [paths] : paths
 }
 
-type NativeOpenOptions = { reselectIfDenied?: boolean }
+type NativeOpenOptions = {
+  reselectIfDenied?: boolean
+  /** Read first and confirm the requester is still in front before opening a tab. */
+  confirmAfterRead?: () => boolean
+}
 
 async function reselectRecentFile(path: string): Promise<boolean> {
   const { open } = await import('@tauri-apps/plugin-dialog')
@@ -204,12 +208,17 @@ async function openLocalDocumentFromPath(
   if (!isTauri()) return false
   assertSupportedDesignFile(path)
   try {
-    await openNativeFileInNewTab(
-      basename(path) || 'file.fig',
-      path,
-      (signal) => readNativeOpen(path, signal, options),
-      view
-    )
+    const read = (signal: AbortSignal) => readNativeOpen(path, signal, options)
+    let opened = read
+    if (options?.confirmAfterRead) {
+      const result = await read(new AbortController().signal)
+      if (!options.confirmAfterRead()) return false
+      opened = async (signal) => {
+        signal.throwIfAborted()
+        return result
+      }
+    }
+    await openNativeFileInNewTab(basename(path) || 'file.fig', path, opened, view)
     rememberRecentFile(path)
     return true
   } catch (error) {

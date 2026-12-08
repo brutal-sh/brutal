@@ -62,6 +62,7 @@ import ChatDraftAttachments from '@/components/chat/attachment/ChatDraftAttachme
 import ChatFollowAgentsToggle from '@/components/chat/ChatFollowAgentsToggle.vue'
 import ChatHistory from '@/components/chat/ChatHistory.vue'
 import ChatHistoryList from '@/components/chat/ChatHistoryList.vue'
+import ChatHistoryOrigin from '@/components/chat/ChatHistoryOrigin.vue'
 import ChatInput from '@/components/chat/ChatInput.vue'
 import ChatParallelDesign from '@/components/chat/ChatParallelDesign.vue'
 import ChatPermissionDialog from '@/components/chat/ChatPermissionDialog.vue'
@@ -694,9 +695,11 @@ function handleStop() {
             <p v-if="agentHistoryReadOnly" role="status" class="px-3 py-2 text-xs text-muted">
               {{ ai.chatAgentReadOnly }}
             </p>
-            <p v-if="history.readOnly.value" role="status" class="px-3 py-2 text-xs text-muted">
-              {{ ai.chatReadOnly }}
-            </p>
+            <ChatHistoryOrigin
+              v-if="history.readOnly.value && history.current.value"
+              :key="history.current.value.id"
+              :origin="history.current.value"
+            />
             <ChatRunLocation
               v-if="runLocation"
               :agent="runLocation.agent"
