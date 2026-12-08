@@ -1,0 +1,1 @@
+- Undo restores the source link for deleted text imported from an attached worktree preview.
