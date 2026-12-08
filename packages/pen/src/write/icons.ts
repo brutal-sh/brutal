@@ -1,6 +1,7 @@
 import { isEqual, omit } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { BLACK } from '@open-pencil/scene-graph/constants'
 import {
   hasIconFills,
   hasUnavailableIconGlyph,
@@ -10,18 +11,25 @@ import {
   readIconPaintSource,
   readIconTint
 } from '@open-pencil/scene-graph/icons'
+import {
+  instanceSourceDefinition,
+  isReusableInstance,
+  ownsInstanceChildren
+} from '@open-pencil/scene-graph/instances'
 import { createDefaultNode } from '@open-pencil/scene-graph/node-defaults'
 import {
   contentPluginData,
   hasPluginData,
   OPEN_PENCIL_PLUGIN_DATA,
+  readPluginData,
   withoutPluginData
 } from '@open-pencil/scene-graph/plugin-data'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 import { paintBindingTarget } from '@open-pencil/scene-graph/variables'
 import { validateVectorNetwork } from '@open-pencil/scene-graph/vector-network'
 
-import { iconFields } from '../assets'
+import { iconFields, iconOptions } from '../assets'
+import { glyphSource, iconComponentName } from '../icons'
 
 /** Geometry is checked below; file-source provenance is not authored interchange content. */
 const PATH_FIELDS = [
@@ -42,9 +50,83 @@ const PATH_FIELDS = [
   'verticalConstraint'
 ] as const
 
-function supportedFrame(node: SceneNode): boolean {
+const generatedIcon = OPEN_PENCIL_PLUGIN_DATA.penGeneratedIcon
+
+export function isGeneratedIconDefinition(node: SceneNode): boolean {
   return (
-    node.type === 'FRAME' &&
+    node.type === 'COMPONENT' && readPluginData(node.pluginData, generatedIcon) === 'definition'
+  )
+}
+
+function iconDefinition(graph: SceneGraph, node: SceneNode): SceneNode | undefined {
+  if (isGeneratedIconDefinition(node)) return node
+  if (node.type !== 'INSTANCE' || isReusableInstance(node) || ownsInstanceChildren(node))
+    return undefined
+  const source = instanceSourceDefinition(graph, node)
+  return source && isGeneratedIconDefinition(source) ? source : undefined
+}
+
+export function isPenIconInstance(graph: SceneGraph, node: SceneNode): boolean {
+  return node.type === 'INSTANCE' && !!iconDefinition(graph, node)
+}
+
+/**
+ * Only discard source definitions the Pen reader can regenerate. Other content on the
+ * generated page is exported with the ordinary page rules.
+ */
+function isOmittableIconDefinition(graph: SceneGraph, node: SceneNode): boolean {
+  if (!isGeneratedIconDefinition(node)) return false
+  const fields = iconForExport(graph, node)
+  if (!fields) return false
+  const expected = createDefaultNode(() => node.id, 'COMPONENT', {
+    name: iconComponentName(
+      fields.library,
+      fields.icon,
+      node.width,
+      node.height,
+      iconOptions(fields.library, fields.weight)
+    ),
+    width: node.width,
+    height: node.height,
+    fills: [{ type: 'SOLID', color: BLACK, opacity: 1, visible: true }]
+  })
+  const ignored = [
+    'parentId',
+    'childIds',
+    'x',
+    'source',
+    'derivedLayout',
+    'derivedTextGlyphs',
+    'pluginData'
+  ] as const
+  return (
+    contentPluginData(withoutPluginData(node.pluginData, [OPEN_PENCIL_PLUGIN_DATA.icon])).length ===
+      0 && isEqual(omit(node, ignored), omit(expected, ignored))
+  )
+}
+
+export function generatedIconSources(graph: SceneGraph) {
+  const sourcePages = new Set<string>()
+  const iconDefinitions = new Set<string>()
+  for (const page of graph.getPages(true)) {
+    const children = graph.getChildren(page.id)
+    for (const node of children) {
+      if (isOmittableIconDefinition(graph, node)) iconDefinitions.add(node.id)
+    }
+    // Older .brut archives may preserve definition metadata without page metadata.
+    if (
+      page.name === 'Icons' &&
+      (children.length > 0 || readPluginData(page.pluginData, generatedIcon) === 'page') &&
+      children.every((node) => iconDefinitions.has(node.id))
+    )
+      sourcePages.add(page.id)
+  }
+  return { sourcePages, iconDefinitions }
+}
+
+function supportedFrame(node: SceneNode, definition: SceneNode | undefined): boolean {
+  return (
+    (node.type === 'FRAME' || !!definition) &&
     !hasPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.penIconReferences) &&
     Number.isFinite(node.width) &&
     node.width > 0 &&
@@ -62,7 +144,7 @@ function supportedFrame(node: SceneNode): boolean {
   )
 }
 
-function supportedPath(path: SceneNode, frame: SceneNode): boolean {
+function supportedPath(path: SceneNode, frame: SceneNode, derived: boolean): boolean {
   const size = Math.min(frame.width, frame.height)
   if (
     path.type !== 'VECTOR' ||
@@ -83,7 +165,7 @@ function supportedPath(path: SceneNode, frame: SceneNode): boolean {
     // FIG repeats stroke weight and fills in empty defaults without adding authored content.
     strokeWeight:
       path.strokeWeight === path.strokes[0]?.weight ? defaults.strokeWeight : path.strokeWeight,
-    componentId: path.componentId === '' ? defaults.componentId : path.componentId,
+    componentId: derived || path.componentId === '' ? defaults.componentId : path.componentId,
     derivedTextGlyphs:
       path.derivedTextGlyphs?.length === 0 ? defaults.derivedTextGlyphs : path.derivedTextGlyphs,
     pluginData: contentPluginData(
@@ -99,7 +181,7 @@ function supportedPath(path: SceneNode, frame: SceneNode): boolean {
 function uniformTint(paths: SceneNode[], frame: SceneNode): Color | undefined {
   let color: Color | undefined
   for (const path of paths) {
-    if (!supportedPath(path, frame)) return undefined
+    if (!supportedPath(path, frame, false)) return undefined
     const tint = readIconTint(path)
     if (!path.fills.length && !path.strokes.length) return undefined
     for (const [kind, paints] of [
@@ -125,7 +207,8 @@ export function iconForExport(
 ): { library: string; icon: string; weight?: number; color?: Color } | undefined {
   const icon = readIcon(node)
   const fields = icon && iconFields(icon.name, icon.options)
-  if (!supportedFrame(node) || !fields) return undefined
+  const definition = iconDefinition(graph, node)
+  if (!supportedFrame(node, definition) || !fields) return undefined
   // Keep the authored glyph name and paint even when its paths could not be loaded.
   if (hasUnavailableIconGlyph(graph, node)) return fields
   // shortcut: source drawings only; extend runtime resize after glyph rebasing is verified.
@@ -144,7 +227,13 @@ export function iconForExport(
         const source = readIconPaintSource(path)
         const tint = readIconTint(path)
         return (
-          !supportedPath(path, node) ||
+          !supportedPath(
+            path,
+            node,
+            definition !== undefined &&
+              node !== definition &&
+              glyphSource(graph, path).parentId === definition.id
+          ) ||
           !source ||
           (source.fills.length > 0 && !tint.includes('fill')) ||
           (source.strokes.length > 0 && !tint.includes('stroke'))

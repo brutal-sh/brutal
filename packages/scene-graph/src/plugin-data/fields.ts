@@ -401,6 +401,8 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   icon: jsonPluginDataField('icon', 'content', iconSchema),
   /** Unsupported authored identity references survive copy and FIG instead of becoming literals. */
   penIconReferences: jsonPluginDataField('penIconReferences', 'content', penIconReferencesSchema),
+  /** Source definitions and their canvas generated from named glyphs on .pen import. */
+  penGeneratedIcon: textPluginDataField('penGeneratedIcon', 'format', ['page', 'definition']),
   /** Which of an icon path's paints its icon's color sets, on each path the source drew in it. */
   iconTint: jsonPluginDataField('iconTint', 'content', iconTintSchema),
   /** Intrinsic paints a named icon projects into its generated paths. */

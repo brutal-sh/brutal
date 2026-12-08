@@ -75,6 +75,82 @@ test('round-trips an offline legacy Lucide icon owned by a slot instance', async
   expect(iconDrawing(reopened, getNodeOrThrow(reopened, 'menu'))).toEqual(drawing)
 })
 
+test('round-trips an inherited icon and a glyph swap inside a reusable component', async () => {
+  const io = new IORegistry([penFormat])
+  const source = {
+    version: '2.21',
+    children: [
+      {
+        id: 'card',
+        type: 'frame',
+        reusable: true,
+        width: 120,
+        height: 48,
+        children: [
+          {
+            id: 'glyph',
+            name: 'Card symbol',
+            type: 'icon',
+            library: 'lucide',
+            icon: 'heart',
+            width: 16,
+            height: 16,
+            fill: '#565E75'
+          }
+        ]
+      },
+      { id: 'plain', type: 'ref', ref: 'card' },
+      {
+        id: 'changed',
+        type: 'ref',
+        ref: 'card',
+        descendants: { glyph: { icon: 'star', name: 'Favorite', fill: '#323D94' } }
+      }
+    ]
+  }
+  const read = (json: string) =>
+    io.readDocument({ name: 'component-glyph.pen', data: new TextEncoder().encode(json) })
+  const { graph } = await read(JSON.stringify(source))
+  const saved = await io.writeDocument('pen', graph)
+  if (typeof saved.data !== 'string') throw new Error('Expected .pen text')
+  const document = parsePenDocument(saved.data)
+  expect(document.children.map(({ id }) => id)).toEqual(['card', 'plain', 'changed'])
+  expect(document.children[0]?.children?.[0]).toMatchObject({
+    type: 'icon',
+    icon: 'heart',
+    name: 'Card symbol'
+  })
+  expect(document.children[1]?.descendants).toBeUndefined()
+  expect(document.children[2]?.descendants?.glyph).toMatchObject({
+    icon: 'star',
+    name: 'Favorite'
+  })
+  const { graph: reopened } = await read(saved.data)
+  for (const id of ['card', 'plain', 'changed']) {
+    const current = graph.getChildren(id)[0]
+    const loaded = reopened.getChildren(id)[0]
+    if (!current || !loaded) throw new Error('Expected a named glyph in the component')
+    expect(loaded).toMatchObject({ name: current.name, fills: current.fills, type: 'INSTANCE' })
+    expect(readIcon(loaded)?.name).toBe(readIcon(current)?.name)
+    expect(reopened.getChildren(loaded.id).length).toBeGreaterThan(0)
+    expect(iconDrawing(reopened, loaded)).toBe(iconDrawing(graph, current))
+  }
+  const sourcePage = graph.getPages().find((page) => page.name === 'Icons')
+  if (!sourcePage) throw new Error('Expected the generated icon page')
+  graph.createNode('RECTANGLE', sourcePage.id, { name: 'Author added this shape' })
+  const withShape = await io.writeDocument('pen', graph)
+  if (typeof withShape.data !== 'string') throw new Error('Expected .pen text')
+  expect(parsePenDocument(withShape.data).children[1]).toMatchObject({
+    name: 'Icons',
+    children: [{ type: 'rectangle', name: 'Author added this shape' }]
+  })
+
+  const definition = graph.getChildren(sourcePage.id).find((node) => node.type === 'COMPONENT')
+  if (!definition) throw new Error('Expected a generated icon definition')
+  graph.updateNode(definition.id, { name: 'Author renamed this definition' })
+  await expect(io.writeDocument('pen', graph)).rejects.toThrow('An edited icon source')
+})
+
 test('legacy Material glyphs keep their box, paint and weight through a named round trip', async () => {
   const icons = await materialProvider()
   const io = new IORegistry([penFormat])

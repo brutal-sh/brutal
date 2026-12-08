@@ -34,7 +34,12 @@ import {
   type PenExportDiagnostic
 } from './diagnostics'
 import { writeEffects } from './effects'
-import { iconForExport } from './icons'
+import {
+  generatedIconSources,
+  iconForExport,
+  isGeneratedIconDefinition,
+  isPenIconInstance
+} from './icons'
 import { writeInstance } from './instances'
 import { finishNote } from './notes'
 import { writePaints, type ImageURL } from './paints'
@@ -104,12 +109,13 @@ export function writePenDocument(
   target: 'pen' | 'brut' = 'pen'
 ): PenDocument {
   const rootData = graph.getNode(graph.rootId)?.pluginData
-  const pages = graph.getPages()
+  const { sourcePages, iconDefinitions } = generatedIconSources(graph)
+  const pages = graph.getPages().filter((page) => !sourcePages.has(page.id))
   const paged =
     pages.length > 1 ||
     readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penSchemaVersion) === PEN_PAGED_VERSION ||
     pages.some((page) => graph.getChildren(page.id).some(hasCanvasBrowser))
-  const diagnostics = documentDiagnostics(graph, paged)
+  const diagnostics = documentDiagnostics(graph, paged, sourcePages)
   const imports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports)
   const missingImports = readPluginData(rootData, OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryImports)
   const slots = createSlotWriter(graph, diagnostics)
@@ -337,6 +343,12 @@ export function writePenDocument(
       add(node, `${path}/id`, 'IDs containing / cannot be written as .pen node IDs.')
     if (paged && node.type === 'LINE')
       add(node, `${path}/type`, 'Legacy line layers cannot be saved in a paged Pen document.')
+    if (isGeneratedIconDefinition(node))
+      add(
+        node,
+        `${path}/icon`,
+        'An edited icon source cannot be regenerated from a named Pen glyph.'
+      )
     if (hasCanvasBrowser(node)) return writeBrowser(node, path, topLevel, diagnostics)
     const missingReference = writeMissingReference(node, path)
     if (missingReference) return missingReference
@@ -346,11 +358,11 @@ export function writePenDocument(
         `${path}/reusable`,
         'Component definitions inside owned slot content are not supported. Insert an instance instead.'
       )
-    if (node.type === 'INSTANCE')
+    if (node.type === 'INSTANCE' && !isPenIconInstance(graph, node))
       return writeInstance(graph, node, path, topLevel, properties, diagnostics, (child, at) =>
         write(child, at, false, true)
       )
-    const result = properties(node, path, topLevel, false, ownedSlotContent)
+    const result = properties(node, path, topLevel, node.type === 'INSTANCE', ownedSlotContent)
     if (node.childIds.length && !scriptOfNode(node) && result.type !== 'icon' && !noteOfNode(node))
       result.children = graph
         .getChildren(node.id)
@@ -359,7 +371,10 @@ export function writePenDocument(
   }
 
   const writePageChildren = (page: SceneNode, path: string) =>
-    graph.getChildren(page.id).map((node, index) => write(node, `${path}/children/${index}`, true))
+    graph
+      .getChildren(page.id)
+      .filter((node) => !iconDefinitions.has(node.id))
+      .map((node, index) => write(node, `${path}/children/${index}`, true))
   let children: PenNode[] = []
   if (paged) {
     children = pages.map((page, index) => {
