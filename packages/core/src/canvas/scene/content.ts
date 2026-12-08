@@ -114,14 +114,16 @@ export function renderChildren(
 ): void {
   const { r, canvas } = context
   if (node.type === 'BOOLEAN_OPERATION') return
+  const limit = overlays.backdropReplay?.childLimits.get(node.id)
+  const childIds = limit === undefined ? node.childIds : node.childIds.slice(0, limit)
   const isClippableContainer =
     node.type === 'FRAME' || node.type === 'COMPONENT' || node.type === 'INSTANCE'
-  if (isClippableContainer && node.clipsContent && node.childIds.length > 0) {
+  if (isClippableContainer && node.clipsContent && childIds.length > 0) {
     canvas.save()
     r.clipNodeShape(canvas, node)
-    renderChildIds(context, node.childIds, overlays, placement)
+    renderChildIds(context, childIds, overlays, placement)
     canvas.restore()
   } else {
-    renderChildIds(context, node.childIds, overlays, placement)
+    renderChildIds(context, childIds, overlays, placement)
   }
 }

@@ -97,7 +97,10 @@ export function renderNode(
   canvas.save()
   try {
     canvas.translate(node.x, node.y)
-    const postEffect = tryPostEffects(context, node, overlays, placement)
+    // The target's own ancestors have only painted a prefix. Applying their complete effect
+    // would include unborn pixels, and an ancestor shader could depend on this very target.
+    const partialAncestor = overlays.backdropReplay?.childLimits.has(node.id)
+    const postEffect = partialAncestor ? null : tryPostEffects(context, node, overlays, placement)
     const layers = beginNodeLayers(context, node, overlays, postEffect !== null)
     try {
       applyNodeTransforms(canvas, node, overlays)
@@ -135,7 +138,8 @@ function drawNodeArtwork(
   renderNodeContent(context, node, overlays)
   drawLayoutGrids(r, canvas, node)
   renderChildren(context, node, overlays, placement)
-  renderLayerShadows(r, canvas, graph, node, 'front')
+  if (!overlays.backdropReplay?.childLimits.has(node.id))
+    renderLayerShadows(r, canvas, graph, node, 'front')
 }
 
 function tryPostEffects(

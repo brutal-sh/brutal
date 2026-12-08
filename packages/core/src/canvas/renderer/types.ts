@@ -6,6 +6,7 @@ import type { SnapGuide } from '@open-pencil/scene-graph/snap'
 
 import type { GuideOverlayState } from '#core/canvas/guides/types'
 import type { DesignIssueOverlay } from '#core/canvas/issues/types'
+import type { BackdropReplay } from '#core/canvas/scene/backdrop'
 import type { ConnectorTarget } from '#core/editor/connectors/attach'
 import type { ShapeHandleHover, GradientEdit, PencilState } from '#core/editor/types'
 import type { RotationPreview } from '#core/geometry'
@@ -43,6 +44,8 @@ export interface PresenceCursor {
 }
 
 export interface RenderOverlays {
+  /** The painter-order prefix being replayed for a shader backdrop. */
+  backdropReplay?: BackdropReplay
   /** Whether the canvas previews: it draws the design without labels or editing outlines. */
   playing?: boolean
   /** Nodes a previewing canvas draws from its preview session instead of the document. */

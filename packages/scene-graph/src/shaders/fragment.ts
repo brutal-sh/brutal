@@ -9,6 +9,7 @@ import {
 } from './schema'
 
 export const FRAGMENT_SHADER_COMPONENT = 'OpenPenFragmentShader'
+export const FRAGMENT_BACKGROUND_INPUT = 'pencil:background'
 /** GLSL uses the existing shader-preset/frame lifecycle, independently of the preset library. */
 export function fragmentShaderPreset(shader: FragmentShader): ShaderPreset {
   const props = v.parse(fragmentShaderSchema, shader)
@@ -124,8 +125,7 @@ export function fragmentUniforms(source: string): FragmentUniform[] {
   return uniforms
 }
 
-/** Authored image samplers, excluding automatic and renderer-provided sampler inputs. */
-export function fragmentTextureSources(shader: Pick<FragmentShader, 'source' | 'uniforms'>) {
+function fragmentSamplers(shader: Pick<FragmentShader, 'source' | 'uniforms'>) {
   let uniforms: FragmentUniform[]
   try {
     uniforms = fragmentUniforms(shader.source)
@@ -136,8 +136,16 @@ export function fragmentTextureSources(shader: Pick<FragmentShader, 'source' | '
   return uniforms.flatMap((uniform) => {
     if (uniform.type !== 'sampler2D' || uniform.automatic) return []
     const url = shader.uniforms[uniform.name] ?? uniform.value
-    return typeof url === 'string' && url && !url.startsWith('pencil:')
-      ? [{ name: uniform.name, url }]
-      : []
+    return typeof url === 'string' && url ? [{ name: uniform.name, url }] : []
   })
+}
+
+/** Authored image samplers, excluding automatic and renderer-provided sampler inputs. */
+export function fragmentTextureSources(shader: Pick<FragmentShader, 'source' | 'uniforms'>) {
+  return fragmentSamplers(shader).filter(({ url }) => !url.startsWith('pencil:'))
+}
+
+/** True when a sampler uses the artwork already painted behind the layer. */
+export function fragmentUsesBackground(shader: Pick<FragmentShader, 'source' | 'uniforms'>) {
+  return fragmentSamplers(shader).some(({ url }) => url === FRAGMENT_BACKGROUND_INPUT)
 }

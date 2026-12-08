@@ -1,7 +1,8 @@
 import type { Canvas } from 'canvaskit-wasm'
 
-import type { SceneGraph } from '@open-pencil/scene-graph'
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { computeDescendantVisualBounds } from '@open-pencil/scene-graph/geometry'
+import { fragmentUsesBackground } from '@open-pencil/scene-graph/shaders'
 
 import { needsImagePreviews } from '#core/canvas/images/previews'
 import type { RenderOverlays, SkiaRenderer } from '#core/canvas/renderer'
@@ -187,6 +188,64 @@ function canUseScenePicture(
   )
 }
 
+const backdropEffectNodes = new WeakMap<SceneGraph, ReadonlySet<string>>()
+
+/** Index only nodes with backdrop effects so navigation does not traverse ordinary artwork. */
+function getBackdropEffectNodes(graph: SceneGraph): ReadonlySet<string> {
+  const cached = backdropEffectNodes.get(graph)
+  if (cached) return cached
+
+  const ids = new Set<string>()
+  const refresh = (node: SceneNode) => {
+    const usesBackdrop = node.effects.some(
+      (effect) =>
+        effect.type === 'SHADER' &&
+        effect.visible &&
+        effect.shader &&
+        fragmentUsesBackground(effect.shader)
+    )
+    if (usesBackdrop) ids.add(node.id)
+    else ids.delete(node.id)
+  }
+  const refreshEffect = (id: string, changes: Partial<SceneNode>) => {
+    if ('effects' in changes) {
+      const node = graph.getNode(id)
+      if (node) refresh(node)
+    }
+  }
+
+  for (const node of graph.getAllNodes()) refresh(node)
+  graph.onNodeEvents({
+    created: refresh,
+    updated: refreshEffect,
+    previewUpdated: refreshEffect,
+    deleted: (id) => ids.delete(id)
+  })
+  backdropEffectNodes.set(graph, ids)
+  return ids
+}
+
+function isBackdropRootVisible(node: SceneNode): boolean {
+  return node.visible && node.opacity > 0 && !node.internalOnly
+}
+
+function backdropRoots(r: SkiaRenderer, graph: SceneGraph): ReadonlySet<string> | null {
+  if (!r.fragmentEffectRenderer) return null
+  const ids = getBackdropEffectNodes(graph)
+  if (!ids.size) return null
+
+  const roots = new Set<string>()
+  const pageId = r.pageId ?? graph.rootId
+  for (const id of ids) {
+    const root = graph.closest(
+      id,
+      (node) => node.parentId === pageId || !isBackdropRootVisible(node)
+    )
+    if (root?.parentId === pageId && isBackdropRootVisible(root)) roots.add(root.id)
+  }
+  return roots
+}
+
 function getSceneRenderPolicy(
   r: SkiaRenderer,
   graph: SceneGraph,
@@ -205,15 +264,18 @@ function getSceneRenderPolicy(
     sceneContentDependsOnOverlay(overlays) ||
     hasTransientPreviews(r, graph)
   const liveRoots = layer !== 'overlays' && r.liveImages.size > 0 ? liveImageRoots(r, graph) : null
+  const backdrop =
+    layer !== 'overlays' && !requiresUncachedSceneRender ? backdropRoots(r, graph) : null
+  const directRoots = backdrop?.size ? new Set([...(liveRoots ?? []), ...backdrop]) : liveRoots
   let liveComposition: ReadonlySet<string> | null = null
   let cacheMissReason = interactive
     ? 'active-edit'
     : scenePictureMissReason(r, graph, overlays, sceneVersion, hasPositionPreview)
   let bypassSceneSnapshot = requiresUncachedSceneRender
-  if (liveRoots?.size) {
+  if (directRoots?.size) {
     bypassSceneSnapshot = true
-    cacheMissReason = 'live-images'
-    if (layer === 'scene' && !requiresUncachedSceneRender) liveComposition = liveRoots
+    cacheMissReason = backdrop?.size ? 'shader-backdrop' : 'live-images'
+    if (layer === 'scene' && !requiresUncachedSceneRender) liveComposition = directRoots
   }
   return {
     requiresUncachedSceneRender: bypassSceneSnapshot,
@@ -307,7 +369,7 @@ function drawScenePass(
   if (policy.liveComposition) {
     // Draw the live subtree in ordinary stacking order. Static siblings retain their pictures.
     drawSettledScene(r, canvas, graph, sceneVersion, policy.liveComposition)
-    r.profiler.setScenePictureMode('volatile', 'live-images')
+    r.profiler.setScenePictureMode('volatile', policy.cacheMissReason)
     return
   }
   if (layer === 'scene' && !policy.requiresUncachedSceneRender) {

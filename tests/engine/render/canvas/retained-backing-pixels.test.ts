@@ -1,6 +1,6 @@
 import { beforeAll, expect, spyOn, test } from 'bun:test'
 
-import { SceneGraph } from '@open-pencil/scene-graph'
+import { SceneGraph, type Effect } from '@open-pencil/scene-graph'
 
 import { initCanvasKit } from '#cli/headless'
 import { SkiaRenderer } from '#core/canvas'
@@ -305,6 +305,51 @@ test('active edits draw directly without replacing the overscan backing', () => 
     renderer.render(graph, new Set(), {}, 4, 'scene')
     expect(renderer.sceneBacking?.sceneVersion).toBe(4)
     expect(renderer.sceneBacking).not.toBe(backing)
+  } finally {
+    renderer.destroy()
+  }
+})
+
+test('a nested backdrop effect stays live while ordinary siblings retain their pictures', () => {
+  const { graph, pageId } = createFixture()
+  const renderer = createRenderer(pageId)
+  const sibling = expectDefined(graph.getChildren(pageId)[0], 'ordinary sibling')
+  const group = graph.createNode('GROUP', pageId, { width: 48, height: 48 })
+  const target = graph.createNode('RECTANGLE', group.id, { width: 48, height: 48 })
+  const effect: Effect = {
+    type: 'SHADER',
+    visible: true,
+    color: { r: 0, g: 0, b: 0, a: 1 },
+    offset: { x: 0, y: 0 },
+    radius: 0,
+    spread: 0,
+    shader: {
+      url: '',
+      source: 'uniform sampler2D sampled;',
+      uniforms: { sampled: 'pencil:background' }
+    }
+  }
+  renderer.fragmentEffectRenderer = (_shader, image) => image.data
+
+  try {
+    renderer.render(graph, new Set(), {}, 1, 'scene')
+    const previousBacking = expectDefined(renderer.sceneBacking, 'ordinary backing')
+
+    graph.updateNode(target.id, { effects: [effect] })
+    renderer.render(graph, new Set(), {}, 2, 'scene')
+    expect(renderer.profiler.stats.scenePictureMissReason).toBe('shader-backdrop')
+    expect(renderer.sceneBacking).toBe(previousBacking)
+    expect(renderer.subtreePictureCache.has(group.id)).toBe(false)
+    const picture = expectDefined(renderer.subtreePictureCache.get(sibling.id), 'retained sibling')
+
+    renderer.render(graph, new Set(), {}, 2, 'scene')
+    expect(renderer.subtreePictureCache.get(sibling.id)).toBe(picture)
+    expect(renderer.subtreePictureCache.has(group.id)).toBe(false)
+
+    graph.updateNode(target.id, { effects: [{ ...effect, visible: false }] })
+    renderer.sceneBackingPreviewUntil = 0
+    renderer.render(graph, new Set(), {}, 3, 'scene')
+    expect(renderer.sceneBacking?.sceneVersion).toBe(3)
   } finally {
     renderer.destroy()
   }
