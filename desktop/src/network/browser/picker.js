@@ -409,7 +409,10 @@ function controlPicker(command, layoutGaps) {
         picking = false; selected = null; hovered = null; action = null; draw(); return
       }
       if (dragScope) return
-      if (!valid(selected)) return
+      if (!valid(selected)) {
+        if (event.key === 'ArrowDown') select(document.body)
+        return
+      }
       if (event.key === 'Enter') { action = event.metaKey || event.ctrlKey ? 'capture' : 'import'; return }
       const parent = pickerParent(selected)
       if (event.key === 'ArrowUp' && valid(parent)) {

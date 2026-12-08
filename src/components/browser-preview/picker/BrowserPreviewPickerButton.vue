@@ -8,9 +8,29 @@ import theme from '@/theme/browser-picker'
 import { useBrowserPicker } from './use'
 
 const { disabled = false } = defineProps<{ disabled?: boolean }>()
+const emit = defineEmits<{ focusPage: [] }>()
 const picker = useBrowserPicker()
 const active = computed(() => !!(picker.state.value?.picking || picker.state.value?.pick))
 const ui = tv(theme)()
+
+async function togglePicker(event: MouseEvent) {
+  if (active.value) {
+    await picker.stop()
+    return
+  }
+  const button = event.currentTarget
+  const started = await picker.start()
+  const focused = document.activeElement
+  if (
+    event.detail === 0 &&
+    started?.picking &&
+    button instanceof HTMLButtonElement &&
+    button.isConnected &&
+    (focused === button || focused === document.body)
+  ) {
+    emit('focusPage')
+  }
+}
 </script>
 
 <template>
@@ -19,7 +39,7 @@ const ui = tv(theme)()
     :class="ui.button()"
     :active="active"
     :disabled="disabled || picker.pending.value"
-    @click="active ? picker.stop() : picker.start()"
+    @click="togglePicker"
   >
     <icon-lucide-square-mouse-pointer class="size-3.5" />
   </IconButton>

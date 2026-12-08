@@ -253,6 +253,18 @@ test('reads exact selectors on demand for sibling elements without IDs', async (
   expect((await control(page, 'context')).pick).toBeNull()
 })
 
+test('starts a picker selection using only the keyboard', async ({ page }) => {
+  await control(page, 'start')
+  await page.keyboard.press('ArrowDown')
+  expect((await control(page, 'read')).pick?.tag).toBe('body')
+  await page.keyboard.press('ArrowDown')
+  expect((await control(page, 'read')).pick?.id).toBe('parent')
+  await page.keyboard.press('ArrowDown')
+  expect((await control(page, 'read')).pick?.id).toBe('first')
+  await page.keyboard.press('Escape')
+  expect((await control(page, 'read')).pick).toBeNull()
+})
+
 test('navigates parents, remembered children and siblings and delivers keyboard actions once', async ({
   page
 }) => {

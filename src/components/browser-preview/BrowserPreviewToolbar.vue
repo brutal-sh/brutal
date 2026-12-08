@@ -99,6 +99,7 @@ defineExpose({ focusAddress, captureAddressFocus })
         :disabled="
           busy || !status || status.loading || status.navigationFailed || !!status.documentRelative
         "
+        @focus-page="emit('action', 'focus')"
       />
       <IconButton
         label="Back"
