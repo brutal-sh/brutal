@@ -77,6 +77,7 @@ test('marks each region of the selected box and keeps the original pixels availa
   expect(await overlayPixels(page, y)).toEqual(clean)
   await control(page, 'resume')
   await page.evaluate(() => scrollTo(0, 40))
+  await page.mouse.move(70, y - 40)
   await expect.poll(() => overlayPixels(page, y - 40)).toEqual(painted)
   await page.keyboard.press('Escape')
   expect(await overlayPixels(page, y - 40)).toEqual(clean)
