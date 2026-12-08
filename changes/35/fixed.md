@@ -1,0 +1,1 @@
+- Pen files keep authored IDs and names for nested component replacements through save, reopen, and component updates.
