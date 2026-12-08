@@ -341,7 +341,13 @@ test('picks an editable child in nested same-origin frames and clears it on navi
   expect(picked?.id).toBe('frame-heading')
   expect(picked?.box).toEqual(bounds)
   expect(picked?.path.map(({ tag }) => tag)).toEqual([
-    'body', 'section', 'iframe', 'body', 'iframe', 'body', 'h2'
+    'body',
+    'section',
+    'iframe',
+    'body',
+    'iframe',
+    'body',
+    'h2'
   ])
   const [outerSelector, innerSelector] = picked?.frameSelectors ?? []
   if (!outerSelector || !innerSelector || !picked?.selector)
@@ -402,6 +408,13 @@ test('keeps a native-style drag from a same-origin frame bound to its exact chil
   const destination = page.locator('#frame-drop')
   await source.dragTo(destination)
   await expect(destination).toHaveText(`brutal-element:${token}`)
+  expect((await control(page, 'context', undefined, randomUUID())).pick).toBeNull()
+  const dragged = (await control(page, 'context', undefined, token)).pick
+  const [frameSelector] = dragged?.frameSelectors ?? []
+  if (!frameSelector || !dragged?.selector) throw new Error('The dragged element has no reference')
+  await expect(page.frameLocator(frameSelector).locator(dragged.selector)).toHaveText(
+    'Drag frame text'
+  )
   const requestId = randomUUID()
   const response = await page.evaluate<unknown>(
     `(${extractScript})(${JSON.stringify(requestId)}, true, 'extract', location.href, false, ${JSON.stringify(token)})`

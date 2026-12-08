@@ -48,6 +48,8 @@ Messages name layers, pages, and skills with Markdown links in the `brutal:` sch
 
 Saved rows in Chat history can copy a link to the conversation or its document. Pasting either link creates a chip. A conversation reference opens the saved transcript. A document reference points to an opaque local ID and opens a matching tab or local recent file. If the target is unavailable, the chip keeps its label. Copying these links shares the label and ID without including document contents or the transcript.
 
+On macOS, drag an element from an armed canvas browser into the composer to attach its reference. The attachment uses the same selector, frame path and bounds as Add to Chat. It excludes query strings, form values and page text, and it replaces the previous browser element reference without editing the draft text.
+
 ## Messages while the agent works
 
 The field stays open while a reply runs, as in pi and Claude Code (`chat/queue.ts`). Enter queues a steering message and Alt+Enter a follow-up; both show dimmed after the reply until sent. The built-in chat's tool loop also stops once the current step's tool calls finish whenever a steering message waits (`yieldWhen` in `transports/tool-loop.ts`), so that message goes in with the step's results, without the step-limit notice. When a reply ends, steering messages go first, then follow-ups, one per reply; a failed reply keeps them. ACP agents and Pi cannot take a message mid-turn, so theirs wait until the turn ends. Escape, or Stop, ends the reply and sends what waits; Up on the first line takes the waiting messages back into the field, images included; changing conversations drops them.
