@@ -399,6 +399,15 @@ function controlPicker(command, layoutGaps) {
     }
     const keydown = event => {
       if (suspended || (!picking && !selected)) return
+      if (command.keyboardExit && event.key === 'Tab' && event.isTrusted && !dragScope &&
+          !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        hovered = null
+        action = !event.shiftKey && valid(selected) ? 'focus-styles' : 'focus-picker'
+        draw()
+        return
+      }
       const keys = ['Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']
       if (!keys.includes(event.key) || event.altKey) return
       event.preventDefault()

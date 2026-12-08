@@ -33,7 +33,8 @@ pub(super) async fn update_scoped(
         return Err("Choose an available element breadcrumb.".into());
     }
     let argument = serde_json::to_string(&serde_json::json!({
-        "requestId": request_id, "action": action, "index": index, "dragToken": drag_token
+        "requestId": request_id, "action": action, "index": index, "dragToken": drag_token,
+        "keyboardExit": cfg!(target_os = "macos") && drag_token.is_none()
     }))
     .map_err(|e| e.to_string())?;
     let script = if matches!(action, PickerAction::Start) {

@@ -154,13 +154,23 @@ mod platform {
         .await
     }
 
+    fn has_first_responder(view: &WKWebView) -> bool {
+        view.window()
+            .and_then(|window| window.firstResponder())
+            .and_then(|responder| responder.downcast::<NSView>().ok())
+            .is_some_and(|focus| focus.isDescendantOf(view))
+    }
+
+    pub(crate) async fn has_keyboard_focus(view: &tauri::Webview) -> Result<bool, String> {
+        with_view(view, |view, _| {
+            Ok(view.window().is_some_and(|window| window.isKeyWindow())
+                && has_first_responder(view))
+        })
+        .await
+    }
+
     fn set_visibility(view: &WKWebView, visible: bool) -> Result<bool, String> {
-        let focused = !visible
-            && view
-                .window()
-                .and_then(|window| window.firstResponder())
-                .and_then(|responder| responder.downcast::<NSView>().ok())
-                .is_some_and(|focus| focus.isDescendantOf(view));
+        let focused = !visible && has_first_responder(view);
         let wrapper = host(view)?;
         wrapper.setHidden(!visible);
         view.setHidden(!visible);
@@ -213,8 +223,8 @@ mod platform {
 
 #[cfg(target_os = "macos")]
 pub(super) use platform::{
-    bounds, canvas_visibility, detach, hidden, navigate_history, set_bounds, set_canvas_bounds,
-    visible, with_view,
+    bounds, canvas_visibility, detach, has_keyboard_focus, hidden, navigate_history, set_bounds,
+    set_canvas_bounds, visible, with_view,
 };
 
 #[cfg(not(target_os = "macos"))]

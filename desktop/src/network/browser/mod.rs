@@ -436,6 +436,23 @@ pub async fn browser_preview_picker(
     {
         return Err("The browser page changed. Select the element again.".into());
     }
+    #[cfg(target_os = "macos")]
+    let result = if matches!(
+        result.get("action").and_then(serde_json::Value::as_str),
+        Some("focus-picker" | "focus-styles")
+    ) {
+        // A delayed poll must not take keyboard focus back from a different view.
+        if viewport::has_keyboard_focus(&view).await? && generation.picker_is_current() {
+            webview.set_focus().map_err(|error| error.to_string())?;
+            result
+        } else {
+            let mut result = result;
+            result["action"] = serde_json::Value::Null;
+            result
+        }
+    } else {
+        result
+    };
     Ok(result)
 }
 

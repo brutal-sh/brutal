@@ -5,6 +5,7 @@ import {
   createBrowserPickerController,
   type BrowserPickerNative
 } from '@/app/browser-preview/picker/controller'
+import type { BrowserPickerEffect } from '@/app/browser-preview/picker/schema'
 
 const key: InjectionKey<ReturnType<typeof createBrowserPickerController>> = Symbol('browser-picker')
 
@@ -12,7 +13,7 @@ export function provideBrowserPicker(
   native: BrowserPickerNative,
   url: () => string,
   busy: () => boolean,
-  perform: (action: 'import' | 'capture') => void
+  perform: (action: BrowserPickerEffect) => void
 ) {
   const picker = createBrowserPickerController(native, url, busy, perform)
   const { pause, resume } = useIntervalFn(

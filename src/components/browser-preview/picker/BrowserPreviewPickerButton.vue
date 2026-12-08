@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { tv } from 'tailwind-variants'
-import { computed } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 
 import IconButton from '@/components/ui/button/IconButton.vue'
 import theme from '@/theme/browser-picker'
@@ -12,6 +12,8 @@ const emit = defineEmits<{ focusPage: [] }>()
 const picker = useBrowserPicker()
 const active = computed(() => !!(picker.state.value?.picking || picker.state.value?.pick))
 const ui = tv(theme)()
+const button = useTemplateRef<InstanceType<typeof IconButton>>('button')
+defineExpose({ focus: () => button.value?.focus({ preventScroll: true }) })
 
 async function togglePicker(event: MouseEvent) {
   if (active.value) {
@@ -35,6 +37,7 @@ async function togglePicker(event: MouseEvent) {
 
 <template>
   <IconButton
+    ref="button"
     :label="active ? 'Stop selecting an element' : 'Select an element'"
     :class="ui.button()"
     :active="active"

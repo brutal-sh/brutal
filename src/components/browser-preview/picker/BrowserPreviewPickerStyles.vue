@@ -45,10 +45,16 @@ async function enterSpacing() {
     ?.querySelector<HTMLButtonElement>('[data-spacing-edge]')
     ?.focus({ preventScroll: true })
 }
+function focusSpacing() {
+  const trigger = document.getElementById(spacingTriggerId)
+  trigger?.focus({ preventScroll: true })
+  return !!trigger
+}
 function closeSpacing() {
   spacingOpen.value = false
-  document.getElementById(spacingTriggerId)?.focus({ preventScroll: true })
+  focusSpacing()
 }
+defineExpose({ focusSpacing })
 function toggleSpacing(event: MouseEvent) {
   if (spacingOpen.value) closeSpacing()
   else if (event.detail === 0) void enterSpacing()

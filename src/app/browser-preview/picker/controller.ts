@@ -1,6 +1,6 @@
 import { shallowRef, ref } from 'vue'
 
-import type { BrowserPickerAction, BrowserPickerState } from './schema'
+import type { BrowserPickerAction, BrowserPickerEffect, BrowserPickerState } from './schema'
 
 export type BrowserPickerNative = (
   url: string,
@@ -12,7 +12,7 @@ export function createBrowserPickerController(
   native: BrowserPickerNative,
   url: () => string,
   busy: () => boolean,
-  perform: (action: 'import' | 'capture') => void
+  perform: (action: BrowserPickerEffect) => void
 ) {
   const state = shallowRef<BrowserPickerState | null>(null)
   const error = ref('')

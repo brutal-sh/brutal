@@ -68,6 +68,7 @@ const heightPreparing = computed(() => surfaceView.value?.preparing ?? false)
 const viewportSession = canvasBrowser?.viewport ?? session
 const clipHeight = ref<number | null>(viewportSession.clipHeight ?? null)
 const toolbar = useTemplateRef<InstanceType<typeof BrowserPreviewToolbar>>('toolbar')
+const pickerStyles = useTemplateRef<InstanceType<typeof BrowserPreviewPickerStyles>>('pickerStyles')
 const ui = tv(theme)()
 function focusAddress() {
   toolbar.value?.focusAddress()
@@ -226,9 +227,17 @@ const picker = provideBrowserPicker(
     !!status.value.navigationFailed ||
     !!status.value.documentRelative,
   (action) => {
-    void (action === 'import' ? importPage() : capture())
+    if (action === 'import') void importPage()
+    else if (action === 'capture') void capture()
+    else void focusPickerControls(action === 'focus-styles')
   }
 )
+async function focusPickerControls(preferStyles: boolean) {
+  await nextTick()
+  if (disposed || !open.value || activeStore.value !== store) return
+  if (preferStyles && pickerStyles.value?.focusSpacing()) return
+  toolbar.value?.focusPicker()
+}
 const browserError = computed(
   () =>
     error.value ||
@@ -566,7 +575,11 @@ onScopeDispose(() => {
     <span v-if="status" class="sr-only" aria-live="polite"
       >{{ status.width }} × {{ status.height }}</span
     >
-    <BrowserPreviewPickerStyles :can-attach="canAttachElement" @attach="attachElementToChat" />
+    <BrowserPreviewPickerStyles
+      ref="pickerStyles"
+      :can-attach="canAttachElement"
+      @attach="attachElementToChat"
+    />
     <WorktreePreviewDialog
       v-if="supportsCanvasBrowsers && !canvasBrowser"
       :open="worktreeDialog"
