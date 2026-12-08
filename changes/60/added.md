@@ -1,0 +1,1 @@
+- Shader effects can sample signed distance and inward gradient from the alpha of the previous render pass.

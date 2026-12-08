@@ -1,3 +1,4 @@
+import { shapeDistanceField } from '@open-pencil/core/canvas'
 import { tryParseColor } from '@open-pencil/scene-graph/color'
 import type { Size, Vector } from '@open-pencil/scene-graph/primitives'
 import {
@@ -15,7 +16,7 @@ function usesTextureSize(source: string): boolean {
 export function openFragmentContext(
   canvas: HTMLCanvasElement,
   premultipliedAlpha: boolean,
-  textureSize: boolean
+  needsWebGL2: boolean
 ) {
   const attributes = {
     alpha: true,
@@ -23,37 +24,55 @@ export function openFragmentContext(
     preserveDrawingBuffer: true,
     antialias: false
   }
-  const context = textureSize
+  const context = needsWebGL2
     ? canvas.getContext('webgl2', attributes)
     : canvas.getContext('webgl', attributes)
   if (!context || !('createShader' in context))
-    throw new Error(textureSize ? 'This shader needs WebGL 2.' : 'WebGL is unavailable.')
+    throw new Error(needsWebGL2 ? 'This shader needs WebGL 2.' : 'WebGL is unavailable.')
   return context
 }
 
 // Keep the authored ES 1.00 source intact while the driver handles native size queries.
-const TEXTURE_SIZE_COMPATIBILITY = `#define texture2D texture
-#define texture2DProj textureProj
-#define textureCube texture
+const FRAGMENT_COMPATIBILITY = `#define textureCube texture
 out vec4 _openPenOutput;
 #define gl_FragColor _openPenOutput
 `
+
+const EFFECT_TEXTURE_COORDINATES = `
+uniform vec2 _openPenUvScale;
+uniform vec2 _openPenUvOffset;
+vec2 _openPenUV(vec2 uv) { return uv * _openPenUvScale + _openPenUvOffset; }
+vec4 _openPenTexture(sampler2D image, vec2 uv) { return texture(image, _openPenUV(uv)); }
+vec4 _openPenTexture(sampler2D image, vec2 uv, float bias) {
+  return texture(image, _openPenUV(uv), bias);
+}
+#define texture2D _openPenTexture
+`
+
+interface EffectCoordinates {
+  origin: Vector
+  nodeSize: Size
+}
 
 /** A detached WebGL player; GLSL is compiled as graphics, never evaluated as JavaScript. */
 export function createFragmentRenderer(
   shader: FragmentShader,
   logicalSize?: Size,
-  objectPixels?: ImageData
+  objectPixels?: ImageData,
+  effectCoordinates?: EffectCoordinates
 ) {
   let gl: WebGLRenderingContext | null = null
   let ownsContext = true
   let program: WebGLProgram | null = null
   let buffer: WebGLBuffer | null = null
   let objectTexture: WebGLTexture | null = null
+  let shapeTexture: WebGLTexture | null = null
   let elapsed = 0
   let failure: string | null = null
   const controls = fragmentUniforms(shader.source)
-  const textureSize = usesTextureSize(shader.source)
+  const hasShapeInput = controls.some((control) => control.automatic === 'sdf')
+  const needsWebGL2 = hasShapeInput || usesTextureSize(shader.source)
+  const effect = hasShapeInput ? effectCoordinates : undefined
 
   function compile(context: WebGLRenderingContext, type: number, source: string) {
     const compiled = context.createShader(type)
@@ -132,9 +151,65 @@ export function createFragmentRenderer(
     }
   }
 
+  function bindShape(context: WebGLRenderingContext, location: WebGLUniformLocation) {
+    if (!objectPixels || !('RGBA16F' in context) || typeof context.RGBA16F !== 'number')
+      throw new Error('Shader @sdf requires the layer’s rendered shape.')
+    if (!shapeTexture) {
+      const { width, height, data } = objectPixels
+      const alpha = new Uint8Array(width * height)
+      for (let at = 0; at < alpha.length; at++) alpha[at] = data[at * 4 + 3]
+      const field = shapeDistanceField(
+        alpha,
+        width,
+        height,
+        logicalSize?.width ?? width,
+        logicalSize?.height ?? height
+      )
+      // Typed-array uploads start at the OpenGL bottom row. Float gradients already use +Y up.
+      const stride = width * 4
+      const row = new Float32Array(stride)
+      for (let y = 0; y < Math.floor(height / 2); y++) {
+        const top = y * stride
+        const bottom = (height - y - 1) * stride
+        row.set(field.subarray(top, top + stride))
+        field.copyWithin(top, bottom, bottom + stride)
+        field.set(row, bottom)
+      }
+      shapeTexture = context.createTexture()
+      context.activeTexture(context.TEXTURE1)
+      context.bindTexture(context.TEXTURE_2D, shapeTexture)
+      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE)
+      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE)
+      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR)
+      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, context.LINEAR)
+      context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, false)
+      context.texImage2D(
+        context.TEXTURE_2D,
+        0,
+        context.RGBA16F,
+        width,
+        height,
+        0,
+        context.RGBA,
+        context.FLOAT,
+        field
+      )
+      if (context.getError() !== context.NO_ERROR)
+        throw new Error('Could not upload the shape distance texture.')
+    }
+    context.uniform1i(location, 1)
+  }
+
   function bindUniforms(width: number, height: number) {
     for (const control of controls) {
-      if (control.automatic === 'sdf') throw new Error('Shader @sdf input is not supported yet.')
+      if (control.automatic === 'sdf') {
+        if (control.type !== 'sampler2D')
+          throw new Error('Shader @sdf requires a sampler2D uniform.')
+        if (!gl || !program) return
+        const location = gl.getUniformLocation(program, control.name)
+        if (location !== null) bindShape(gl, location)
+        continue
+      }
       let value = shader.uniforms[control.name] ?? control.value
       if (control.automatic === 'resolution') value = [width, height]
       if (control.automatic === 'time') value = 0
@@ -147,6 +222,7 @@ export function createFragmentRenderer(
     if (!gl) return
     gl.useProgram(null)
     if (objectTexture) gl.deleteTexture(objectTexture)
+    if (shapeTexture) gl.deleteTexture(shapeTexture)
     if (buffer) gl.deleteBuffer(buffer)
     if (program) gl.deleteProgram(program)
     if (ownsContext && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
@@ -154,19 +230,20 @@ export function createFragmentRenderer(
     program = null
     buffer = null
     objectTexture = null
+    shapeTexture = null
   }
 
   function initialize(canvas: HTMLCanvasElement, sharedContext?: WebGLRenderingContext) {
     if (!shader.source.trim()) throw new Error('Choose a shader source file.')
     const context =
-      sharedContext ?? openFragmentContext(canvas, objectPixels === undefined, textureSize)
+      sharedContext ?? openFragmentContext(canvas, objectPixels === undefined, needsWebGL2)
     ownsContext = !sharedContext
     gl = context
     let vertex: WebGLShader | null = null
     let fragment: WebGLShader | null = null
     try {
-      const version = textureSize ? '#version 300 es\n' : ''
-      const positionInput = textureSize ? 'in' : 'attribute'
+      const version = needsWebGL2 ? '#version 300 es\n' : ''
+      const positionInput = needsWebGL2 ? 'in' : 'attribute'
       vertex = compile(
         context,
         context.VERTEX_SHADER,
@@ -179,8 +256,13 @@ export function createFragmentRenderer(
         context,
         context.FRAGMENT_SHADER,
         version +
-          'precision highp float;\nuniform vec2 _openPenScale;\nvec4 _openPenFragCoord(){return vec4(gl_FragCoord.xy/_openPenScale,gl_FragCoord.zw);}\n' +
-          (textureSize ? TEXTURE_SIZE_COMPATIBILITY : '') +
+          'precision highp float;\nuniform vec2 _openPenScale;\nuniform vec2 _openPenOrigin;\n' +
+          'vec4 _openPenFragCoord(){return vec4(gl_FragCoord.xy/_openPenScale+_openPenOrigin,gl_FragCoord.zw);}\n' +
+          (needsWebGL2
+            ? FRAGMENT_COMPATIBILITY +
+              '#define texture2DProj textureProj\n' +
+              (effect ? EFFECT_TEXTURE_COORDINATES : '#define texture2D texture\n')
+            : '') +
           source
       )
       program = context.createProgram()
@@ -207,7 +289,25 @@ export function createFragmentRenderer(
         canvas.width / width,
         canvas.height / height
       )
-      bindUniforms(width, height)
+      const resolution = effect?.nodeSize ?? { width, height }
+      if (effect) {
+        context.uniform2f(
+          context.getUniformLocation(program, '_openPenOrigin'),
+          effect.origin.x,
+          effect.origin.y
+        )
+        context.uniform2f(
+          context.getUniformLocation(program, '_openPenUvScale'),
+          resolution.width / width,
+          resolution.height / height
+        )
+        context.uniform2f(
+          context.getUniformLocation(program, '_openPenUvOffset'),
+          -effect.origin.x / width,
+          -effect.origin.y / height
+        )
+      }
+      bindUniforms(resolution.width, resolution.height)
       context.viewport(0, 0, canvas.width, canvas.height)
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error)
@@ -234,7 +334,7 @@ export function createFragmentRenderer(
   }
 
   return {
-    textureSize,
+    needsWebGL2,
     async initialize(canvas: HTMLCanvasElement) {
       initialize(canvas)
     },

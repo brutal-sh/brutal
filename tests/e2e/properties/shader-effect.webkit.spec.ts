@@ -1,7 +1,11 @@
+import { readFile } from 'node:fs/promises'
+
 import { expect, test, useEditorSetupWithClear } from '#tests/e2e/fixtures'
 import { readScenePixels } from '#tests/helpers/canvas/pixels'
 import { shaderDriver } from '#tests/helpers/canvas/shader-driver'
 import { mockOfficialCloudDiscovery } from '#tests/helpers/cloud/discovery'
+import { openAppMenu } from '#tests/helpers/menu'
+import { testPath } from '#tests/helpers/paths'
 import { propertySection } from '#tests/helpers/properties'
 
 const editor = useEditorSetupWithClear('/?test&no-rulers', mockOfficialCloudDiscovery)
@@ -97,6 +101,60 @@ void main() {
     'shader-texture-dimensions.png'
   )
   editor.canvas.assertNoErrors()
+})
+
+test('shader shape distance follows the alpha of the previous effect', async () => {
+  const page = editor.page
+  await page.evaluate(() => {
+    window.showOpenFilePicker = undefined
+    window.showSaveFilePicker = undefined
+  })
+  const choosing = page.waitForEvent('filechooser')
+  await (await openAppMenu(page, 'File')).getByRole('menuitem', { name: /^Open…/ }).click()
+  await (await choosing).setFiles(testPath('fixtures/shaders', 'shape-distance-effect.pen'))
+  await expect(page.getByRole('tab', { name: /^shape-distance-effect/ })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+  await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+  await page.getByText('Shape-distance QA', { exact: true }).click()
+  await expect(
+    propertySection(page, 'Effects').getByRole('button', { name: 'Remove effect' })
+  ).toHaveCount(2)
+  const file = await openAppMenu(page, 'File')
+  await file.getByRole('menuitem', { name: 'Export selection…', exact: true }).hover()
+  const exporting = page.waitForEvent('download')
+  await page.getByRole('menuitem', { name: 'PNG', exact: true }).click()
+  const download = await exporting
+  const path = test.info().outputPath('shader-effect-shape-distance.png')
+  await download.saveAs(path)
+  const png = await readFile(path)
+  const pixels = await page.evaluate(
+    async (data) => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(data)]))
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('PNG decode canvas unavailable')
+      context.drawImage(image, 0, 0)
+      image.close()
+      return [
+        [45, 60],
+        [73, 60],
+        [108, 60],
+        [107, 12]
+      ].map(([x, y]) => Array.from(context.getImageData(x, y, 1, 1).data))
+    },
+    [...png]
+  )
+  expect(pixels).toEqual([
+    [255, 0, 255, 255],
+    [0, 255, 255, 255],
+    [0, 255, 0, 255],
+    [255, 0, 0, 255]
+  ])
+  expect(png).toMatchSnapshot('shader-effect-shape-distance.png')
 })
 
 test('a shared shader previews and cancels at its position in each stack', async () => {
