@@ -4,11 +4,12 @@ import type { Effect, SceneNode } from '@open-pencil/scene-graph'
 import { blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import type { Size, Vector } from '@open-pencil/scene-graph/primitives'
-import type { FragmentShader } from '@open-pencil/scene-graph/shaders'
+import { fragmentUsesBackground, type FragmentShader } from '@open-pencil/scene-graph/shaders'
 
 import type { RenderOverlays } from '#core/canvas/renderer'
 import { subtreeVisualBounds } from '#core/canvas/renderer/visual-bounds'
 
+import { backdropPixelCache, drawPainterPrefix } from './backdrop'
 import type { SceneCanvas } from './types'
 
 interface EffectPixels extends Size {
@@ -22,7 +23,8 @@ interface EffectPixels extends Size {
 export type FragmentEffectRenderer = (
   shader: FragmentShader,
   input: EffectPixels,
-  logicalSize: Size
+  logicalSize: Size,
+  backdrop?: EffectPixels
 ) => Uint8Array
 
 const MAX_TEXTURE_EDGE = 4096
@@ -38,6 +40,13 @@ export function isActiveShaderEffect({ type, visible, shader }: Effect): boolean
 
 function isLayerBlur(effect: Effect): boolean {
   return effect.type === 'LAYER_BLUR' || effect.type === 'FOREGROUND_BLUR'
+}
+
+interface EffectRaster {
+  info: ImageInfo
+  logicalSize: Size
+  origin: Vector
+  nodeSize: Size
 }
 
 function applyBlur(context: SceneCanvas, surface: Surface, image: Image, sigma: number): Image {
@@ -59,10 +68,8 @@ function applyShader(
   context: SceneCanvas,
   effect: Effect,
   image: Image,
-  info: ImageInfo,
-  logicalSize: Size,
-  origin: Vector,
-  nodeSize: Size
+  { info, logicalSize, origin, nodeSize }: EffectRaster,
+  backdrop?: EffectPixels
 ): Image {
   const { r } = context
   if (!effect.shader || !r.fragmentEffectRenderer) {
@@ -74,7 +81,8 @@ function applyShader(
   const output = r.fragmentEffectRenderer(
     effect.shader,
     { width, height, data, origin, nodeSize },
-    logicalSize
+    logicalSize,
+    backdrop && fragmentUsesBackground(effect.shader) ? backdrop : undefined
   )
   if (output.length !== width * height * 4) throw new Error('Invalid shader effect pixels.')
   const result = r.ck.MakeImage(info, output, width * 4)
@@ -108,6 +116,47 @@ function captureArtwork(
 interface PostEffectImage {
   image: Image
   rect: Float32Array
+}
+
+function renderBackdrop(
+  context: SceneCanvas,
+  node: SceneNode,
+  overlays: RenderOverlays,
+  surface: Surface,
+  raster: EffectRaster,
+  top: number
+): EffectPixels {
+  const { r } = context
+  const { info, origin, nodeSize, logicalSize } = raster
+  const { width, height } = info
+  const pixels = backdropPixelCache(overlays)
+  const key = JSON.stringify([node.id, width, height, logicalSize, origin])
+  let data = pixels.get(key)
+  if (!data) {
+    const canvas = surface.getCanvas()
+    const nodeCount = r._nodeCount
+    const culledCount = r._culledCount
+    canvas.clear(r.ck.TRANSPARENT)
+    canvas.save()
+    let captured: Image | undefined
+    try {
+      canvas.scale(width / logicalSize.width, height / logicalSize.height)
+      canvas.translate(-origin.x, -top)
+      captured = captureArtwork(context, surface, (destination) =>
+        drawPainterPrefix(context, destination, node, overlays, pixels)
+      )
+      const read = captured.readPixels(0, 0, info)
+      if (!(read instanceof Uint8Array)) throw new Error('Could not read the shader backdrop.')
+      pixels.set(key, read)
+      data = read
+    } finally {
+      captured?.delete()
+      canvas.restore()
+      r._nodeCount = nodeCount
+      r._culledCount = culledCount
+    }
+  }
+  return { width, height, data, origin, nodeSize }
 }
 
 /**
@@ -153,6 +202,15 @@ export function renderPostEffects(
   if (!surface) throw new Error('Could not allocate shader effect surface.')
   let image: Image | null = null
   try {
+    const raster = {
+      info,
+      logicalSize,
+      origin: { x: left, y: node.height - bottom },
+      nodeSize: node
+    }
+    const backdrop = effects.some(({ shader }) => shader && fragmentUsesBackground(shader))
+      ? renderBackdrop(context, node, overlays, surface, raster, top)
+      : undefined
     const offscreen = surface.getCanvas()
     offscreen.clear(ck.TRANSPARENT)
     offscreen.save()
@@ -163,15 +221,7 @@ export function renderPostEffects(
     for (const effect of effects) {
       const next: Image = isLayerBlur(effect)
         ? applyBlur(context, surface, image, blurEffectSigma(effect) * scale)
-        : applyShader(
-            context,
-            effect,
-            image,
-            info,
-            logicalSize,
-            { x: left, y: node.height - bottom },
-            node
-          )
+        : applyShader(context, effect, image, raster, backdrop)
       image.delete()
       image = next
     }

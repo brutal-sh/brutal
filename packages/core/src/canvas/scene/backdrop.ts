@@ -1,0 +1,64 @@
+import type { Canvas } from 'canvaskit-wasm'
+
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import Matrix from '@open-pencil/scene-graph/matrix'
+
+import { ResourceCache } from '#core/cache/resource'
+import type { RenderOverlays } from '#core/canvas/renderer'
+import { createSceneGeometry } from '#core/geometry'
+
+import type { SceneCanvas } from './types'
+
+export interface BackdropReplay {
+  childLimits: ReadonlyMap<string, number>
+  pixels: ResourceCache<string, Uint8Array>
+}
+
+/** Close the current node's parent before that node, and each higher parent after its branch. */
+function painterPrefix(graph: SceneGraph, node: SceneNode) {
+  const childLimits = new Map<string, number>()
+  let child = node
+  while (child.parentId) {
+    const parent = graph.getNode(child.parentId)
+    if (!parent || childLimits.has(parent.id)) return null
+    const index = parent.childIds.indexOf(child.id)
+    if (index === -1) return null
+    childLimits.set(parent.id, index + (child === node ? 0 : 1))
+    if (parent.type === 'CANVAS') return { page: parent, childLimits }
+    child = parent
+  }
+  return null
+}
+
+/** Paint in world order into a real surface transformed into the target layer's own axes. */
+export function drawPainterPrefix(
+  context: SceneCanvas,
+  canvas: Canvas,
+  node: SceneNode,
+  overlays: RenderOverlays,
+  pixels: BackdropReplay['pixels']
+) {
+  const { graph, r } = context
+  const prefix = painterPrefix(graph, node)
+  const fromWorld = Matrix.invert(
+    createSceneGeometry(graph, overlays.rotationPreview).worldMatrix(node)
+  )
+  if (!prefix || !fromWorld) return
+  const { page, childLimits } = prefix
+  canvas.concat(fromWorld)
+  const drawing = { ...overlays, backdropReplay: { childLimits, pixels } }
+  for (const id of page.childIds.slice(0, childLimits.get(page.id))) {
+    r.renderNode(canvas, graph, id, drawing)
+  }
+}
+
+/** Earlier effects can occur in more than one prefix of this replay. */
+export function backdropPixelCache(overlays: RenderOverlays) {
+  return (
+    overlays.backdropReplay?.pixels ??
+    new ResourceCache<string, Uint8Array>({
+      maxWeight: 32 * 1024 * 1024,
+      weight: (bytes) => bytes.byteLength
+    })
+  )
+}

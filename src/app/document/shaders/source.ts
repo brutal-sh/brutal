@@ -27,7 +27,8 @@ export async function validateFragmentSource(shader: FragmentShader, objectInput
     objectInput ? new ImageData(8, 8) : undefined,
     undefined,
     shape,
-    textures
+    textures,
+    objectInput ? new ImageData(8, 8) : undefined
   )
   try {
     const canvas = document.createElement('canvas')

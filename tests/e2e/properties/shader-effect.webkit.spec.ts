@@ -103,6 +103,94 @@ void main() {
   editor.canvas.assertNoErrors()
 })
 
+test('a shader effect mirrors backdrop pixels and updates when a rear layer is hidden', async () => {
+  const page = editor.page
+  await page.evaluate(() => {
+    window.showOpenFilePicker = undefined
+    window.showSaveFilePicker = undefined
+  })
+  const choosingDocument = page.waitForEvent('filechooser')
+  await page.keyboard.press('ControlOrMeta+o')
+  await (await choosingDocument).setFiles(testPath('fixtures/shaders/backdrop-effect/document.pen'))
+  await expect(page.getByRole('tab', { name: /^document/ })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  )
+  await page.getByRole('tab', { name: 'Layers', exact: true }).click()
+  await page.getByText('Red shader target', { exact: true }).click()
+  await viewport.resetViewport()
+
+  const effects = propertySection(page, 'Effects')
+  await effects.getByRole('combobox', { name: 'Add effect', exact: true }).click()
+  await page.getByRole('option', { name: 'Shader', exact: true }).click()
+  const popup = page.locator('[data-effect-popup]')
+  await expect(popup).toBeVisible()
+  const choosingShader = page.waitForEvent('filechooser')
+  await popup.getByRole('button', { name: 'Choose shader file', exact: true }).click()
+  await (await choosingShader).setFiles(testPath('fixtures/shaders/backdrop-effect/sample.glsl'))
+  await expect(popup.getByRole('textbox', { name: 'Shader path or URL' })).toHaveValue(
+    'sample.glsl'
+  )
+  await expect(
+    popup
+      .locator('[data-slot="shader-used-sources"]')
+      .getByRole('button', { name: 'sample.glsl', exact: true })
+  ).toBeVisible()
+  await expect(popup.getByRole('alert')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  const offsets = [10, 34, 53, 75, 92, 102, 117]
+  const pixels = () =>
+    readScenePixels(
+      page,
+      offsets.map((x) => ({ x: 300 + x, y: 330 }))
+    )
+  const red = [255, 0, 0, 255]
+  const blue = [0, 0, 255, 255]
+  const yellow = [255, 255, 0, 255]
+  const cyan = [0, 255, 255, 255]
+  const magenta = [255, 0, 255, 255]
+  // The last shader band samples the background at the actual magenta overlap.
+  await expect.poll(pixels).toEqual([red, blue, yellow, yellow, blue, magenta, yellow])
+
+  await page.getByText('Yellow backdrop band', { exact: true }).click()
+  await propertySection(page, 'Appearance')
+    .getByRole('button', { name: 'Toggle visibility' })
+    .click()
+  const exposedBase = [red, blue, cyan, cyan, blue, magenta, cyan]
+  await expect.poll(pixels).toEqual(exposedBase)
+  await editor.canvas.click(470, 380)
+  expect(await editor.canvas.screenshotCanvasRegion(460, 390)).toMatchSnapshot(
+    'shader-effect-backdrop.png'
+  )
+
+  await editor.canvas.selectAll()
+  const exporting = page.waitForEvent('download')
+  await page.keyboard.press('ControlOrMeta+Shift+e')
+  const path = test.info().outputPath('shader-effect-backdrop.png')
+  await (await exporting).saveAs(path)
+  const png = await readFile(path)
+  const exported = await page.evaluate(
+    async ({ data, offsets }) => {
+      const image = await createImageBitmap(new Blob([new Uint8Array(data)]))
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('PNG decode canvas unavailable')
+      context.drawImage(image, 0, 0)
+      image.close()
+      return {
+        size: [canvas.width, canvas.height],
+        pixels: offsets.map((x) => Array.from(context.getImageData(x, 30, 1, 1).data))
+      }
+    },
+    { data: [...png], offsets }
+  )
+  expect(exported).toEqual({ size: [127, 63], pixels: exposedBase })
+  editor.canvas.assertNoErrors()
+})
+
 test('shader shape distance follows the alpha of the previous effect', async () => {
   const page = editor.page
   await page.evaluate(() => {

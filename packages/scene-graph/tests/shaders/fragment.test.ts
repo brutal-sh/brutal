@@ -3,7 +3,9 @@ import { describe, expect, test } from 'bun:test'
 import {
   fragmentShaderOf,
   fragmentShaderPreset,
-  fragmentUniforms
+  fragmentTextureSources,
+  fragmentUniforms,
+  fragmentUsesBackground
 } from '@open-pencil/scene-graph/shaders'
 
 describe('fragment shader controls', () => {
@@ -75,5 +77,31 @@ uniform float real;
         ]
       })
     ).toBeNull()
+  })
+
+  test('uses the effective backdrop sampler without treating it as a texture file', () => {
+    const source = `
+/** @default pencil:background */ uniform sampler2D backdrop;
+/** @default pencil:object */ uniform sampler2D object;
+/** @default ./assets/pattern.png */ uniform sampler2D pattern;
+`
+    const shader = { source, uniforms: {} }
+    expect(fragmentUsesBackground(shader)).toBe(true)
+    expect(fragmentTextureSources(shader)).toEqual([
+      { name: 'pattern', url: './assets/pattern.png' }
+    ])
+
+    const overridden = { ...shader, uniforms: { backdrop: './assets/photo.png' } }
+    expect(fragmentUsesBackground(overridden)).toBe(false)
+    expect(fragmentTextureSources(overridden)).toEqual([
+      { name: 'backdrop', url: './assets/photo.png' },
+      { name: 'pattern', url: './assets/pattern.png' }
+    ])
+    expect(
+      fragmentUsesBackground({
+        source,
+        uniforms: { ...overridden.uniforms, pattern: 'pencil:background' }
+      })
+    ).toBe(true)
   })
 })

@@ -20,11 +20,22 @@ function createBuffers(width: number, height: number, needsWebGL2: boolean) {
 export function createFragmentEffectRenderer() {
   const contexts = new Map<boolean, ReturnType<typeof createBuffers>>()
 
-  const draw: FragmentEffectRenderer = (shader, input, logicalSize) => {
+  const draw: FragmentEffectRenderer = (shader, input, logicalSize, backdrop) => {
     if (shader.error) throw new Error(shader.error)
     const { width, height, data, origin, nodeSize } = input
     const pixels = new ImageData(new Uint8ClampedArray(data), width, height)
-    const renderer = createFragmentRenderer(shader, logicalSize, pixels, { origin, nodeSize })
+    const backdropPixels = backdrop
+      ? new ImageData(new Uint8ClampedArray(backdrop.data), backdrop.width, backdrop.height)
+      : undefined
+    const renderer = createFragmentRenderer(
+      shader,
+      logicalSize,
+      pixels,
+      { origin, nodeSize },
+      undefined,
+      undefined,
+      backdropPixels
+    )
     const { needsWebGL2 } = renderer
     let buffers = contexts.get(needsWebGL2)
     if (!buffers || buffers.gl.isContextLost()) {
@@ -61,10 +72,15 @@ export function createFragmentEffectRenderer() {
 }
 
 /** Run one GLSL effect on a rasterized subtree without encoding an image. */
-export const drawFragmentEffect: FragmentEffectRenderer = (shader, input, logicalSize) => {
+export const drawFragmentEffect: FragmentEffectRenderer = (
+  shader,
+  input,
+  logicalSize,
+  backdrop
+) => {
   const renderer = createFragmentEffectRenderer()
   try {
-    return renderer.draw(shader, input, logicalSize)
+    return renderer.draw(shader, input, logicalSize, backdrop)
   } finally {
     renderer.destroy()
   }

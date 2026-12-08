@@ -2,6 +2,7 @@ import { shapeDistanceField } from '@open-pencil/core/canvas'
 import { tryParseColor } from '@open-pencil/scene-graph/color'
 import type { Size, Vector } from '@open-pencil/scene-graph/primitives'
 import {
+  FRAGMENT_BACKGROUND_INPUT,
   fragmentUniforms,
   type FragmentShader,
   type FragmentUniform,
@@ -75,7 +76,8 @@ export function createFragmentRenderer(
   objectPixels?: ImageData,
   effectCoordinates?: EffectCoordinates,
   shapeMask?: ShapeMask,
-  rasterInputs?: ReadonlyMap<string, ImageData>
+  rasterInputs?: ReadonlyMap<string, ImageData>,
+  backdropPixels?: ImageData
 ) {
   let gl: WebGLRenderingContext | null = null
   let ownsContext = true
@@ -86,8 +88,15 @@ export function createFragmentRenderer(
   let failure: string | null = null
   const controls = fragmentUniforms(shader.source)
   const hasShapeInput = controls.some((control) => control.automatic === 'sdf')
-  const needsWebGL2 = hasShapeInput || usesTextureSize(shader.source)
-  const effect = hasShapeInput ? effectCoordinates : undefined
+  const hasBackgroundInput = controls.some(
+    (control) =>
+      control.type === 'sampler2D' &&
+      !control.automatic &&
+      (shader.uniforms[control.name] ?? control.value) === FRAGMENT_BACKGROUND_INPUT
+  )
+  // WebGL 1 restricts wrapping on textures whose dimensions are not powers of two.
+  const needsWebGL2 = hasShapeInput || hasBackgroundInput || usesTextureSize(shader.source)
+  const effect = hasShapeInput || hasBackgroundInput ? effectCoordinates : undefined
 
   function effectSource(source: string) {
     if (!effect || !rasterInputs?.size) return source
@@ -99,6 +108,7 @@ export function createFragmentRenderer(
         !control.automatic &&
         typeof value === 'string' &&
         value !== OBJECT_INPUT &&
+        value !== FRAGMENT_BACKGROUND_INPUT &&
         rasterInputs.has(value)
       ) {
         rasterUniforms.add(control.name)
@@ -128,7 +138,8 @@ export function createFragmentRenderer(
     context: WebGLRenderingContext,
     input: string | symbol,
     upload: () => void,
-    uploadError: string
+    uploadError: string,
+    wrap: number = context.CLAMP_TO_EDGE
   ) {
     const cached = textures.get(input)
     if (cached) return cached.unit
@@ -142,8 +153,8 @@ export function createFragmentRenderer(
     textures.set(input, { texture, unit })
     context.activeTexture(context.TEXTURE0 + unit)
     context.bindTexture(context.TEXTURE_2D, texture)
-    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE)
-    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE)
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, wrap)
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, wrap)
     context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR)
     context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, context.LINEAR)
     upload()
@@ -159,9 +170,14 @@ export function createFragmentRenderer(
   ) {
     if (typeof value !== 'string') throw new Error(`Invalid texture for shader uniform ${name}.`)
     const isObject = value === OBJECT_INPUT
-    const pixels = isObject ? objectPixels : rasterInputs?.get(value)
+    const isBackdrop = value === FRAGMENT_BACKGROUND_INPUT
+    let pixels = rasterInputs?.get(value)
+    if (isObject) pixels = objectPixels
+    if (isBackdrop) pixels = backdropPixels
     if (!pixels) {
       if (isObject) throw new Error('The pencil:object shader input requires a rendered layer.')
+      if (isBackdrop)
+        throw new Error('The pencil:background shader input requires a rendered backdrop.')
       throw new Error(`The texture for shader uniform ${name} is unavailable.`)
     }
     const unit = textureUnit(
@@ -183,7 +199,8 @@ export function createFragmentRenderer(
       },
       isObject
         ? 'Could not upload the rendered layer to the shader.'
-        : `Could not upload the texture for shader uniform ${name}.`
+        : `Could not upload the texture for shader uniform ${name}.`,
+      isBackdrop ? context.MIRRORED_REPEAT : context.CLAMP_TO_EDGE
     )
     context.uniform1i(location, unit)
   }
