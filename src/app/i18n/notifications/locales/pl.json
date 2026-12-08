@@ -14,6 +14,7 @@
   "penLibraryStillMissing": "Połączona biblioteka „{name}” jest niedostępna.",
   "penImagesInvalid": "Nieczytelne pliki obrazów: {paths}. Zastąp je i otwórz projekt ponownie.",
   "penImagesMissing": "Niedostępne pliki obrazów: {paths}. Przywróć je i otwórz projekt ponownie.",
+  "penIconUnavailable": "Nie udało się wczytać {glyph}. Użyj opcji „Zamień ikonę” lub otwórz dokument ponownie, gdy glif będzie dostępny.",
   "reconnectPenLibrary": "Połącz bibliotekę ponownie",
   "viewDiagnostics": "Pokaż diagnostykę",
   "importedDOMCSS": "Zaimportowano dokument DOM/CSS.",

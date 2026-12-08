@@ -14,6 +14,7 @@
   "penLibraryStillMissing": "La libreria collegata «{name}» non è disponibile.",
   "penImagesInvalid": "File immagine illeggibili: {paths}. Sostituiscili e riapri il progetto.",
   "penImagesMissing": "File immagine non disponibili: {paths}. Ripristinali e riapri il progetto.",
+  "penIconUnavailable": "Impossibile caricare {glyph}. Usa «Sostituisci icona» oppure riapri il documento quando il glifo sarà disponibile.",
   "reconnectPenLibrary": "Ricollega libreria",
   "viewDiagnostics": "Mostra diagnostica",
   "importedDOMCSS": "Documento DOM/CSS importato.",

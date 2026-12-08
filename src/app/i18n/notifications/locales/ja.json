@@ -14,6 +14,7 @@
   "penLibraryStillMissing": "リンクされたライブラリ「{name}」を利用できません。",
   "penImagesInvalid": "読み取れない画像ファイル: {paths}。ファイルを置き換えてデザインを開き直してください。",
   "penImagesMissing": "利用できない画像ファイル: {paths}。ファイルを復元してデザインを開き直してください。",
+  "penIconUnavailable": "{glyph} を読み込めませんでした。「アイコンを入れ替え」で置き換えるか、グリフが利用可能になってからドキュメントを開き直してください。",
   "reconnectPenLibrary": "ライブラリを再接続",
   "viewDiagnostics": "診断を表示",
   "importedDOMCSS": "DOM/CSS ドキュメントをインポートしました。",

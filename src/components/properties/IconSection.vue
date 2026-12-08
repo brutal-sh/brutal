@@ -7,6 +7,7 @@ import { iconLayerName, type IconOptions } from '@open-pencil/scene-graph/icons'
 import { useIcon } from '@open-pencil/vue/controls/icon'
 import { useCommonMessages, usePanelMessages } from '@open-pencil/vue/i18n'
 
+import { useNotificationMessages } from '@/app/i18n/notifications'
 import ColorInput from '@/components/ColorPicker/ColorInput.vue'
 import IconPicker from '@/components/icon-picker/IconPicker.vue'
 import IconPreview from '@/components/icon-picker/IconPreview.vue'
@@ -24,6 +25,7 @@ import IconWeightControl from './icon/IconWeightControl.vue'
 const { compact = false } = defineProps<{ compact?: boolean }>()
 const panels = usePanelMessages()
 const common = useCommonMessages()
+const notifications = useNotificationMessages()
 const {
   frameId,
   name,
@@ -33,6 +35,7 @@ const {
   preview,
   setName,
   modified,
+  unavailable,
   swap,
   setWeight,
   setWeightEditing,
@@ -150,6 +153,9 @@ function confirmSwap() {
     />
     <p v-if="weightFailed" role="status" class="mt-1 text-[11px] text-muted">
       {{ panels.iconSearchFailed }}
+    </p>
+    <p v-else-if="unavailable" role="status" class="mt-1 text-[11px] text-muted">
+      {{ notifications.penIconUnavailable({ glyph: name }) }}
     </p>
     <AppConfirmationDialog
       :open="pendingSwap !== null"

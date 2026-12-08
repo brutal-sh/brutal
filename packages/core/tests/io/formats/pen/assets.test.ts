@@ -79,6 +79,52 @@ function penBytes(children: unknown[]) {
 }
 
 describe('penFormat.readDocument — assets', () => {
+  test('preserves an unavailable legacy icon in Save As and draws it when it becomes available', async () => {
+    const data = penBytes([
+      {
+        id: 'missing',
+        type: 'icon_font',
+        iconFontFamily: 'lucide',
+        iconFontName: 'missing-glyph',
+        width: 64,
+        height: 48,
+        fill: '#F1BD54'
+      },
+      { id: 'control', type: 'rectangle', width: 100, height: 40, fill: '#674D9A' }
+    ])
+    const input = { name: 'missing.pen', data }
+    const { graph } = await io.readDocument(input, { icons: iconProvider([], []) })
+    expect(graph.getChildren('missing')).toHaveLength(0)
+    graph.updateNode('control', { name: 'Edited control', width: 140 })
+
+    const saved = await io.writeDocument('pen', graph)
+    if (typeof saved.data !== 'string') throw new Error('Expected .pen text')
+    const output = parsePenDocument(saved.data)
+    expect(output.children[0]).toMatchObject({
+      id: 'missing',
+      type: 'icon',
+      library: 'lucide',
+      icon: 'missing-glyph',
+      width: 64,
+      height: 48,
+      fill: [{ type: 'color', color: '#F1BD54', enabled: true }]
+    })
+    expect(output.children[1]).toMatchObject({ id: 'control', name: 'Edited control', width: 140 })
+
+    const { graph: reopened } = await io.readDocument(
+      { ...input, data: new TextEncoder().encode(saved.data) },
+      { icons: iconProvider(['lucide:missing-glyph'], []) }
+    )
+    expect(reopened.getChildren('missing')).toHaveLength(1)
+    expect(readIcon(getNodeOrThrow(reopened, 'missing'))?.name).toBe('lucide:missing-glyph')
+    expect(getNodeOrThrow(reopened, 'missing').fills).toEqual(
+      getNodeOrThrow(graph, 'missing').fills
+    )
+
+    for (const path of reopened.getChildren('missing')) reopened.deleteNode(path.id)
+    await expect(io.writeDocument('pen', reopened)).rejects.toThrow('Cannot export')
+  })
+
   test('attempts an unavailable resolved variant once and keeps its weight and paint through sync', async () => {
     const requested: IconRequest[] = []
     const base = iconProvider(['material-symbols-rounded:home'], requested)
