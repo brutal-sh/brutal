@@ -1,0 +1,1 @@
+- Reordered pages keep their new order when you save and reopen a FIG file.
