@@ -48,6 +48,13 @@ describe('chat references', () => {
     }
   })
 
+  test('a document reference names an opaque local ID rather than a path', () => {
+    const id = 'a'.repeat(64)
+    const link = referenceLink({ kind: 'document', id, label: 'Homepage' })
+    expect(findReferences(link)[0]?.reference).toEqual({ kind: 'document', id, label: 'Homepage' })
+    expect(parseReferenceURL('brutal://document/%2FUsers%2Fme%2FHomepage.brut')).toBeNull()
+  })
+
   test('the transcript renders references as components and leaves other links alone', () => {
     expect(
       referenceComponents('Moved [Card "A"](openpencil://node/1:2) per [docs](https://x.dev).')

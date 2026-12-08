@@ -3,11 +3,12 @@
  * `brutal:` scheme: `[Hero](brutal://node/12:34)`. People insert them from the
  * composer and the model cites what it touched with them; the chat shows them as chips.
  */
-export type ChatReferenceKind = 'node' | 'browser' | 'page' | 'skill'
+export type HistoryReferenceKind = 'chat' | 'document'
+export type ChatReferenceKind = 'node' | 'browser' | 'page' | 'skill' | HistoryReferenceKind
 
 export interface ChatReference {
   kind: ChatReferenceKind
-  /** A node or page ID, or a skill's name. */
+  /** A local resource ID, or a skill's name. */
   id: string
   /** The name when the reference was written, shown when the target is gone. */
   label: string
@@ -19,11 +20,22 @@ export interface ChatReferenceMatch {
   end: number
 }
 
-const KINDS: ReadonlySet<string> = new Set<ChatReferenceKind>(['node', 'browser', 'page', 'skill'])
+const KINDS: ReadonlySet<string> = new Set<ChatReferenceKind>([
+  'node',
+  'browser',
+  'page',
+  'skill',
+  'chat',
+  'document'
+])
 
 /** A link whose label holds no unescaped `]` or line break and whose URL has no space. */
 const LINK = /\[((?:\\.|[^\]\\\n])*)\]\(([^)\s]+)\)/g
 const REFERENCE_URL = /^(?:brutal|openpencil):\/\/([a-z]+)\/([^/?#\s]+)$/
+
+export function isHistoryReference(kind: ChatReferenceKind): kind is HistoryReferenceKind {
+  return kind === 'chat' || kind === 'document'
+}
 
 function isKind(kind: string): kind is ChatReferenceKind {
   return KINDS.has(kind)
@@ -47,7 +59,12 @@ function decodeID(encoded: string): string | null {
 
 /** A reference from its parts as text carries them, or null for a kind the chat does not know. */
 export function chatReference(kind: string, id: string, label: string): ChatReference | null {
-  return isKind(kind) && id ? { kind, id, label } : null
+  return isKind(kind) && validID(kind, id) ? { kind, id, label } : null
+}
+
+function validID(kind: ChatReferenceKind, id: string): boolean {
+  if (kind === 'document') return /^[a-f0-9]{64}$/.test(id)
+  return id.length > 0
 }
 
 export function referenceURL({ kind, id }: Pick<ChatReference, 'kind' | 'id'>): string {
@@ -63,7 +80,7 @@ export function parseReferenceURL(url: string): Pick<ChatReference, 'kind' | 'id
   const [, kind, encoded] = url.match(REFERENCE_URL) ?? []
   if (!kind || !isKind(kind) || !encoded) return null
   const id = decodeID(encoded)
-  return id ? { kind, id } : null
+  return id && validID(kind, id) ? { kind, id } : null
 }
 
 /** Every reference link in the text, in order. */

@@ -6,7 +6,7 @@ import type { AgentCommand } from '@/app/ai/agents/acp/commands'
 import { runnableSkills } from '@/app/ai/skills/invoke'
 import type { Skill } from '@/app/ai/skills/types'
 
-import type { ChatReference } from './link'
+import type { ChatReference, HistoryReferenceKind } from './link'
 
 /** Matching layers past this many are left out of `@` completions; typing more narrows them. */
 const MAX_LAYERS = 500
@@ -16,7 +16,7 @@ const MAX_LAYERS = 500
  * page, its page, so layers with the same name can be told apart.
  */
 export interface ReferenceCandidate {
-  reference: ChatReference
+  reference: ChatReference & { kind: Exclude<ChatReference['kind'], HistoryReferenceKind> }
   detail: string | null
   /** A layer's node, for its icon. */
   node: SceneNode | null

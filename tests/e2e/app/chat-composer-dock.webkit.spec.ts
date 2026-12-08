@@ -365,6 +365,72 @@ test('the centered composer switches recent chats and reopens their transcript',
   await expect(chat.assistantMessage()).toBeVisible()
 })
 
+test('history copies a chat and its document into an unsent draft', async ({
+  page,
+  configuredChat: chat,
+  browserName
+}, testInfo) => {
+  test.skip(browserName !== 'chromium', 'Browser clipboard permissions are exercised in Chromium.')
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const canvas = page.getByTestId('editor-canvas-surface')
+  const composer = canvas.getByTestId('chat-composer-dock')
+  const toggle = page.getByRole('button', { name: 'Toggle sidebar', exact: true })
+  const title = 'Plan reference workflow'
+  const otherTitle = 'Review the layout'
+
+  await chat.submit(title)
+  await expect(chat.assistantMessage()).toBeVisible()
+  await toggle.click()
+  const history = composer.getByRole('button', { name: 'Chat history', exact: true })
+  await composer.getByRole('button', { name: 'New chat', exact: true }).click()
+  await chat.submit(otherTitle)
+  await expect(history).toHaveText(otherTitle)
+
+  const readClipboard = () => page.evaluate(() => navigator.clipboard.readText())
+  const historyDialog = page.getByRole('dialog', { name: 'Chat history' })
+  const copyActions = historyDialog.getByRole('button', {
+    name: `Reference actions for ${title}`
+  })
+  await history.click()
+  await copyActions.click()
+  await page.getByRole('menuitem', { name: 'Copy chat reference' }).click()
+  await expect
+    .poll(readClipboard)
+    .toMatch(/^\[Plan reference workflow\]\(brutal:\/\/chat\/[\da-f-]+\)$/)
+
+  await chat.input.click()
+  await chat.input.press('ControlOrMeta+V')
+  const chatChip = chat.input.locator('[data-reference-kind="chat"]')
+  await expect(chatChip).toHaveText(title)
+  await expect(chatChip).toHaveAttribute('data-present', 'true')
+
+  await history.click()
+  await copyActions.press('Enter')
+  await page.getByRole('menuitem', { name: 'Copy document reference' }).press('Enter')
+  await expect.poll(readClipboard).toMatch(/^\[.+\]\(brutal:\/\/document\/[\da-f]{64}\)$/)
+  await chat.input.press('End')
+  await page.keyboard.insertText(' ')
+  await chat.input.press('ControlOrMeta+V')
+  const documentChip = chat.input.locator('[data-reference-kind="document"]')
+  await expect(documentChip).toHaveText('Untitled')
+  await expect(documentChip).toHaveAttribute('data-present', 'true')
+  await expect(documentChip).not.toHaveText(title)
+
+  await history.click()
+  await historyDialog.getByRole('button', { name: title, exact: true }).click()
+  await expect(history).toHaveText(title)
+  await expect(chatChip).toHaveText(title)
+  await expect(documentChip).toBeVisible()
+  await composer.getByRole('button', { name: 'Conversation actions' }).click()
+  await page.getByRole('menuitem', { name: 'Delete' }).click()
+  const confirm = page.getByRole('alertdialog')
+  await confirm.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(chatChip).toHaveAttribute('data-present', 'false')
+  await expect(chatChip).toHaveText(title)
+  await expect(documentChip).toHaveAttribute('data-present', 'true')
+  await composer.screenshot({ path: testInfo.outputPath('unsent-history-references.png') })
+})
+
 test('canvas composer keeps its prompt, actions and canvas zoom reachable at compact widths', async ({
   page,
   configuredChat
