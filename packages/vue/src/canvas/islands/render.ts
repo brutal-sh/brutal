@@ -9,7 +9,11 @@ import {
 } from '@open-pencil/dom-css/export'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { layerPath } from '@open-pencil/scene-graph/behaviours'
-import { shaderOfPaint } from '@open-pencil/scene-graph/shaders'
+import {
+  fragmentShaderOf,
+  nodeShaderFrameKey,
+  shaderOfPaint
+} from '@open-pencil/scene-graph/shaders'
 
 import { wrapRole } from './controls'
 import IslandShader from './IslandShader.vue'
@@ -38,7 +42,12 @@ export interface ElementOverride {
 function shaderImage(element: DesignElement): string | undefined {
   const node = element.sourceSceneNode
   const fill = node?.fills.at(0)
-  return node && fill ? (shaderOfPaint(node, fill)?.image ?? undefined) : undefined
+  if (!node || !fill) return
+  const shader = shaderOfPaint(node, fill)
+  if (!shader) return
+  return /@mouse\b/.test(fragmentShaderOf(shader.preset)?.source ?? '')
+    ? nodeShaderFrameKey(shader.image, node.id)
+    : shader.image
 }
 
 /** Render an element as the design draws it, with a role's changes applied. */
