@@ -173,6 +173,8 @@ const { parked: parkedAfterFocusSwitch, reset: resetFocusParking } = useCanvasBr
     placed.value &&
     !docked.value &&
     !local.value &&
+    // Visible worktrees need to paint local dev-server updates even when a sibling has focus.
+    !session.worktree &&
     !presentationTarget &&
     !suspended &&
     status.value === 'ready' &&
