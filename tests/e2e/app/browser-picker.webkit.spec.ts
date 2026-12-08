@@ -69,7 +69,7 @@ test('marks each region of the selected box and keeps the original pixels availa
   const y = 129
   const clean = await overlayPixels(page, y)
   await control(page, 'start')
-  await page.locator('#first').click()
+  await page.locator('#first').click({ position: { x: 30, y: 5 } })
   const painted = await overlayPixels(page, y)
   expect(new Set(painted.map((pixel) => pixel.join(','))).size).toBe(4)
   expect(painted.every((pixel, index) => pixel.join(',') !== clean[index]?.join(','))).toBe(true)
