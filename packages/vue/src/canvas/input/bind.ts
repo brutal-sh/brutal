@@ -65,8 +65,9 @@ function bindEditorLifecycle(s: CanvasInputState) {
   const stopPlay = (['selection:changed', 'page:changed', 'graph:replaced'] as const).map((event) =>
     editor.onEditorEvent(event, () => {
       const type = s.drag.value?.type
-      if (event !== 'selection:changed') s.panMomentum.cancel()
+      const canvasChanged = event !== 'selection:changed'
       if (
+        (canvasChanged && type === 'pan') ||
         type === 'draw' ||
         type === 'sticky-draw' ||
         type === 'rotate' ||
@@ -75,6 +76,7 @@ function bindEditorLifecycle(s: CanvasInputState) {
         type === 'sticky-scale'
       )
         cancelPointerInteraction(s)
+      else if (canvasChanged) s.panMomentum.cancel()
     })
   )
   onScopeDispose(() => {
