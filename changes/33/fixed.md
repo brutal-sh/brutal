@@ -1,0 +1,1 @@
+- Pen documents open legacy Material Symbols as editable icons with their original dimensions and weight.

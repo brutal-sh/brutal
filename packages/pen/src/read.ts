@@ -1,12 +1,14 @@
 import * as v from 'valibot'
 
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
+import { ICON_NAME } from '@open-pencil/scene-graph/icons'
 import {
   OPEN_PENCIL_PLUGIN_DATA,
   parseDocumentFontDeclarations,
   withPluginData
 } from '@open-pencil/scene-graph/plugin-data'
 
+import { iconName, iconOptions } from './assets'
 import { PenImportError, assertPenCompatible } from './compatibility'
 import { createPathNetworkBuilder } from './geometry'
 import { removeUnusedIconComponents } from './icons'
@@ -130,7 +132,7 @@ function* layOutLayers(build: Build, options: PenReadOptions): Generator<void> {
   }
 }
 
-const LEGACY_LUCIDE_FIELDS = new Set([
+const LEGACY_ICON_FIELDS = new Set([
   'id',
   'type',
   'name',
@@ -147,32 +149,50 @@ const LEGACY_LUCIDE_FIELDS = new Set([
   'layoutPosition',
   'theme',
   'iconFontFamily',
-  'iconFontName'
+  'iconFontName',
+  'weight'
 ])
 
+/** Legacy font glyphs inherit the normal text weight when the file leaves weight out. */
+const LEGACY_MATERIAL_WEIGHT = 400
+
 /**
- * Pen used to spell Lucide icon layers as font glyphs. The old and current formats use
- * the same named drawing. Normalize the freshly parsed nodes before collecting assets.
+ * The legacy and current formats use the same named drawing for Lucide and Material Symbols.
+ * Keep other font glyphs and text-specific styling on their text path.
  */
-function normalizeLegacyLucide(node: PenOverride): void {
+function normalizeLegacyIcon(node: PenOverride): void {
+  const { iconFontFamily: library, iconFontName: glyph, weight } = node
   if (
-    node.type === 'icon_font' &&
-    node.iconFontFamily === 'lucide' &&
-    node.iconFontName &&
-    /^[a-z0-9-]+$/.test(node.iconFontName) &&
-    node.width !== undefined &&
-    node.height !== undefined &&
-    Object.keys(node).every((field) => LEGACY_LUCIDE_FIELDS.has(field))
-  ) {
-    node.type = 'icon'
-    node.library = 'lucide'
-    node.icon = node.iconFontName
-    node.name ??= node.iconFontName
-    delete node.iconFontName
-    delete node.iconFontFamily
+    node.type !== 'icon_font' ||
+    !library ||
+    !glyph ||
+    node.width === undefined ||
+    node.height === undefined ||
+    !Object.keys(node).every((field) => LEGACY_ICON_FIELDS.has(field))
+  )
+    return
+
+  if (library === 'lucide') {
+    if (!/^[a-z0-9-]+$/.test(glyph) || weight !== undefined) return
+  } else {
+    const name = iconName(library, glyph)
+    if (!name || !ICON_NAME.test(name) || !iconOptions(library, undefined)) return
+    if (weight !== undefined && (typeof weight !== 'number' || weight < 100 || weight > 700)) return
+    node.weight = weight ?? LEGACY_MATERIAL_WEIGHT
   }
-  for (const child of node.children ?? []) normalizeLegacyLucide(child)
-  for (const override of Object.values(node.descendants ?? {})) normalizeLegacyLucide(override)
+
+  node.type = 'icon'
+  node.library = library
+  node.icon = glyph
+  node.name ??= glyph
+  delete node.iconFontName
+  delete node.iconFontFamily
+}
+
+function normalizeLegacyIcons(node: PenOverride): void {
+  normalizeLegacyIcon(node)
+  for (const child of node.children ?? []) normalizeLegacyIcons(child)
+  for (const override of Object.values(node.descendants ?? {})) normalizeLegacyIcons(override)
 }
 
 /** A `.pen` document's JSON, validated; throws for text that is not one. */
@@ -181,7 +201,7 @@ export function parsePenDocument(json: string): PenDocument {
   if (!parsed.success) {
     throw new Error(`Not a .pen document: ${v.summarize(parsed.issues)}`)
   }
-  for (const node of parsed.output.children) normalizeLegacyLucide(node)
+  for (const node of parsed.output.children) normalizeLegacyIcons(node)
   return parsed.output
 }
 

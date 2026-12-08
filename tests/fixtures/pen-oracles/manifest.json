@@ -96,7 +96,8 @@
     {
       "node": "P Icon weights",
       "penNodeId": "MOmt0",
-      "maximumDifferentPercent": 0.05
+      "maximumDifferentPercent": 0.05,
+      "note": "The Sharp weight 100 node uses legacy fields and shares the recorded named-glyph reference."
     },
     {
       "node": "P Icon variables",

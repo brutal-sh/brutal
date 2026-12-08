@@ -75,6 +75,65 @@ test('round-trips an offline legacy Lucide icon owned by a slot instance', async
   expect(iconDrawing(reopened, getNodeOrThrow(reopened, 'menu'))).toEqual(drawing)
 })
 
+test('legacy Material glyphs keep their box, paint and weight through a named round trip', async () => {
+  const icons = await materialProvider()
+  const io = new IORegistry([penFormat])
+  const source = {
+    version: '2.6',
+    children: [
+      {
+        id: 'legacy',
+        type: 'icon_font',
+        iconFontFamily: 'Material Symbols Rounded',
+        iconFontName: 'dark_mode',
+        width: 24,
+        height: 24,
+        weight: 100,
+        fill: '#1288AA80'
+      },
+      {
+        id: 'implicit',
+        type: 'icon_font',
+        iconFontFamily: 'Material Symbols Rounded',
+        iconFontName: 'home',
+        width: 24,
+        height: 24
+      }
+    ]
+  }
+  const read = (json: string) =>
+    io.readDocument(
+      { name: 'legacy-material.pen', data: new TextEncoder().encode(json) },
+      { icons }
+    )
+  const { graph } = await read(JSON.stringify(source))
+  const legacy = getNodeOrThrow(graph, 'legacy')
+  expect(legacy).toMatchObject({ type: 'FRAME', width: 24, height: 24 })
+  expect(readIcon(legacy)).toMatchObject({
+    name: 'material-symbols-rounded:dark_mode',
+    options: { wght: 100 }
+  })
+  expect(graph.getChildren('legacy')).toHaveLength(1)
+  expect(readIcon(getNodeOrThrow(graph, 'implicit'))?.options?.wght).toBe(400)
+
+  const saved = await io.writeDocument('pen', graph)
+  if (typeof saved.data !== 'string') throw new Error('Expected .pen text')
+  expect(parsePenDocument(saved.data).children[0]).toMatchObject({
+    id: 'legacy',
+    type: 'icon',
+    library: 'Material Symbols Rounded',
+    icon: 'dark_mode',
+    width: 24,
+    height: 24,
+    weight: 100,
+    fill: [{ type: 'color', color: '#1288AA80', enabled: true }]
+  })
+  const { graph: reopened } = await read(saved.data)
+  expect(iconDrawing(reopened, getNodeOrThrow(reopened, 'legacy'))).toEqual(
+    iconDrawing(graph, legacy)
+  )
+})
+
 test('Material named export reopens the actual font outline, weight, source size and paint', async () => {
   const icons = await materialProvider()
   const io = new IORegistry([penFormat])

@@ -3097,15 +3097,15 @@
           "fill": "#111111"
         },
         {
-          "type": "icon",
+          "type": "icon_font",
           "id": "Z5x1be",
           "x": 60,
           "y": 110,
           "name": "Material Symbols Sharp 100",
           "width": 40,
           "height": 40,
-          "icon": "home",
-          "library": "Material Symbols Sharp",
+          "iconFontName": "home",
+          "iconFontFamily": "Material Symbols Sharp",
           "weight": 100,
           "fill": "#111111"
         },
