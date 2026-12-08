@@ -1,14 +1,18 @@
+import { readFile } from 'node:fs/promises'
+
 import { expect, test, type Page } from '@playwright/test'
 import * as v from 'valibot'
 
 import { CanvasHelper } from '#tests/helpers/canvas'
 import { routeModelCatalog } from '#tests/helpers/chat/catalog'
 import { ChatHarness } from '#tests/helpers/chat/harness'
+import { testPath } from '#tests/helpers/paths'
 
 const requestSchema = v.pipe(
   v.string(),
   v.parseJson(),
   v.object({
+    stream: v.optional(v.boolean()),
     messages: v.array(v.object({ role: v.string(), content: v.unknown() }))
   })
 )
@@ -25,6 +29,25 @@ async function interceptProvider(page: Page) {
     const parsed = v.safeParse(requestSchema, route.request().postData())
     if (!parsed.success) throw new Error('Invalid serialized provider request')
     received.push(parsed.output)
+    if (!parsed.output.stream) {
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'local-vision',
+          object: 'chat.completion',
+          created: 0,
+          model: 'test/model',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: 'Local image received.' },
+              finish_reason: 'stop'
+            }
+          ]
+        })
+      })
+      return
+    }
     const chunk = (delta: object, finish: string | null) =>
       `data: ${JSON.stringify({
         id: 'local-file-context',
@@ -44,7 +67,7 @@ async function interceptProvider(page: Page) {
   return received
 }
 
-test('the production transport serializes source context to its intercepted provider request', async ({
+test('mixed attachments send text files only to Design and image bytes to Vision', async ({
   page
 }, info) => {
   await routeModelCatalog(page)
@@ -62,12 +85,29 @@ test('the production transport serializes source context to its intercepted prov
   await page.getByRole('button', { name: 'Add image or file', exact: true }).click()
   await (
     await chooser
-  ).setFiles({ name: fixture.name, mimeType: fixture.type, buffer: Buffer.from(fixture.text) })
+  ).setFiles([
+    { name: fixture.name, mimeType: fixture.type, buffer: Buffer.from(fixture.text) },
+    {
+      name: 'swatch.png',
+      mimeType: 'image/png',
+      buffer: await readFile(testPath('fixtures/pen-oracles/quad.png'))
+    }
+  ])
   await expect(page.getByText(fixture.name, { exact: true })).toBeVisible()
-  await chat.submit('Inspect this source without changing the canvas')
+  const prompt = 'Inspect the attachments without changing the canvas'
+  await chat.submit(prompt)
   await expect(chat.assistantMessage()).toContainText('Local context received.')
-  expect(received).toHaveLength(1)
-  const request = received[0].messages.findLast((entry) => entry.role === 'user')
+  expect(received).toHaveLength(2)
+  const vision = received.find((entry) => !entry.stream)
+  const visionContent = JSON.stringify(
+    vision?.messages.findLast((entry) => entry.role === 'user')?.content
+  )
+  expect(visionContent).toContain(prompt)
+  expect(visionContent).toContain('data:image/png;base64,')
+  expect(visionContent).not.toContain(fixture.name)
+  expect(visionContent).not.toContain('Meadow')
+  const design = received.find((entry) => entry.stream)
+  const request = design?.messages.findLast((entry) => entry.role === 'user')
   const content = v.safeParse(
     v.union([v.string(), v.array(v.object({ type: v.literal('text'), text: v.string() }))]),
     request?.content
@@ -77,13 +117,17 @@ test('the production transport serializes source context to its intercepted prov
     typeof content.output === 'string'
       ? content.output
       : content.output.map((part) => part.text).join('')
-  const files = v.safeParse(filesSchema, text.split('\n').at(-1))
+  const files = v.safeParse(
+    filesSchema,
+    text.split('\n').find((line) => line.startsWith('[{'))
+  )
   if (!files.success) throw new Error('Missing attached source at provider boundary')
   expect(files.output).toEqual([
     { name: fixture.name, mediaType: fixture.type, text: fixture.text }
   ])
-  await info.attach('serialized-provider-request', {
-    body: JSON.stringify(received[0], null, 2),
+  expect(text).toContain('Local image received.')
+  await info.attach('serialized-design-request', {
+    body: JSON.stringify(design, null, 2),
     contentType: 'application/json'
   })
 })

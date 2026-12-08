@@ -1,0 +1,1 @@
+- Keep text attachments in the Design request when Vision analyzes images from the same chat message.

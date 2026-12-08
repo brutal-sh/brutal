@@ -12,6 +12,7 @@ import {
   setMessageAttachments
 } from '@/app/ai/attachment/presentation/store'
 import type { AttachmentPresentation } from '@/app/ai/attachment/presentation/types'
+import { withTextAttachments } from '@/app/ai/attachment/text/context'
 import { textPresentations } from '@/app/ai/attachment/text/presentation'
 import { deleteVisibleMessageText, setVisibleMessageText } from '@/app/ai/chat/presentation'
 import { browserShareMetadata } from '@/app/ai/chat/references/browser'
@@ -48,7 +49,7 @@ export async function sendAttachments(
   ]
   let sent = false
   try {
-    let modelText = submission.modelText
+    let modelText = withTextAttachments(submission.modelText, submission.files ?? [])
     setVisibleMessageText(messageId, submission.displayText)
     if (submission.images.length > 0) {
       setMessageAttachments(messageId, [
@@ -58,7 +59,7 @@ export async function sendAttachments(
       context.preview(message)
       const { prepared, findings } = await prepareSubmittedImages(
         context.editor,
-        modelText,
+        submission.modelText,
         submission.images,
         context.signal,
         submission.imageSelection
