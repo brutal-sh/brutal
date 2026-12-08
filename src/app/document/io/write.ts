@@ -72,8 +72,14 @@ export function createDocumentWriter({
       if (path !== getFilePath() || handle !== getFileHandle() || storage !== getStorageBinding())
         throw new Error('The save destination changed. Save again to use the new destination.')
       setLastWriteTime(Date.now())
-      const retainsSource = path !== null && getSourceIdentity?.().path === path
-      const wrote = await writeLocalDocument(path, handle, data, format, assets, retainsSource)
+      const wrote = await writeLocalDocument(
+        path,
+        handle,
+        data,
+        format,
+        assets,
+        getSourceIdentity?.().path
+      )
       if (wrote && path && hash && path === getFilePath()) nativeSource?.associate(path, hash)
       return wrote ? await finishWrite(version) : false
     } catch (error) {

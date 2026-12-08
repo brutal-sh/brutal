@@ -190,16 +190,16 @@ test('saving a recovered native document does not open the changed source for wr
 test('an ordinary macOS save carries a pending dock checkpoint to its own replacement file', async () => {
   const path = '/private/owned/dock.pen'
   const otherPath = '/private/owned/other.pen'
-  const firstUrl = 'http://127.0.0.1:61872/citrus/first'
-  const secondUrl = 'http://127.0.0.1:61872/citrus/second'
+  const firstURL = 'http://127.0.0.1:61872/citrus/first'
+  const secondURL = 'http://127.0.0.1:61872/citrus/second'
   const history: DockRestartHistory = {
     entries: [
-      { url: firstUrl, offset: [0, 610] },
-      { url: secondUrl, offset: [0, 1240] }
+      { url: firstURL, offset: [0, 610] },
+      { url: secondURL, offset: [0, 1240] }
     ],
     index: 0
   }
-  const recordedVisits = [firstUrl, secondUrl].map((url) => ({ url, visitedAt: 1 }))
+  const recordedVisits = [firstURL, secondURL].map((url) => ({ url, visitedAt: 1 }))
   const values = new Map([[BROWSER_HISTORY_STORAGE_KEY, JSON.stringify(recordedVisits)]])
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
   Object.defineProperty(globalThis, 'localStorage', {
@@ -215,8 +215,8 @@ test('an ordinary macOS save carries a pending dock checkpoint to its own replac
     else Reflect.deleteProperty(globalThis, 'localStorage')
   })
 
-  const replaced = createDeferred<void>()
-  const retirement = createDeferred<void>()
+  const replaced = createDeferred<undefined>()
+  const retirement = createDeferred<undefined>()
   let inode = 101
   let associatedPath = path
   await mockTauriIPC((command) => {
@@ -224,7 +224,7 @@ test('an ordinary macOS save carries a pending dock checkpoint to its own replac
     if (command !== 'replace_document_file') throw new Error(`Unexpected command ${command}`)
     const previous = inode
     inode++
-    replaced.resolve()
+    replaced.resolve(undefined)
     return { previous: [1, previous], current: [1, inode] }
   })
   const originalKey = await dockRestartDocumentKey(path)
@@ -244,7 +244,7 @@ test('an ordinary macOS save carries a pending dock checkpoint to its own replac
   const saving = write(new Uint8Array([1]), 1, 'pen')
   await replaced.promise
   saveDockRestart(originalKey, history)
-  retirement.resolve()
+  retirement.resolve(undefined)
   await expect(saving).resolves.toBe(true)
   const currentKey = await dockRestartDocumentKey(path)
   if (!currentKey) throw new Error('Missing replacement identity')

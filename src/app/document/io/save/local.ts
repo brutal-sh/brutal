@@ -60,14 +60,14 @@ export async function writeLocalDocument(
   data: Uint8Array,
   format: DocumentSaveFormat,
   assets: readonly ExportAsset[] = [],
-  retainsSource = false
+  sourcePath?: string | null
 ): Promise<boolean> {
   const destinationName = handle?.name ?? path
   if (destinationName && documentSaveFormat(destinationName) !== format) {
     throw new Error('The save destination changed format. Save again to use the new destination.')
   }
   if (path && isTauri()) {
-    await writeNativeDocument(path, data, assets, retainsSource)
+    await writeNativeDocument(path, data, assets, sourcePath === path)
     return true
   }
   if (!handle) return false
