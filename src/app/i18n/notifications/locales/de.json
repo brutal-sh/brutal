@@ -14,6 +14,7 @@
   "penLibraryStillMissing": "Die verknüpfte Bibliothek „{name}“ ist nicht verfügbar.",
   "penImagesInvalid": "Nicht lesbare Bilddateien: {paths}. Ersetze sie und öffne den Entwurf erneut.",
   "penImagesMissing": "Nicht verfügbare Bilddateien: {paths}. Stelle sie wieder her und öffne den Entwurf erneut.",
+  "penIconUnavailable": "„{glyph}“ konnte nicht geladen werden. Ersetze die Glyphe über „Symbol austauschen“ oder öffne das Dokument erneut, wenn sie verfügbar ist.",
   "reconnectPenLibrary": "Bibliothek erneut verknüpfen",
   "viewDiagnostics": "Diagnose anzeigen",
   "importedDOMCSS": "DOM/CSS-Dokument importiert.",

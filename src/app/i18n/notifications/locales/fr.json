@@ -14,6 +14,7 @@
   "penLibraryStillMissing": "La bibliothèque liée « {name} » est indisponible.",
   "penImagesInvalid": "Fichiers image illisibles : {paths}. Remplacez-les et rouvrez le document.",
   "penImagesMissing": "Fichiers image indisponibles : {paths}. Restaurez-les et rouvrez le document.",
+  "penIconUnavailable": "Impossible de charger {glyph}. Utilisez « Remplacer l’icône » ou rouvrez le document lorsque le glyphe sera disponible.",
   "reconnectPenLibrary": "Reconnecter la bibliothèque",
   "viewDiagnostics": "Voir les diagnostics",
   "importedDOMCSS": "Document DOM/CSS importé.",

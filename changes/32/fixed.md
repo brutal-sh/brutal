@@ -1,0 +1,1 @@
+- Pen documents keep unavailable named icons when saved and show how to replace them.

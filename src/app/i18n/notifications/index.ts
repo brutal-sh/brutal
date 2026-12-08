@@ -30,6 +30,9 @@ export const notificationMessageDefaults = {
   penLibraryStillMissing: params('Linked library “{name}” is unavailable.'),
   penImagesInvalid: params('Unreadable image files: {paths}. Replace them and reopen the design.'),
   penImagesMissing: params('Unavailable image files: {paths}. Restore them and reopen the design.'),
+  penIconUnavailable: params(
+    'Could not load {glyph}. Use Swap icon to replace it, or reopen the document when the glyph is available.'
+  ),
   reconnectPenLibrary: 'Reconnect library',
   viewDiagnostics: 'View diagnostics',
   pdfArtworkImported:

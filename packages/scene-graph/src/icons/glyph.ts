@@ -172,3 +172,14 @@ export function isIconModified(graph: IconGraph, frame: SceneNode): boolean {
   const glyph = readIcon(frame)?.glyph
   return glyph !== undefined && iconGlyph(graph, frame) !== glyph
 }
+
+/** A named icon with authored paint whose source geometry is unavailable. */
+export function hasUnavailableIconGlyph(graph: IconGraph, frame: SceneNode): boolean {
+  return (
+    frame.childIds.length === 0 &&
+    frame.width > 0 &&
+    frame.height > 0 &&
+    hasIconFills(frame) &&
+    !isIconModified(graph, frame)
+  )
+}

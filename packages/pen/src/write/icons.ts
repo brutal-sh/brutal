@@ -3,6 +3,7 @@ import { isEqual, omit } from 'es-toolkit'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import {
   hasIconFills,
+  hasUnavailableIconGlyph,
   iconDrawing,
   isIconModified,
   readIcon,
@@ -124,10 +125,11 @@ export function iconForExport(
 ): { library: string; icon: string; weight?: number; color?: Color } | undefined {
   const icon = readIcon(node)
   const fields = icon && iconFields(icon.name, icon.options)
+  if (!supportedFrame(node) || !fields) return undefined
+  // Keep the authored glyph name and paint even when its paths could not be loaded.
+  if (hasUnavailableIconGlyph(graph, node)) return fields
   // shortcut: source drawings only; extend runtime resize after glyph rebasing is verified.
   if (
-    !supportedFrame(node) ||
-    !fields ||
     !icon.glyph ||
     !icon.drawing ||
     isIconModified(graph, node) ||

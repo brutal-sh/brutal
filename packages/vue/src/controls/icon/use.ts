@@ -4,6 +4,7 @@ import { computed, getCurrentInstance, onDeactivated, ref, watch } from 'vue'
 import { iconColor } from '@open-pencil/core/icons'
 import {
   hasIconFills,
+  hasUnavailableIconGlyph,
   isIconModified,
   readIcon,
   type IconOptions
@@ -66,6 +67,10 @@ export function useIcon() {
     const node = selectedNode.value
     const frame = node && name.value ? editor.graph.getNode(node.id) : undefined
     return frame ? isIconModified(editor.graph, frame) : false
+  })
+  const unavailable = useSceneComputed(() => {
+    const node = selectedNode.value
+    return node ? hasUnavailableIconGlyph(editor.graph, node) : false
   })
 
   /** Draws the icon as it was placed, discarding edits to its paths. */
@@ -199,6 +204,7 @@ export function useIcon() {
     preview,
     setName,
     modified,
+    unavailable,
     swap,
     setWeight,
     setWeightEditing,

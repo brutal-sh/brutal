@@ -7,7 +7,7 @@ import { documentAssetReader } from '@/app/document/io/assets'
 import { yieldToDocumentTask, yieldToUI } from '@/app/document/io/browser'
 import { WRITABLE_DOCUMENT_NAME } from '@/app/document/io/names'
 import { nativeArtworkFormat, openNativeArtwork } from '@/app/document/io/native-artwork'
-import { notifyUnavailablePenImages } from '@/app/document/io/pen-image-notices'
+import { notifyUnavailablePenAssets } from '@/app/document/io/pen-asset-notices'
 import type { DocumentSourceIdentity } from '@/app/document/io/types'
 import { appIcons } from '@/app/editor/icons/provider'
 import type { EditorPreparationHandle as DocumentLoadSession } from '@/app/editor/preparation/types'
@@ -199,7 +199,7 @@ async function loadFileOpening(
       view
     )
     if (isFig && path) cacheFigCover(path, store)
-    if (sourceFormat === 'pen' && path && isTauri()) notifyUnavailablePenImages(imported)
+    if (sourceFormat === 'pen') notifyUnavailablePenAssets(imported, Boolean(path) && isTauri())
     if (sourceFormat === 'pdf' || sourceFormat === 'ai') {
       toast.info(notificationMessages.get().pdfArtworkImported)
     }

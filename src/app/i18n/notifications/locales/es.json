@@ -14,6 +14,7 @@
   "penLibraryStillMissing": "La biblioteca vinculada «{name}» no está disponible.",
   "penImagesInvalid": "Archivos de imagen ilegibles: {paths}. Reemplázalos y vuelve a abrir el diseño.",
   "penImagesMissing": "Archivos de imagen no disponibles: {paths}. Restáuralos y vuelve a abrir el diseño.",
+  "penIconUnavailable": "No se pudo cargar {glyph}. Usa «Cambiar icono» para reemplazarlo o vuelve a abrir el documento cuando el glifo esté disponible.",
   "reconnectPenLibrary": "Volver a vincular biblioteca",
   "viewDiagnostics": "Ver diagnóstico",
   "importedDOMCSS": "Documento DOM/CSS importado.",
