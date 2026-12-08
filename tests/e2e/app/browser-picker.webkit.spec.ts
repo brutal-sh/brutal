@@ -15,6 +15,10 @@ import { repoPath } from '#tests/helpers/paths'
 import { expect, test } from '../fixtures'
 
 const script = await readFile(repoPath('desktop/src/network/browser/picker.js'), 'utf8')
+const layoutScript = await readFile(
+  repoPath('desktop/src/network/browser/picker-layout.js'),
+  'utf8'
+)
 const extractScript = await readFile(repoPath('desktop/src/network/browser/extract.js'), 'utf8')
 const fixture =
   '<!doctype html><style>body{margin:0}section{padding:20px}p,a{display:block;width:200px;height:50px;margin:0}</style><section id="parent"><p id="first" class="message">Selected paragraph</p><a id="second" href="#navigated">Other element</a><input type="password" value="excluded-password"></section>'
@@ -24,7 +28,7 @@ test.beforeEach(async ({ page }) => {
     route.fulfill({ contentType: 'text/html', body: fixture })
   )
   await page.goto('/picker-fixture')
-  await page.addScriptTag({ content: script })
+  await page.addScriptTag({ content: `${script}\n${layoutScript}` })
 })
 
 function control(
@@ -35,14 +39,16 @@ function control(
 ) {
   const requestId = randomUUID()
   return page
-    .evaluate<unknown>(`controlPicker(${JSON.stringify({ action, requestId, index, dragToken })})`)
+    .evaluate<unknown>(
+      `controlPicker(${JSON.stringify({ action, requestId, index, dragToken })}, pickerLayoutGaps)`
+    )
     .then((result) => validateBrowserPicker(result, requestId, page.url()))
 }
 
-async function overlayPixels(page: Page, y: number) {
+async function overlayPixels(page: Page, y: number, xs = [25, 45, 54, 75]) {
   const screenshot = await page.screenshot({ scale: 'css' })
   return page.evaluate(
-    async ({ pixels, y }) => {
+    async ({ pixels, y, xs }) => {
       const image = new Image()
       image.src = `data:image/png;base64,${pixels}`
       await image.decode()
@@ -52,9 +58,9 @@ async function overlayPixels(page: Page, y: number) {
       const context = canvas.getContext('2d')
       if (!context) throw new Error('Missing canvas context')
       context.drawImage(image, 0, 0)
-      return [25, 45, 54, 75].map((x) => Array.from(context.getImageData(x, y, 1, 1).data))
+      return xs.map((x) => Array.from(context.getImageData(x, y, 1, 1).data))
     },
-    { pixels: fromUint8Array(screenshot), y }
+    { pixels: fromUint8Array(screenshot), y, xs }
   )
 }
 
@@ -131,6 +137,62 @@ test('places padding values on their own edges and preserves them in a clipped v
   await expect(badge('17.5')).toBeVisible()
   await control(page, 'suspend')
   await expect(badge('17.5')).toBeHidden()
+})
+
+test('marks configured flex and grid gutters at their laid-out positions', async ({ page }) => {
+  await page.addStyleTag({
+    content: `#layout > div { box-sizing: border-box; position: absolute; left: 30px;
+      width: 250px; height: 130px; border: 8px solid white; padding: 12px;
+      background: white; align-items: start; }
+      #flex { top: 80px; display: flex; column-gap: 23px; }
+      #flex i { flex: 0 0 60px; height: 30px; }
+      #flex i:first-child { margin-right: 6px; }
+      #flex i:last-child { margin-left: 4px; }
+      #grid { top: 280px; display: grid; grid-template: 30px 34px / 60px 70px;
+        gap: 13px 27px; justify-items: center; }
+      #grid i { width: 30px; height: 20px; }`
+  })
+  await page.locator('body').evaluate((body) => {
+    body.insertAdjacentHTML(
+      'beforeend',
+      '<div id="layout"><div id="flex"><i></i><i></i></div>' +
+        '<div id="grid"><i></i><i></i><i></i><i></i></div></div>'
+    )
+  })
+  const isStriped = (pixels: number[][]) =>
+    pixels.map(([red, green]) => (red ?? 0) - (green ?? 0) > 8)
+  await control(page, 'start')
+  await page.mouse.click(43, 99)
+  expect((await control(page, 'read')).pick?.id).toBe('flex')
+  expect(isStriped(await overlayPixels(page, 115, [105, 113, 121, 138, 150]))).toEqual([
+    false,
+    false,
+    true,
+    true,
+    false
+  ])
+
+  await page.addStyleTag({ content: '#flex { justify-content: space-between; }' })
+  await page.mouse.move(44, 99)
+  expect(isStriped(await overlayPixels(page, 115, [105, 113, 121, 138, 150]))).toEqual([
+    false,
+    false,
+    false,
+    false,
+    false
+  ])
+
+  await page.mouse.click(43, 299)
+  expect((await control(page, 'read')).pick?.id).toBe('grid')
+  expect(isStriped(await overlayPixels(page, 315, [105, 115, 131, 146]))).toEqual([
+    false,
+    true,
+    true,
+    false
+  ])
+  expect(isStriped(await overlayPixels(page, 336, [80, 145]))).toEqual([true, true])
+  await control(page, 'suspend')
+  expect(isStriped(await overlayPixels(page, 336, [80, 145]))).toEqual([false, false])
 })
 
 test('cancels a picked canvas element with its current drag token', async ({ page }) => {
