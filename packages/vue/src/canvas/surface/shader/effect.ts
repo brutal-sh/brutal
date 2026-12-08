@@ -20,6 +20,26 @@ function createBuffers(width: number, height: number, needsWebGL2: boolean) {
 export function createFragmentEffectRenderer() {
   const contexts = new Map<boolean, ReturnType<typeof createBuffers>>()
 
+  function buffersFor(width: number, height: number, needsWebGL2: boolean) {
+    let buffers = contexts.get(needsWebGL2)
+    if (!buffers || buffers.gl.isContextLost()) {
+      buffers?.resources.dispose()
+      contexts.delete(needsWebGL2)
+      buffers = createBuffers(width, height, needsWebGL2)
+      contexts.set(needsWebGL2, buffers)
+    }
+    const { canvas, readback } = buffers
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width
+      canvas.height = height
+    }
+    if (readback.width !== width || readback.height !== height) {
+      readback.width = width
+      readback.height = height
+    }
+    return buffers
+  }
+
   const draw: FragmentEffectRenderer = (shader, input, logicalSize, backdrop, paint) => {
     if (shader.error) throw new Error(shader.error)
     const { width, height, data, origin, nodeSize } = input
@@ -43,29 +63,21 @@ export function createFragmentEffectRenderer() {
       backdropPixels
     )
     const { needsWebGL2 } = renderer
-    let buffers = contexts.get(needsWebGL2)
-    if (!buffers || buffers.gl.isContextLost()) {
-      buffers?.resources.dispose()
-      buffers = createBuffers(width, height, needsWebGL2)
-      contexts.set(needsWebGL2, buffers)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { canvas, gl, resources, context } = buffersFor(width, height, needsWebGL2)
+      try {
+        renderer.drawStill(canvas, resources, { time: paint?.time, pointer: paint?.pointer })
+        context.clearRect(0, 0, width, height)
+        context.drawImage(canvas, 0, 0)
+        const result = context.getImageData(0, 0, width, height)
+        if (!gl.isContextLost()) return new Uint8Array(result.data)
+      } catch (error) {
+        if (!gl.isContextLost()) throw error
+      } finally {
+        renderer.dispose()
+      }
     }
-    const { canvas, resources, readback, context } = buffers
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width
-      canvas.height = height
-    }
-    if (readback.width !== width || readback.height !== height) {
-      readback.width = width
-      readback.height = height
-    }
-    try {
-      renderer.drawStill(canvas, resources, { time: paint?.time, pointer: paint?.pointer })
-      context.clearRect(0, 0, width, height)
-      context.drawImage(canvas, 0, 0)
-      return new Uint8Array(context.getImageData(0, 0, width, height).data)
-    } finally {
-      renderer.dispose()
-    }
+    throw new Error('Lost the WebGL context while drawing a shader effect.')
   }
 
   function destroy() {

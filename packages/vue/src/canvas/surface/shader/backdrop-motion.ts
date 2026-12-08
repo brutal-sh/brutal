@@ -34,6 +34,7 @@ interface Player {
   timeFrame: number
   timedAt: number
   pointerFrame: number
+  movingPointer: boolean
   pointer: ShaderPointerState
 }
 
@@ -67,7 +68,7 @@ function output(inputs: Inputs, player?: Player): Motion {
   }
 }
 
-/** Advance a node once per presented scene. A prefix replay only reads its current inputs. */
+/** Share motion inputs between prefix replays and normal painting in the same frame. */
 export function createBackdropMotion(markDirty: () => void, isSuspended: () => boolean) {
   const sources = new Map<string, Inputs>()
   const players = new Map<string, Player>()
@@ -171,7 +172,10 @@ export function createBackdropMotion(markDirty: () => void, isSuspended: () => b
     const state = player.pointer
     state.logicalSize = node
     state.worldToLocal = Matrix.invert(geometry.worldMatrix(node)) ?? undefined
-    if (!state.worldToLocal) return
+    if (!state.worldToLocal) {
+      player.movingPointer = false
+      return
+    }
     if (pointer && !current.worldPointer) {
       const bounds = current.canvas.getBoundingClientRect()
       const { panX, panY, zoom } = current.view
@@ -181,8 +185,7 @@ export function createBackdropMotion(markDirty: () => void, isSuspended: () => b
       }
     }
     const delta = state.drawnAt ? (timestamp - state.drawnAt) / 1000 : 0
-    current.movingPointer =
-      needsShaderFrame(state, current.worldPointer, delta) || current.movingPointer
+    player.movingPointer = needsShaderFrame(state, current.worldPointer, delta)
     state.drawnAt = timestamp
   }
 
@@ -196,15 +199,20 @@ export function createBackdropMotion(markDirty: () => void, isSuspended: () => b
     return inputs
   }
 
+  function scheduleMotion(current: Frame, inputs: Inputs, player: Player) {
+    current.timed ||= inputs.time
+    current.hasPointer ||= inputs.pointer
+    current.movingPointer ||= inputs.pointer && player.movingPointer
+  }
+
   const sample: Sample = (sourceGraph, node, overlays, shader) => {
     const current = frame
     if (!current || graph !== sourceGraph) return {}
     const inputs = getInputs(shader)
     if (!inputs.time && !inputs.pointer) return {}
     let player = players.get(node.id)
-    if (overlays.backdropReplay) return output(inputs, player)
     const document = current.canvas.ownerDocument
-    listenForVisibility(document)
+    if (!overlays.backdropReplay) listenForVisibility(document)
     if (document.visibilityState !== 'visible') return output(inputs, player)
 
     const geometry = (current.geometry ??= createSceneGeometry(
@@ -223,6 +231,7 @@ export function createBackdropMotion(markDirty: () => void, isSuspended: () => b
           timeFrame: 0,
           timedAt: timestamp,
           pointerFrame: 0,
+          movingPointer: false,
           pointer: { logicalSize: node, timed: false, drawnAt: 0 }
         }
         players.set(node.id, player)
@@ -231,10 +240,9 @@ export function createBackdropMotion(markDirty: () => void, isSuspended: () => b
       player.seenFrame = frameId
     }
 
-    current.timed ||= inputs.time
-    current.hasPointer ||= inputs.pointer
     if (inputs.time) advanceClock(player, timestamp)
     if (inputs.pointer) advancePointer(player, node, current, geometry, timestamp)
+    if (!overlays.backdropReplay) scheduleMotion(current, inputs, player)
     return output(inputs, player)
   }
 
