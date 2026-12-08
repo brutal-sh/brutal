@@ -1,0 +1,1 @@
+- Pen export keeps nested component swaps and their descendant overrides.
