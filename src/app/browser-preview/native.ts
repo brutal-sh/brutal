@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import * as v from 'valibot'
 
 import { imageHeader } from '@open-pencil/scene-graph/images'
@@ -279,6 +280,7 @@ export function createBrowserPreviewNative(
   return {
     native,
     picker,
+    listenForPageLoad: (refresh: () => void) => listen('browser-preview:page-loaded', refresh),
     restoreRestart: (position: typeof restart) => {
       restart = position
     },

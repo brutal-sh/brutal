@@ -396,6 +396,16 @@ useBrowserViewportSession(viewportSession, preset, zoom, () => {
 const { pause, resume } = useIntervalFn(preview.refresh, 1000, {
   immediate: false
 })
+const pageLoads =
+  !canvasBrowser && supportsCanvasBrowsers
+    ? bridge
+        .listenForPageLoad(() => {
+          if (!disposed && open.value) void preview.refresh()
+        })
+        .catch((reason: unknown) =>
+          console.warn('[Browser preview] Could not listen for page completion', reason)
+        )
+    : undefined
 
 watch(
   open,
@@ -460,6 +470,7 @@ onMounted(async () => {
 })
 onScopeDispose(() => {
   disposed = true
+  void pageLoads?.then((stop) => stop?.())
   unregisterRestartCheckpoint?.()
   setWorktreeDialog(false)
   disposeSurface()

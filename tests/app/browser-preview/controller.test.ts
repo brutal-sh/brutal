@@ -250,6 +250,51 @@ describe('browser preview', () => {
     expect(preview.address.value).toBe('')
   })
 
+  test('a completed navigation refreshes the dock after its action status read', async () => {
+    type Status = Awaited<ReturnType<BrowserPreviewNative['status']>>
+    const readingActionStatus = createDeferred<boolean>()
+    const actionStatus = createDeferred<Status>()
+    let reads = 0
+    const { preview } = fixture({
+      status: () => {
+        if (reads++ === 0) {
+          readingActionStatus.resolve(true)
+          return actionStatus.promise
+        }
+        return Promise.resolve({
+          url: 'https://example.test/first',
+          title: 'First',
+          width: 1280,
+          height: 800,
+          captureAvailable: true,
+          loading: false,
+          canGoBack: false,
+          canGoForward: true
+        })
+      }
+    })
+    preview.address.value = 'https://example.test/second'
+    await preview.navigate()
+    const previous = preview.status.value
+    if (!previous) throw new Error('Fixture page did not open')
+
+    const back = preview.action('back')
+    await readingActionStatus.promise
+    await preview.refresh()
+    await preview.refresh()
+    expect(reads).toBe(1)
+
+    actionStatus.resolve({ ...previous, loading: true, canGoForward: false })
+    await back
+    expect(reads).toBe(2)
+    expect(preview.status.value).toMatchObject({
+      url: 'https://example.test/first',
+      loading: false,
+      canGoBack: false,
+      canGoForward: true
+    })
+  })
+
   test('overlapping polls retain the newest page when an older response arrives last', async () => {
     const first = createDeferred<Awaited<ReturnType<BrowserPreviewNative['status']>>>()
     const second = createDeferred<Awaited<ReturnType<BrowserPreviewNative['status']>>>()
