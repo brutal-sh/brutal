@@ -145,7 +145,12 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   await panUnderInspector(64)
   await expect(more).toBeHidden()
   const reveal = page.getByRole('button', { name: 'Bring browser into view', exact: true })
-  await reveal.click()
+  await expect(reveal).toBeVisible()
+  const clickPageBody = () =>
+    page.evaluate((url) => {
+      window.dispatchEvent(new CustomEvent('qa-click-canvas-browser', { detail: url }))
+    }, address)
+  await clickPageBody()
   await expect(page.getByRole('button', { name: 'Reload browser', exact: true })).toBeVisible()
 
   await pause.click()
@@ -163,6 +168,9 @@ test('keeps canvas browser actions clickable next to the inspector', async ({ pa
   const open = page.getByRole('button', { name: 'Open browser', exact: true })
   await open.click()
   await expect(pause).toBeVisible()
+  await expect(more).toBeVisible()
+  expect(await more.boundingBox()).toEqual(clippedMenu)
+  await clickPageBody()
   await expect(more).toBeVisible()
   expect(await more.boundingBox()).toEqual(clippedMenu)
   await more.click()

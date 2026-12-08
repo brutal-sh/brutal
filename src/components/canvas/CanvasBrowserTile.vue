@@ -330,21 +330,38 @@ watch(docked, (opened) => {
 
 function wakeParkedBrowser() {
   if (!parkedAfterFocusSwitch.value) return
+  autoFrameBrowserClick()
   restoreBrowserFocus = true
   focusedId.value = browser.id
   resetFocusParking()
 }
 
+function autoFrameBrowserClick() {
+  if (
+    appPreferences.value.browser.autoFrameOnOpen &&
+    !drag.activeId.value &&
+    !hasPreviewOverlay()
+  )
+    bringBrowserIntoView()
+}
+
 function handleBrowserInput(event: CanvasBrowserInput) {
+  const canInteract = () =>
+    !disposed &&
+    ownsPlacement() &&
+    placed.value &&
+    !suspended &&
+    !presentationTarget &&
+    activeStore.value === store
   if (event.kind === 'focused') {
-    if (
-      ownsPlacement() &&
-      placed.value &&
-      !suspended &&
-      !presentationTarget &&
-      activeStore.value === store
-    )
-      focusedId.value = browser.id
+    if (canInteract()) focusedId.value = browser.id
+    return
+  }
+  if (event.kind === 'clicked') {
+    // Let the page receive mouse-up before moving its native view.
+    requestAnimationFrame(() => {
+      if (canInteract()) autoFrameBrowserClick()
+    })
     return
   }
   if (event.kind === 'picker-cancelled') {
@@ -801,7 +818,7 @@ onScopeDispose(() => {
         :aria-label="`Resume ${browser.name}`"
         data-editor-input-surface
         @pointerdown.stop
-        @click.stop="wakeParkedBrowser"
+        @click.stop.left.exact="wakeParkedBrowser"
       >
         <span
           :data-has-still="!!backdrop.src.value"
