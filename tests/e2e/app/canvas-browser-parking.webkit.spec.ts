@@ -130,6 +130,8 @@ test('keeps canvas browser wake available when the parked capture is rejected', 
   await expect
     .poll(() => still.evaluate((img) => img instanceof HTMLImageElement && img.naturalWidth))
     .toBe(1)
+  const savedStill = await still.getAttribute('src')
+  if (!savedStill) throw new Error('Missing captured preview')
 
   const finalWakeStart = actions.length
   const releasePlacement = holdCanvasPlacement()
@@ -157,8 +159,17 @@ test('keeps canvas browser wake available when the parked capture is rejected', 
   await expect(canvas).toBeFocused()
 
   await focusBrowserPair()
+  const rejectedRefreshStart = actions.length
   await page.clock.fastForward(5_100)
   await expect(resume).toBeVisible()
+  await expect
+    .poll(() => actions.slice(rejectedRefreshStart))
+    .toContainEqual({
+      command: 'canvas_browser_frame',
+      args: expect.objectContaining({ session, frame: 'parked' })
+    })
+  await expect(still).toHaveAttribute('src', savedStill)
+  await expect(still).toBeVisible()
   const header = page.locator('[data-compact]').filter({
     has: page.getByText('Source browser', { exact: true })
   })
