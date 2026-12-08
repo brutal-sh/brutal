@@ -41,7 +41,7 @@ async function togglePicker(event: MouseEvent) {
     :label="active ? 'Stop selecting an element' : 'Select an element'"
     :class="ui.button()"
     :active="active"
-    :disabled="disabled || picker.pending.value"
+    :disabled="disabled || (!active && picker.pending.value)"
     @click="togglePicker"
   >
     <icon-lucide-square-mouse-pointer class="size-3.5" />
