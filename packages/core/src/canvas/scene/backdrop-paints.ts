@@ -93,8 +93,15 @@ export function renderBackdropPaint(
   context: SceneCanvas,
   node: SceneNode,
   overlays: RenderOverlays,
-  shader: FragmentShader,
-  cache: BackdropReplay['pixels']
+  {
+    hash,
+    shader,
+    cache
+  }: {
+    hash: string
+    shader: FragmentShader
+    cache: BackdropReplay['pixels']
+  }
 ): Image | null {
   const { r, canvas, graph } = context
   const { width, height } = node
@@ -118,29 +125,46 @@ export function renderBackdropPaint(
   }
   const draw = r.fragmentEffectRenderer
   if (!draw) return null
-  const surface = ck.MakeSurface(pixelWidth, pixelHeight)
-  if (!surface) throw new Error('Could not allocate the shader paint surface.')
-  try {
-    const logicalSize = { width, height }
-    const raster = { info, logicalSize, origin: { x: 0, y: 0 }, nodeSize: logicalSize }
-    const backdrop = renderBackdrop(context, node, overlays, surface, raster, 0, cache)
-    const shape = shaderUsesShapeDistance(shader)
-      ? rasterizeShaderShapeMask(r, graph, node, info)
-      : undefined
-    const motion = r.renderingIsolatedScene
-      ? undefined
-      : r.backdropMotion?.(graph, node, overlays, shader)
-    const output = draw(shader, backdrop, logicalSize, backdrop, {
-      ...motion,
-      shape,
-      textures: readTextures(context, shader)
-    })
-    if (output.length !== pixelWidth * pixelHeight * 4)
-      throw new Error('Invalid shader paint pixels.')
-    const image = ck.MakeImage(info, output, pixelWidth * 4)
-    if (!image) throw new Error('Could not draw the shader paint.')
-    return image
-  } finally {
-    surface.dispose()
+  const motion = r.renderingIsolatedScene
+    ? undefined
+    : r.backdropMotion?.(graph, node, overlays, shader)
+  const key = JSON.stringify([
+    'paint',
+    node.id,
+    hash,
+    width,
+    height,
+    pixelWidth,
+    pixelHeight,
+    motion?.time,
+    motion?.pointer?.x,
+    motion?.pointer?.y
+  ])
+  const paintCache = overlays.backdropPixels ? cache : undefined
+  let output = paintCache?.get(key)
+  if (!output) {
+    const surface = ck.MakeSurface(pixelWidth, pixelHeight)
+    if (!surface) throw new Error('Could not allocate the shader paint surface.')
+    try {
+      const logicalSize = { width, height }
+      const raster = { info, logicalSize, origin: { x: 0, y: 0 }, nodeSize: logicalSize }
+      const backdrop = renderBackdrop(context, node, overlays, surface, raster, 0, cache)
+      const shape = shaderUsesShapeDistance(shader)
+        ? rasterizeShaderShapeMask(r, graph, node, info)
+        : undefined
+      output = draw(shader, backdrop, logicalSize, backdrop, {
+        ...motion,
+        shape,
+        textures: readTextures(context, shader)
+      })
+      if (output.length !== pixelWidth * pixelHeight * 4)
+        throw new Error('Invalid shader paint pixels.')
+      paintCache?.set(key, output)
+    } finally {
+      surface.dispose()
+    }
   }
+  const image = ck.MakeImage(info, output, pixelWidth * 4)
+  if (!image) throw new Error('Could not draw the shader paint.')
+  return image
 }

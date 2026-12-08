@@ -8,7 +8,7 @@ import {
   type VisualBounds
 } from '@open-pencil/scene-graph/geometry'
 
-import type { SkiaRenderer } from '#core/canvas/renderer'
+import type { RenderOverlays, SkiaRenderer } from '#core/canvas/renderer'
 import { countDescendants } from '#core/canvas/renderer/chunks'
 import { recordWorldPicture } from '#core/canvas/renderer/picture'
 import { clearSubtreePictureCache } from '#core/canvas/renderer/state'
@@ -349,7 +349,8 @@ export function drawSettledScene(
   canvas: Canvas,
   graph: SceneGraph,
   sceneVersion: number,
-  liveRoots?: ReadonlySet<string>
+  liveRoots?: ReadonlySet<string>,
+  backdropPixels?: RenderOverlays['backdropPixels']
 ): void {
   // Analytic AA depends on framebuffer dimensions as well as pixel/quad phase.
   // Reuse existing pictures at the live viewport origin and size. Overscan
@@ -360,7 +361,7 @@ export function drawSettledScene(
     canvas.scale(r.zoom, r.zoom)
     const page = graph.getNode(r.pageId ?? graph.rootId)
     for (const childId of page?.childIds ?? []) {
-      if (liveRoots?.has(childId)) r.renderNode(canvas, graph, childId, {})
+      if (liveRoots?.has(childId)) r.renderNode(canvas, graph, childId, { backdropPixels })
       else drawRetainedChild(r, graph, canvas, childId, sceneVersion, false)
     }
   } finally {

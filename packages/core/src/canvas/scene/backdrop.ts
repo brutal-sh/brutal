@@ -55,13 +55,20 @@ export function drawPainterPrefix(
   }
 }
 
-/** Earlier effects can occur in more than one prefix of this replay. */
+/** One bounded buffer shared by the root draw and its nested backdrop replays. */
+export interface BackdropPixelScope {
+  cache?: BackdropReplay['pixels']
+}
+
+function createBackdropPixelCache() {
+  return new ResourceCache<string, Uint8Array>({
+    maxWeight: 32 * 1024 * 1024,
+    weight: (bytes) => bytes.byteLength
+  })
+}
+
 export function backdropPixelCache(overlays: RenderOverlays) {
-  return (
-    overlays.backdropReplay?.pixels ??
-    new ResourceCache<string, Uint8Array>({
-      maxWeight: 32 * 1024 * 1024,
-      weight: (bytes) => bytes.byteLength
-    })
-  )
+  if (overlays.backdropReplay) return overlays.backdropReplay.pixels
+  const scope = overlays.backdropPixels
+  return scope ? (scope.cache ??= createBackdropPixelCache()) : createBackdropPixelCache()
 }

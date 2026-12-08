@@ -47,7 +47,8 @@ export function renderSceneToCanvas(
   try {
     const pageNode = graph.getNode(pageId)
     if (pageNode) {
-      for (const childId of pageNode.childIds) r.renderNode(canvas, graph, childId, {})
+      const overlays = { backdropPixels: {} }
+      for (const childId of pageNode.childIds) r.renderNode(canvas, graph, childId, overlays)
     }
   } finally {
     r.fontGraph = previousGraph
@@ -367,6 +368,22 @@ function drawTiledScene(
   r.profiler.setScenePictureMode('hit', tiled.covered ? 'tiled' : 'tiled-fallback')
 }
 
+function withBackdropPixels(
+  r: SkiaRenderer,
+  graph: SceneGraph,
+  overlays: RenderOverlays
+): RenderOverlays {
+  // Preview and editing overlays can change the artwork included in a replay.
+  if (
+    !r.fragmentEffectRenderer ||
+    sceneContentDependsOnOverlay(overlays) ||
+    overlays.playIslands?.size ||
+    hasTransientPreviews(r, graph)
+  )
+    return overlays
+  return { ...overlays, backdropPixels: {} }
+}
+
 function drawScenePass(
   r: SkiaRenderer,
   canvas: Canvas,
@@ -376,9 +393,17 @@ function drawScenePass(
   sceneVersion: number,
   policy: ReturnType<typeof getSceneRenderPolicy>
 ): void {
+  const sceneOverlays = withBackdropPixels(r, graph, overlays)
   if (policy.liveComposition) {
     // Draw the live subtree in ordinary stacking order. Static siblings retain their pictures.
-    drawSettledScene(r, canvas, graph, sceneVersion, policy.liveComposition)
+    drawSettledScene(
+      r,
+      canvas,
+      graph,
+      sceneVersion,
+      policy.liveComposition,
+      sceneOverlays.backdropPixels
+    )
     r.profiler.setScenePictureMode('volatile', policy.cacheMissReason)
     return
   }
@@ -395,7 +420,7 @@ function drawScenePass(
   }
   canvas.translate(r.panX, r.panY)
   canvas.scale(r.zoom, r.zoom)
-  renderSceneContent(r, canvas, graph, overlays, sceneVersion, policy)
+  renderSceneContent(r, canvas, graph, sceneOverlays, sceneVersion, policy)
 }
 
 export function render(

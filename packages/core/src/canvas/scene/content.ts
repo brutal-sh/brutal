@@ -39,7 +39,7 @@ export function renderNodeContent(
       if (!shader) continue
       try {
         cache ??= backdropPixelCache(overlays)
-        const image = renderBackdropPaint(context, node, overlays, shader, cache)
+        const image = renderBackdropPaint(context, node, overlays, { hash, shader, cache })
         if (image) (frames ??= new Map()).set(hash, image)
       } catch (error) {
         if (r.renderingIsolatedScene) throw error
@@ -96,6 +96,7 @@ function renderMaskNodeContent(
   applyNodeTransforms(canvas, node, overlays)
   renderNodeContent(context, node.maskType === 'VECTOR' ? opaqueFills(node) : node, {
     backdropReplay: overlays.backdropReplay,
+    backdropPixels: overlays.backdropPixels,
     rotationPreview: overlays.rotationPreview
   })
   // A group or frame used as a mask masks with what its layers draw, as in Figma.

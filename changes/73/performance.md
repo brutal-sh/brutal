@@ -1,1 +1,1 @@
-- Reduce repeated shader compilation when many different shader fills or effects share a canvas.
+- Reuse shader programs and backdrop pixels on canvases with many shader fills or effects.

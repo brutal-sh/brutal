@@ -87,7 +87,17 @@ export function renderBackdrop(
   const { r } = context
   const { info, origin, nodeSize, logicalSize } = raster
   const { width, height } = info
-  const key = JSON.stringify([node.id, width, height, logicalSize, origin])
+  const key = JSON.stringify([
+    'prefix',
+    node.id,
+    width,
+    height,
+    logicalSize,
+    origin,
+    top,
+    nodeSize.width,
+    nodeSize.height
+  ])
   let data = pixels.get(key)
   if (!data) {
     const canvas = surface.getCanvas()
