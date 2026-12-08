@@ -1,0 +1,1 @@
+- Show distinct icons for scripts and unavailable library references in the Layers panel.
