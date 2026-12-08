@@ -9,7 +9,9 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   const gridDecorations = new WeakMap()
   const rectangularClips = new WeakSet()
   const transparentBackground = 'rgba(0, 0, 0, 0)'
-  let propagatedBodyColor = null
+  const propagatedBodyColors = new WeakMap()
+  const observedFrames = new Map()
+  let frameOffset = { x: 0, y: 0 }
   let origin = { x: 0, y: 0 }
   const diagnostics = []
   const nodes = []
@@ -32,19 +34,21 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   const corners = ['top-left', 'top-right', 'bottom-right', 'bottom-left']
   const unsupportedEffects = ['filter', 'backdrop-filter', 'clip-path', 'mask-image',
     '-webkit-mask-image', 'background-image', 'border-image-source', 'perspective']
-  const unsupported = new Set(['canvas', 'audio', 'iframe', 'object', 'embed',
+  const unsupported = new Set(['canvas', 'audio', 'object', 'embed',
     'input', 'textarea', 'select', 'math'])
   const ignored = new Set(['script', 'style', 'link', 'meta', 'head', 'template', 'noscript'])
   const issue = (path, message) => {
     if (diagnostics.length < 100) diagnostics.push({ path, message })
   }
-  const boxOf = (rect) => ({ x: rect.x + scrollX - origin.x, y: rect.y + scrollY - origin.y,
+  const boxOf = (rect) => ({ x: rect.x + frameOffset.x + scrollX - origin.x,
+    y: rect.y + frameOffset.y + scrollY - origin.y,
     width: rect.width, height: rect.height })
+  const styleFor = (element, pseudo) => element.ownerDocument.defaultView.getComputedStyle(element, pseudo)
   const styleOf = (style) => Object.fromEntries(properties.map((key) => [key, style.getPropertyValue(key)]))
   function bodyCanvasColor(rootStyle, body, bodyStyle) {
-    if (document.documentElement.localName !== 'html' ||
-      document.documentElement.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
-      body.localName !== 'body' || body.parentElement !== document.documentElement ||
+    const root = body.ownerDocument.documentElement
+    if (root.localName !== 'html' || root.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
+      body.localName !== 'body' || body.parentElement !== root ||
       rootStyle.backgroundColor !== transparentBackground || rootStyle.backgroundImage !== 'none' ||
       bodyStyle.backgroundColor === transparentBackground || bodyStyle.backgroundImage !== 'none')
       return null
@@ -159,7 +163,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     // A video poster has no canvas source of its own. Use only a same-origin image request and
     // let canvas enforce origin cleanliness again if that request follows a redirect.
     try {
-      const url = new URL(video.poster, document.baseURI)
+      const url = new URL(video.poster, video.ownerDocument.baseURI)
       return ['https:', 'http:'].includes(url.protocol) && url.origin === location.origin ? url.href : null
     } catch {
       return null
@@ -174,13 +178,13 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     if (style.display !== 'block' || !['fill', 'contain', 'cover'].includes(style.objectFit) ||
       style.boxShadow !== 'none' || !['', '1', 'normal'].includes(style.getPropertyValue('zoom'))) return null
     const parent = video.parentElement
-    if (!parent || getComputedStyle(parent).display !== 'block' || parent.childElementCount > 16 ||
+    if (!parent || styleFor(parent).display !== 'block' || parent.childElementCount > 16 ||
       !untransformedAncestors(parent))
       return null
     // A transform establishes a stacking context. Keep this case to nonoverlapping in-flow siblings.
     for (const sibling of parent.children) {
       if (sibling === video) continue
-      const siblingStyle = getComputedStyle(sibling)
+      const siblingStyle = styleFor(sibling)
       if (siblingStyle.display === 'none') continue
       const siblingBox = sibling.getBoundingClientRect()
       if (siblingStyle.position !== 'static' || !untransformed(siblingStyle) ||
@@ -223,10 +227,11 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     if (element.localName !== 'details') return false
     // A closed disclosure body can still report nonzero layout boxes.
     if (!CSS.supports('selector(::details-content)')) return !element.open
-    return getComputedStyle(element, '::details-content').getPropertyValue('content-visibility') === 'hidden'
+    return styleFor(element, '::details-content').getPropertyValue('content-visibility') === 'hidden'
   }
   function isShadowSlot(node) {
-    return node instanceof HTMLSlotElement && node.getRootNode() instanceof ShadowRoot
+    const view = node?.ownerDocument?.defaultView
+    return !!view && node instanceof view.HTMLSlotElement && node.getRootNode() instanceof view.ShadowRoot
   }
 
   function composedChildren(element) {
@@ -236,7 +241,8 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
 
   function composedParent(node) {
     if (node.assignedSlot) return node.assignedSlot
-    if (node.parentNode instanceof ShadowRoot) return node.parentNode.host
+    const view = node.ownerDocument?.defaultView
+    if (view && node.parentNode instanceof view.ShadowRoot) return node.parentNode.host
     const parent = node.parentElement
     // Unassigned light children and fallback beneath an occupied slot are not rendered.
     if (parent?.shadowRoot || (isShadowSlot(parent) && parent.assignedNodes().length)) return null
@@ -244,8 +250,11 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   }
 
   function containsComposedNode(root, node) {
-    for (let current = node; current; current = composedParent(current)) {
+    for (let current = node; current;) {
       if (current === root) return true
+      const owner = current.ownerDocument
+      const frame = current === owner?.documentElement ? owner.defaultView?.frameElement : null
+      current = frame?.contentDocument === owner ? frame : composedParent(current)
     }
     return false
   }
@@ -261,7 +270,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       else if (includeText) issue(path, 'The browser-generated disclosure summary is not supported yet.')
       return
     }
-    const decorations = includeText && parentId && getComputedStyle(element).display === 'grid' ? [] : null
+    const decorations = includeText && parentId && styleFor(element).display === 'grid' ? [] : null
     const firstChild = nodes.length
     if (decorations) gridDecorations.set(element, decorations)
     const background = includeText && parentId ? isolatedCircleChild(element, children) : null
@@ -335,7 +344,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     const aspectRatio = element.preserveAspectRatio.animVal
     if (aspectRatio.align !== SVGPreserveAspectRatio.SVG_PRESERVEASPECTRATIO_XMIDYMID ||
       aspectRatio.meetOrSlice !== SVGPreserveAspectRatio.SVG_MEETORSLICE_MEET) return null
-    const pathStyle = getComputedStyle(path)
+    const pathStyle = styleFor(path)
     if (!untransformed(pathStyle) || pathStyle.visibility !== 'visible' ||
       pathStyle.display === 'none' || pathStyle.stroke !== 'none' ||
       pathStyle.mixBlendMode !== 'normal' || pathStyle.opacity !== '1' ||
@@ -409,7 +418,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     const unscaled = { x: rect.x, y: rect.y, width: size, height: size }
     const discs = []
     for (const tag of ['::before', '::after']) {
-      const style = getComputedStyle(element, tag)
+      const style = styleFor(element, tag)
       const shape = visibleGenerated(style) && style.position === 'absolute' && untransformed(style) &&
         style.zIndex === 'auto' && emptyEdges(style) && style.backgroundColor !== 'rgba(0, 0, 0, 0)' &&
         corners.every((corner) => style.getPropertyValue(`border-${corner}-radius`) === '50%') &&
@@ -425,13 +434,13 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     return discs[0].box.width > discs[1].box.width ? discs : null
   }
   function isolatedCircleChild(parent, children) {
-    const owner = getComputedStyle(parent)
+    const owner = styleFor(parent)
     if (!rectangularClips.has(parent.parentElement) || owner.isolation !== 'isolate' ||
       owner.position !== 'relative' || !['block', 'grid'].includes(owner.display) || parent.getClientRects().length !== 1 ||
       !plainGridCell(owner) || !untransformedAncestors(parent)) return null
     const negative = children.flatMap((child, index) => {
       if (child.nodeType !== Node.ELEMENT_NODE) return []
-      const style = getComputedStyle(child)
+      const style = styleFor(child)
       return Number(style.zIndex) < 0 ? [{ child, index, style }] : []
     })
     if (negative.length !== 1) return null
@@ -469,7 +478,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
   }
   function untransformedAncestors(element) {
     for (let ancestor = element; ancestor; ancestor = ancestor.parentElement)
-      if (!untransformed(getComputedStyle(ancestor))) return false
+      if (!untransformed(styleFor(ancestor))) return false
     return true
   }
   function plainGridCell(style) {
@@ -481,7 +490,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     const scale = horizontalRuleScale(style)
     if (owner.display !== 'block' || owner.position !== 'static' || !plainGridCell(owner) ||
       element.firstElementChild || element.textContent.trim() ||
-      visibleGenerated(getComputedStyle(element, '::after')) ||
+      visibleGenerated(styleFor(element, '::after')) ||
       style.position !== 'static' || style.transform !== 'none' || scale === null) return null
     if (!emptyEdges(owner) || !emptyEdges(style) || edges(style, 'margin').some((value) => value !== 0)) return null
     const { width, height } = borderBoxSize(style)
@@ -500,8 +509,8 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       !untransformedAncestors(element.parentElement) || style.zIndex !== 'auto' ||
       !corners.every((corner) => style.getPropertyValue(`border-${corner}-radius`) === '50%')) return false
     return overlappingGridCells(element, box).every((cell) => {
-      const rule = getComputedStyle(cell, '::before')
-      return visibleGenerated(rule) && staticRuleBox(rule, getComputedStyle(cell), cell.getBoundingClientRect(), cell)
+      const rule = styleFor(cell, '::before')
+      return visibleGenerated(rule) && staticRuleBox(rule, styleFor(cell), cell.getBoundingClientRect(), cell)
     })
   }
   function flexChevron(style, owner, rect, element) {
@@ -514,7 +523,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       !['start', 'left'].includes(owner.textAlign) || owner.textIndent !== '0px' ||
       owner.whiteSpace !== 'nowrap' || owner.listStyleType !== 'none' ||
       owner.overflowX !== 'visible' || owner.overflowY !== 'visible' ||
-      !['none', 'normal'].includes(getComputedStyle(element, '::before').content) ||
+      !['none', 'normal'].includes(styleFor(element, '::before').content) ||
       style.position !== 'static' || style.order !== '0' || style.flexGrow !== '0' ||
       !['0', '1'].includes(style.flexShrink) || style.flexBasis !== 'auto' ||
       style.alignSelf !== 'auto' || style.minWidth !== 'auto' || style.minHeight !== 'auto' ||
@@ -545,7 +554,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     // Range gives viewport coordinates. CSS transforms or zoom on its ancestors would
     // put those measurements in a different coordinate space from the flex line.
     if (!untransformedAncestors(element)) return null
-    const range = document.createRange()
+    const range = element.ownerDocument.createRange()
     range.selectNodeContents(label)
     const [text, ...otherLines] = range.getClientRects()
     const [borderTop, borderRight, borderBottom, borderLeft] = edges(owner, 'border', '-width')
@@ -625,7 +634,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     if (!rasterHomepage || !node.matches('main .workbench') || style.position !== 'relative' ||
       style.isolation !== 'isolate' || style.overflow !== 'clip' || style.opacity !== '1' ||
       !style.backgroundColor.startsWith('rgb(') || !untransformed(style)) return false
-    const grid = getComputedStyle(node, '::before')
+    const grid = styleFor(node, '::before')
     const layers = grid.backgroundImage.match(/linear-gradient\(/g)
     return grid.content === '""' && grid.position === 'absolute' && grid.zIndex === '-1' &&
       grid.backgroundRepeat === 'repeat' && layers?.length === 2
@@ -644,7 +653,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     const childEnd = nodes.length
     for (const pseudo of ['::before', '::after']) {
       if (gridCaptured && pseudo === '::before') continue
-      const generated = getComputedStyle(node, pseudo)
+      const generated = styleFor(node, pseudo)
       // Measured text and child boxes already account for empty layout spacers.
       if (!visibleGenerated(generated) || unpaintedGeneratedBox(generated)) continue
       const shape = id && node.getClientRects().length === 1 && pseudoShape(generated, owner, rect, node, pseudo)
@@ -666,6 +675,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     }
   }
   function rootPositionedStackLevel(node, style, rect) {
+    const document = node.ownerDocument
     const level = Number(style.zIndex)
     if ((style.position !== 'sticky' && style.position !== 'absolute') ||
       !Number.isInteger(level) || level <= 0 ||
@@ -674,7 +684,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       document.body.getClientRects().length !== 1) return 0
     if (document.fullscreenElement || [':modal', ':popover-open'].some((selector) =>
       CSS.supports(`selector(${selector})`) && document.querySelector(selector))) return 0
-    for (const layoutStyle of [style, getComputedStyle(document.documentElement), getComputedStyle(document.body)]) {
+    for (const layoutStyle of [style, styleFor(document.documentElement), styleFor(document.body)]) {
       if (!['', '1', 'normal'].includes(layoutStyle.getPropertyValue('zoom')) ||
         ['transform', 'translate', 'rotate', 'scale', 'perspective'].some((property) => {
           const value = layoutStyle.getPropertyValue(property)
@@ -709,6 +719,60 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     visit(null)
     return ordered
   }
+  function readableFrameDocument(frame) {
+    const child = frame.contentDocument
+    if (!child?.defaultView || child.documentElement?.localName !== 'html' ||
+      child.documentElement.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
+      child.body?.localName !== 'body') return null
+    const url = new URL(child.URL)
+    return ['http:', 'https:'].includes(url.protocol) && url.origin === location.origin ? child : null
+  }
+  function walkFrame(frame, child, style, rect, parentId, path, depth) {
+    const view = child.defaultView
+    const root = child.documentElement
+    const body = child.body
+    if (child.readyState !== 'complete' || child.fonts.status !== 'loaded') {
+      issue(path, 'The iframe is still loading. Wait for it to finish and import again.')
+      return
+    }
+    const rootStyle = styleFor(root)
+    const borders = edges(style, 'border', '-width')
+    const padding = edges(style, 'padding')
+    const width = rect.width - borders[1] - borders[3] - padding[1] - padding[3]
+    const height = rect.height - borders[0] - borders[2] - padding[0] - padding[2]
+    if (!untransformedAncestors(frame) || !untransformed(rootStyle) ||
+      rootStyle.display === 'none' || rootStyle.visibility !== 'visible' ||
+      rootStyle.writingMode !== 'horizontal-tb' || rootStyle.opacity !== '1' ||
+      rootStyle.mixBlendMode !== 'normal' ||
+      unsupportedEffects.some((property) => {
+        const value = rootStyle.getPropertyValue(property)
+        return value && value !== 'none'
+      }) ||
+      corners.some((corner) => style.getPropertyValue(`border-${corner}-radius`) !== '0px') ||
+      !(width > 0 && height > 0) || root.clientWidth !== view.innerWidth ||
+      root.clientHeight !== view.innerHeight) {
+      issue(path, 'This iframe uses viewport styling or scrollbars that editable import cannot preserve. Use Screenshot to capture its appearance.')
+      return
+    }
+    if (depth > 62) throw new Error('This page exceeds the 64-level import depth limit.')
+    observedFrames.set(frame, child)
+    const paint = bodyCanvasColor(rootStyle, body, styleFor(body))
+    if (paint) propagatedBodyColors.set(child, paint)
+    const x = rect.x + borders[3] + padding[3]
+    const y = rect.y + borders[0] + padding[0]
+    const id = `node-${nodes.length}`
+    add({ id, parentId, type: 'element', path: `${path}/viewport`, tag: 'iframe viewport',
+      box: boxOf({ x, y, width, height }),
+      style: { 'background-color': paint ?? rootStyle.backgroundColor, overflow: 'hidden' } })
+    // Child rectangles are already relative to the live child viewport, including its scroll.
+    const previousOffset = frameOffset
+    frameOffset = { x: previousOffset.x + x, y: previousOffset.y + y }
+    try {
+      walk(body, id, `${path}/viewport/body`, depth + 2)
+    } finally {
+      frameOffset = previousOffset
+    }
+  }
   function walk(node, parentId, path, depth, background) {
     if (depth > 64) throw new Error('This page exceeds the 64-level import depth limit.')
     if (node.nodeType === Node.TEXT_NODE) {
@@ -716,8 +780,8 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       if (!text.trim()) return
       const parent = composedParent(node)
       if (!parent) return
-      const parentStyle = getComputedStyle(parent)
-      const range = document.createRange()
+      const parentStyle = styleFor(parent)
+      const range = node.ownerDocument.createRange()
       range.selectNodeContents(node)
       const rect = range.getBoundingClientRect()
       if (!rect.width || !rect.height) return
@@ -741,7 +805,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     if (node.nodeType !== Node.ELEMENT_NODE) return
     const tag = node.tagName.toLowerCase()
     if (ignored.has(tag)) return
-    const style = getComputedStyle(node)
+    const style = styleFor(node)
     if (style.display === 'none' || Number(style.opacity) === 0 ||
       clipsEntireBox(style.getPropertyValue('clip-path'))) return
     // The element's own box may still be painted, but its contents are skipped.
@@ -753,14 +817,20 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       return
     }
     const rect = node.getBoundingClientRect()
-    if (rasterHomepage && tag === 'figure' && typeof identifyImportRasterOwner === 'function' &&
+    const frameDocument = tag === 'iframe' && !contentsHidden && rect.width > 0 && rect.height > 0
+      ? readableFrameDocument(node) : null
+    if (tag === 'iframe' && !contentsHidden && rect.width > 0 && rect.height > 0 && !frameDocument) {
+      issue(path, 'Unsupported visible content: iframe. Only readable same-origin web pages are editable. Use Screenshot to capture its appearance.')
+      return
+    }
+    if (rasterHomepage && node.ownerDocument === document && tag === 'figure' && typeof identifyImportRasterOwner === 'function' &&
       identifyImportRasterOwner(node)?.kind === 'image-comparison') {
       addRasterRegion(node, 'image-comparison', boxOf(rect), parentId, path, depth)
       return
     }
     if (unsupported.has(tag) || (tag.includes('-') && !node.shadowRoot)) {
       if (rect.width && rect.height) {
-        const captureHint = tag === 'iframe' || tag.includes('-')
+        const captureHint = tag.includes('-')
           ? ' Use Screenshot to capture its appearance.'
           : ''
         issue(path, `Unsupported visible content: ${tag}.${captureHint}`)
@@ -800,7 +870,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     if (hasBox) {
       const measuredStyle = background?.style ?? styleOf(style)
       // The propagated paint belongs to the canvas and is painted only once.
-      if (propagatedBodyColor && node === document.body)
+      if (node === node.ownerDocument.body && propagatedBodyColors.has(node.ownerDocument))
         measuredStyle['background-color'] = transparentBackground
       if (videoScale !== null && videoScale !== 1) {
         for (const corner of corners) {
@@ -825,7 +895,11 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       return
     }
     if (tag === 'img' || tag === 'video' || svg || contentsHidden) return
-    const gridCaptured = hasBox && captureWorkbenchGrid(node, style)
+    if (tag === 'iframe') {
+      if (frameDocument) walkFrame(node, frameDocument, style, rect, id, path, depth)
+      return
+    }
+    const gridCaptured = hasBox && node.ownerDocument === document && captureWorkbenchGrid(node, style)
     if (gridCaptured) addRasterRegion(node, 'workbench-grid', box, id, `${path}/::before`, depth + 1)
     const firstChild = nodes.length
     walkChildren(node, hasBox ? id : parentId, path, depth)
@@ -846,6 +920,8 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       if (imageState?.requestId !== requestId) throw new Error('The image preparation expired. Import again.')
       if (phase === 'finish') delete window[imageStateKey]
       if (imageState.root !== root || !root?.isConnected ||
+        [...imageState.frames].some(([frame, child]) => frame.contentDocument !== child ||
+          !containsComposedNode(root, frame)) ||
         imageState.images.some((image) => !containsComposedNode(root, image)) ||
         [...imageState.posters.keys()].some((video) => !containsComposedNode(root, video)))
         throw new Error('The page or selection changed during image preparation. Import again.')
@@ -861,8 +937,9 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     const height = selection ? Math.ceil(rect.height) : Math.max(innerHeight, document.documentElement.scrollHeight, document.body.scrollHeight)
     if (width < 1 || height < 1) throw new Error('The selected element has no visible bounds.')
     if (width > 32768 || height > 32768) throw new Error('This page exceeds the 32768-pixel import dimensions.')
-    const rootStyle = getComputedStyle(document.documentElement)
-    if (!selection) propagatedBodyColor = bodyCanvasColor(rootStyle, root, getComputedStyle(root))
+    const rootStyle = styleFor(document.documentElement)
+    const propagatedBodyColor = selection ? null : bodyCanvasColor(rootStyle, root, styleFor(root))
+    if (propagatedBodyColor) propagatedBodyColors.set(document, propagatedBodyColor)
     walk(root, null, root.tagName.toLowerCase(), 0)
     if (phase === 'prepare') {
       const images = []
@@ -880,7 +957,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
         }
       }
       if (images.length || posters.size) {
-        const state = { requestId, root, images, posters }
+        const state = { requestId, root, images, posters, frames: observedFrames }
         window[imageStateKey] = state
         setTimeout(() => {
           if (window[imageStateKey] === state) delete window[imageStateKey]
