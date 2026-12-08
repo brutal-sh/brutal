@@ -1,0 +1,1 @@
+- Clicking the visible body of a clipped canvas browser brings it into view when Auto-frame is enabled.
