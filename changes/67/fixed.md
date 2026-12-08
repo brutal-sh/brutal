@@ -1,0 +1,1 @@
+- The browser sidebar shows failed navigation and offers recovery when it hosts a live canvas browser.
