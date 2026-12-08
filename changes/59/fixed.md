@@ -1,0 +1,1 @@
+- Shader effects can query their bound layer texture’s pixel dimensions with `textureSize`.
