@@ -26,7 +26,7 @@ export function openFragmentContext(
   const context = textureSize
     ? canvas.getContext('webgl2', attributes)
     : canvas.getContext('webgl', attributes)
-  if (!context)
+  if (!context || !('createShader' in context))
     throw new Error(textureSize ? 'This shader needs WebGL 2.' : 'WebGL is unavailable.')
   return context
 }
