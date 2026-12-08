@@ -1,6 +1,7 @@
-import type { SceneGraph } from '@open-pencil/scene-graph'
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { RenderColorSpace } from '@open-pencil/scene-graph/color'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
+import type { FragmentShader } from '@open-pencil/scene-graph/shaders'
 
 import * as Defaults from '#core/constants'
 import type { EditorState } from '#core/editor/types'
@@ -22,7 +23,7 @@ import { installRendererDomainMethods, type RendererDomainMethods } from './rend
 import { initializeRendererPaints } from './renderer/paints'
 import { rendererResourcesMethods } from './renderer/resources'
 import type { SceneBacking, SceneBackingBuild } from './renderer/retained-backing/types'
-import type { FragmentEffectRenderer } from './scene/shader-pixels'
+import type { FragmentEffectRenderer, FragmentMotion } from './scene/shader-pixels'
 import type { SavedDecorationCache } from './text/decorations'
 import { createDerivedGlyphPathCache, createGlyphSilhouetteCache } from './text/derived'
 import { createEmojiImageCache } from './text/emoji'
@@ -102,6 +103,14 @@ export class SkiaRenderer {
   >()
   viewportImageRendering = false
   fragmentEffectRenderer: FragmentEffectRenderer | null = null
+  backdropMotion:
+    | ((
+        graph: SceneGraph,
+        node: SceneNode,
+        overlays: RendererTypes.RenderOverlays,
+        shader: FragmentShader
+      ) => FragmentMotion)
+    | null = null
   backdropPaints: { nodeId: string; frames: ReadonlyMap<string, Skia.Image> } | null = null
   backdropSource: SceneGraph | null = null
   renderingIsolatedScene = false

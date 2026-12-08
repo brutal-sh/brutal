@@ -127,7 +127,11 @@ export function renderBackdropPaint(
     const shape = shaderUsesShapeDistance(shader)
       ? rasterizeShaderShapeMask(r, graph, node, info)
       : undefined
+    const motion = r.renderingIsolatedScene
+      ? undefined
+      : r.backdropMotion?.(graph, node, overlays, shader)
     const output = draw(shader, backdrop, logicalSize, backdrop, {
+      ...motion,
       shape,
       textures: readTextures(context, shader)
     })

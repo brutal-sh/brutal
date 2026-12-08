@@ -1,6 +1,6 @@
 import type { FragmentEffectRenderer } from '@open-pencil/core/canvas'
 
-import { createFragmentRenderer, openFragmentContext } from './fragment'
+import { createFragmentRenderer, createFragmentResources, openFragmentContext } from './fragment'
 
 function createBuffers(width: number, height: number, needsWebGL2: boolean) {
   const canvas = document.createElement('canvas')
@@ -13,7 +13,7 @@ function createBuffers(width: number, height: number, needsWebGL2: boolean) {
     gl.getExtension('WEBGL_lose_context')?.loseContext()
     throw new Error('Could not read shader effect output.')
   }
-  return { canvas, gl, readback, context }
+  return { canvas, gl, readback, context, resources: createFragmentResources(gl) }
 }
 
 /** Reuse a context per GLSL dialect for the effects drawn by this canvas surface. */
@@ -45,10 +45,11 @@ export function createFragmentEffectRenderer() {
     const { needsWebGL2 } = renderer
     let buffers = contexts.get(needsWebGL2)
     if (!buffers || buffers.gl.isContextLost()) {
+      buffers?.resources.dispose()
       buffers = createBuffers(width, height, needsWebGL2)
       contexts.set(needsWebGL2, buffers)
     }
-    const { canvas, gl, readback, context } = buffers
+    const { canvas, resources, readback, context } = buffers
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width
       canvas.height = height
@@ -58,7 +59,7 @@ export function createFragmentEffectRenderer() {
       readback.height = height
     }
     try {
-      renderer.drawStill(canvas, gl)
+      renderer.drawStill(canvas, resources, { time: paint?.time, pointer: paint?.pointer })
       context.clearRect(0, 0, width, height)
       context.drawImage(canvas, 0, 0)
       return new Uint8Array(context.getImageData(0, 0, width, height).data)
@@ -68,7 +69,8 @@ export function createFragmentEffectRenderer() {
   }
 
   function destroy() {
-    for (const { gl } of contexts.values()) {
+    for (const { gl, resources } of contexts.values()) {
+      resources.dispose()
       if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
     }
     contexts.clear()
