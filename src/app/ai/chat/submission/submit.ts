@@ -1,7 +1,6 @@
 import type { UIMessage } from 'ai'
 import { computed, markRaw, ref, shallowRef, type Ref, type ShallowRef } from 'vue'
 
-import { withTextAttachments } from '@/app/ai/attachment/text/context'
 import { appendSkillContext } from '@/app/ai/chat/context'
 import { setVisibleMessageText } from '@/app/ai/chat/presentation'
 import { sendAttachments } from '@/app/ai/chat/submission/attachments'
@@ -71,7 +70,7 @@ async function prepareSend(
   const note = undone.note(submission.modelText, chat.messages)
   const message = {
     ...submission,
-    modelText: withTextAttachments(appendSkillContext(note.text, skill), submission.files ?? [])
+    modelText: appendSkillContext(note.text, skill)
   }
   const previous = new Set(chat.messages.map((entry) => entry.id))
   if (plainSubmission(submission)) {
