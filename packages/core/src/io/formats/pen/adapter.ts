@@ -98,25 +98,12 @@ async function loadPenShaders(
   return sources
 }
 
-/** Materialize an already validated Pen document using the same layout and asset pipeline. */
-export async function readPenDocumentGraph(
-  doc: PenDocument,
-  input: PenLibraryReadInput,
-  context?: IOContext
-): Promise<SceneGraph> {
-  const { signal } = input
-  signal?.throwIfAborted()
-  const { linkedDesign, libraries } = await readPenLibraries(doc, input)
-  signal?.throwIfAborted()
-  const combined = libraries ? withPenLibraries(linkedDesign, libraries) : linkedDesign
-  assertPenCompatible(combined, libraries?.definitions.length)
-  const samplerSources: PenShaderPaint[] = []
-  const assets = penAssets(combined, undefined, (paint) => samplerSources.push(paint))
-  const [images, icons, shaders] = await Promise.all([
-    loadPenImages(assets.images, input),
-    loadPenIcons(assets.icons, context?.icons ?? defaultIcons),
-    loadPenShaders(assets.shaders, input)
-  ])
+async function loadPenShaderTextures(
+  samplerSources: readonly PenShaderPaint[],
+  shaders: ReadonlyMap<string, string>,
+  images: Map<string, Uint8Array>,
+  { signal, readAsset: read }: PenLibraryReadInput
+) {
   const textureURLs = new Set(
     samplerSources.flatMap((paint) =>
       fragmentTextureSources({
@@ -125,7 +112,6 @@ export async function readPenDocumentGraph(
       }).map(({ url }) => url)
     )
   )
-  const read = input.readAsset
   for (const url of textureURLs) {
     signal?.throwIfAborted()
     const bytes =
@@ -146,6 +132,28 @@ export async function readPenDocumentGraph(
     )
       images.set(url, bytes)
   }
+}
+
+/** Materialize an already validated Pen document using the same layout and asset pipeline. */
+export async function readPenDocumentGraph(
+  doc: PenDocument,
+  input: PenLibraryReadInput,
+  context?: IOContext
+): Promise<SceneGraph> {
+  const { signal } = input
+  signal?.throwIfAborted()
+  const { linkedDesign, libraries } = await readPenLibraries(doc, input)
+  signal?.throwIfAborted()
+  const combined = libraries ? withPenLibraries(linkedDesign, libraries) : linkedDesign
+  assertPenCompatible(combined, libraries?.definitions.length)
+  const samplerSources: PenShaderPaint[] = []
+  const assets = penAssets(combined, undefined, (paint) => samplerSources.push(paint))
+  const [images, icons, shaders] = await Promise.all([
+    loadPenImages(assets.images, input),
+    loadPenIcons(assets.icons, context?.icons ?? defaultIcons),
+    loadPenShaders(assets.shaders, input)
+  ])
+  await loadPenShaderTextures(samplerSources, shaders, images, input)
   // A .pen file stores its layout intent, not the sizes and positions it implies.
   signal?.throwIfAborted()
   const options: PenReadOptions = {
