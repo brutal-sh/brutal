@@ -1,0 +1,1 @@
+- Pen export preserves named icons and glyph overrides inside reusable components.
