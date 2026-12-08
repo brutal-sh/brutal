@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useElementBounding, useTimeoutFn } from '@vueuse/core'
+import { useElementBounding, useEventListener, useTimeoutFn } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import {
   computed,
@@ -289,7 +289,7 @@ let requested = 0
 let running = false
 let disposed = false
 let pickerAfterMenu = false
-let pendingBrowserFocus: AbortController | null = null
+let stopPendingBrowserFocus: (() => void) | null = null
 let stillRevision = 0
 watch([canAttachStill, () => store.state.currentPageId], () => stillRevision++, { flush: 'sync' })
 
@@ -330,20 +330,26 @@ watch(docked, (opened) => {
 })
 
 function cancelPendingBrowserFocus() {
-  pendingBrowserFocus?.abort()
-  pendingBrowserFocus = null
+  stopPendingBrowserFocus?.()
+  stopPendingBrowserFocus = null
 }
 
 function wakeParkedBrowser() {
   if (!parkedAfterFocusSwitch.value) return
   autoFrameBrowserClick()
   cancelPendingBrowserFocus()
-  pendingBrowserFocus = new AbortController()
-  const options = { capture: true, signal: pendingBrowserFocus.signal }
   // An interaction after Resume takes priority over the delayed native focus transfer.
-  document.addEventListener('focusin', cancelPendingBrowserFocus, options)
-  document.addEventListener('pointerdown', cancelPendingBrowserFocus, options)
-  window.addEventListener('blur', cancelPendingBrowserFocus, { signal: options.signal })
+  const stopInteraction = useEventListener(
+    document,
+    ['focusin', 'pointerdown'],
+    cancelPendingBrowserFocus,
+    { capture: true }
+  )
+  const stopBlur = useEventListener(window, 'blur', cancelPendingBrowserFocus)
+  stopPendingBrowserFocus = () => {
+    stopInteraction()
+    stopBlur()
+  }
   focusedId.value = browser.id
   resetFocusParking()
 }
@@ -398,7 +404,7 @@ async function applyPlacement(placement: CanvasBrowserPlacement | null) {
   appliedPlacement.value = placement
   error.value = ''
   if (wasPlaced && !placement) refreshParkedStill()
-  if (placement && pendingBrowserFocus) {
+  if (placement && stopPendingBrowserFocus) {
     cancelPendingBrowserFocus()
     if (
       !presentationTarget &&
