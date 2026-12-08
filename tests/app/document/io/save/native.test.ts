@@ -5,11 +5,20 @@ import * as nativeOS from '@tauri-apps/plugin-os'
 import { createEditor } from '@open-pencil/core'
 import { SceneGraph } from '@open-pencil/scene-graph'
 
+import { BROWSER_HISTORY_STORAGE_KEY } from '@/app/browser-preview/history/model'
+import {
+  dockRestartDocumentKey,
+  savedDockRestart,
+  saveDockRestart,
+  trackDockRestartRetirement,
+  type DockRestartHistory
+} from '@/app/browser-preview/restart/storage'
 import { createDocumentChanges } from '@/app/document/io/changes'
 import { createNativeSource, hashNativeSource } from '@/app/document/io/source/native'
 import { createSourceSaveQueue } from '@/app/document/io/source/save/queue'
 import { createDocumentWriter } from '@/app/document/io/write'
 import { createInitialAppEditorState } from '@/app/editor/session/types'
+import { createDeferred } from '@/app/runtime/deferred'
 import { toast } from '@/app/shell/ui'
 
 import { asDouble } from '#tests/helpers/doubles'
@@ -176,4 +185,88 @@ test('saving a recovered native document does not open the changed source for wr
   expect(writes).toHaveLength(1)
   expect(session.changes.hasUnsavedChanges()).toBe(false)
   expect(session.savedVersions).toEqual([17])
+})
+
+test('an ordinary macOS save carries a pending dock checkpoint to its own replacement file', async () => {
+  const path = '/private/owned/dock.pen'
+  const otherPath = '/private/owned/other.pen'
+  const firstURL = 'http://127.0.0.1:61872/citrus/first'
+  const secondURL = 'http://127.0.0.1:61872/citrus/second'
+  const history: DockRestartHistory = {
+    entries: [
+      { url: firstURL, offset: [0, 610] },
+      { url: secondURL, offset: [0, 1240] }
+    ],
+    index: 0
+  }
+  const recordedVisits = [firstURL, secondURL].map((url) => ({ url, visitedAt: 1 }))
+  const values = new Map([[BROWSER_HISTORY_STORAGE_KEY, JSON.stringify(recordedVisits)]])
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => values.set(key, value),
+      removeItem: (key: string) => values.delete(key)
+    }
+  })
+  disposals.push(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  })
+
+  const replaced = createDeferred<undefined>()
+  const retirement = createDeferred<undefined>()
+  let inode = 101
+  let associatedPath = path
+  await mockTauriIPC((command) => {
+    if (command === 'plugin:fs|stat') return { isFile: true, dev: 1, ino: inode }
+    if (command !== 'replace_document_file') throw new Error(`Unexpected command ${command}`)
+    const previous = inode
+    inode++
+    replaced.resolve(undefined)
+    return { previous: [1, previous], current: [1, inode] }
+  })
+  const originalKey = await dockRestartDocumentKey(path)
+  const otherKey = await dockRestartDocumentKey(otherPath)
+  if (!originalKey || !otherKey) throw new Error('Missing fixture identities')
+  saveDockRestart(otherKey, history)
+  const otherRetirement = createDeferred<undefined>()
+  trackDockRestartRetirement(otherPath, otherRetirement.promise)
+  disposals.push(() => otherRetirement.resolve(undefined))
+  const write = createDocumentWriter({
+    state: { documentName: 'Dock QA' },
+    getFilePath: () => path,
+    getSourceIdentity: () => ({ path: associatedPath, handle: null }),
+    getFileHandle: () => null,
+    getStorageBinding: () => null,
+    setSavedVersion: () => undefined,
+    setLastWriteTime: () => undefined
+  })
+  trackDockRestartRetirement(path, retirement.promise)
+  const saving = write(new Uint8Array([1]), 1, 'pen')
+  await replaced.promise
+  saveDockRestart(originalKey, history)
+  retirement.resolve(undefined)
+  await expect(saving).resolves.toBe(true)
+  const currentKey = await dockRestartDocumentKey(path)
+  if (!currentKey) throw new Error('Missing replacement identity')
+  expect(savedDockRestart(currentKey)).toEqual(history)
+  expect(savedDockRestart(originalKey)).toBeUndefined()
+  expect(savedDockRestart(otherKey)).toEqual(history)
+
+  // An external replacement at that path did not receive our write receipt.
+  inode++
+  const externalKey = await dockRestartDocumentKey(path)
+  if (!externalKey) throw new Error('Missing external identity')
+  expect(savedDockRestart(externalKey)).toBeUndefined()
+
+  // Save As can overwrite a destination that already has its own dock history.
+  saveDockRestart(externalKey, history)
+  associatedPath = otherPath
+  await expect(write(new Uint8Array([2]), 2, 'pen')).resolves.toBe(true)
+  const saveAsKey = await dockRestartDocumentKey(path)
+  if (!saveAsKey) throw new Error('Missing Save As identity')
+  expect(savedDockRestart(saveAsKey)).toBeUndefined()
+  expect(savedDockRestart(otherKey)).toEqual(history)
 })

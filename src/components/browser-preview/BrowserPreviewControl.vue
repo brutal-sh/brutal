@@ -28,7 +28,8 @@ import {
   dockRestartDocumentKey,
   forgetDockRestart,
   registerDockRestartCheckpoint,
-  savedDockRestart
+  savedDockRestart,
+  trackDockRestartRetirement
 } from '@/app/browser-preview/restart/storage'
 import type { PreviewSearchEngine } from '@/app/browser-preview/schema'
 import type { WorktreePreviewAttachment } from '@/app/browser-preview/worktrees/attach'
@@ -467,8 +468,10 @@ onScopeDispose(() => {
   }
   const retainPage = !clearingPage && !status.value?.documentRelative
   session.url = retainPage ? (status.value?.url ?? session.url) : ''
-  session.closing = bridge
-    .dispose(clearingPage ? undefined : dockRestartDocumentKey(restartDocumentPath()))
+  const path = clearingPage ? null : restartDocumentPath()
+  const retirement = bridge.dispose(path ? dockRestartDocumentKey(path) : undefined)
+  if (path) trackDockRestartRetirement(path, retirement)
+  session.closing = retirement
     .then((snapshot) => {
       if (retainPage && snapshot && !snapshot.documentRelative) session.url = snapshot.url
       return undefined

@@ -3,6 +3,7 @@ import { basename } from 'pathe'
 
 import type { ExportAsset } from '@open-pencil/core/io'
 
+import { retainDockRestartAfterSave } from '@/app/browser-preview/restart/storage'
 import { isTauri } from '@/app/tauri/env'
 
 import { documentSaveFormat, type DocumentSaveFormat } from './format'
@@ -17,7 +18,12 @@ export class NativeSavePermissionError extends Error {
   }
 }
 
-async function writeNativeDocument(path: string, data: Uint8Array, assets: readonly ExportAsset[]) {
+async function writeNativeDocument(
+  path: string,
+  data: Uint8Array,
+  assets: readonly ExportAsset[],
+  retainsSource: boolean
+) {
   try {
     if (platform() === 'macos') {
       const { invoke } = await import('@tauri-apps/api/core')
@@ -28,7 +34,8 @@ async function writeNativeDocument(path: string, data: Uint8Array, assets: reado
           headers: { ...headers, asset: asset.path }
         })
       }
-      await invoke('replace_document_file', data, { headers })
+      const replacement = await invoke('replace_document_file', data, { headers })
+      if (retainsSource) await retainDockRestartAfterSave(path, replacement)
     } else {
       const { writeFile } = await import('@tauri-apps/plugin-fs')
       await writeFile(path, data)
@@ -52,14 +59,15 @@ export async function writeLocalDocument(
   handle: FileSystemFileHandle | null,
   data: Uint8Array,
   format: DocumentSaveFormat,
-  assets: readonly ExportAsset[] = []
+  assets: readonly ExportAsset[] = [],
+  sourcePath?: string | null
 ): Promise<boolean> {
   const destinationName = handle?.name ?? path
   if (destinationName && documentSaveFormat(destinationName) !== format) {
     throw new Error('The save destination changed format. Save again to use the new destination.')
   }
   if (path && isTauri()) {
-    await writeNativeDocument(path, data, assets)
+    await writeNativeDocument(path, data, assets, sourcePath === path)
     return true
   }
   if (!handle) return false

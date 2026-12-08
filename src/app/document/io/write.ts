@@ -4,6 +4,7 @@ import { describeDiagnosticError, recordDocumentFailure } from '@/app/diagnostic
 import type { DocumentSaveFormat } from '@/app/document/io/save/format'
 import { NativeSavePermissionError, writeLocalDocument } from '@/app/document/io/save/local'
 import type { createNativeSource } from '@/app/document/io/source/native'
+import type { DocumentSourceIdentity } from '@/app/document/io/types'
 import { storageLocationOf } from '@/app/integrations/storage/location'
 import type { StorageDocumentBinding } from '@/app/integrations/storage/types'
 import { persistStorageCanvasLocally } from '@/app/storage/sync/persist'
@@ -14,6 +15,7 @@ type WriteDocumentState = { documentName: string }
 type DocumentWriterOptions = {
   state: WriteDocumentState
   getFilePath: () => string | null
+  getSourceIdentity?: () => DocumentSourceIdentity
   getFileHandle: () => FileSystemFileHandle | null
   getStorageBinding: () => StorageDocumentBinding | null
   setSavedVersion: (version: number) => void
@@ -25,6 +27,7 @@ type DocumentWriterOptions = {
 export function createDocumentWriter({
   state,
   getFilePath,
+  getSourceIdentity,
   getFileHandle,
   getStorageBinding,
   setSavedVersion,
@@ -69,7 +72,14 @@ export function createDocumentWriter({
       if (path !== getFilePath() || handle !== getFileHandle() || storage !== getStorageBinding())
         throw new Error('The save destination changed. Save again to use the new destination.')
       setLastWriteTime(Date.now())
-      const wrote = await writeLocalDocument(path, handle, data, format, assets)
+      const wrote = await writeLocalDocument(
+        path,
+        handle,
+        data,
+        format,
+        assets,
+        getSourceIdentity?.().path
+      )
       if (wrote && path && hash && path === getFilePath()) nativeSource?.associate(path, hash)
       return wrote ? await finishWrite(version) : false
     } catch (error) {

@@ -19,6 +19,15 @@ const safeAddressSchema = v.pipe(
     }
   })
 )
+const fileIdentitySchema = v.tuple([
+  v.pipe(v.number(), v.safeInteger()),
+  v.pipe(v.number(), v.safeInteger(), v.minValue(1))
+])
+const fileReplacementSchema = v.object({
+  previous: v.nullable(fileIdentitySchema),
+  current: fileIdentitySchema
+})
+
 const coordinateSchema = v.pipe(v.number(), v.finite())
 const entrySchema = v.object({
   url: safeAddressSchema,
@@ -80,20 +89,37 @@ export function forgetDockRestartVisits(url?: string) {
   )
 }
 
+function documentKey(path: string, [device, inode]: v.InferOutput<typeof fileIdentitySchema>) {
+  return hashNativeSource(new TextEncoder().encode(JSON.stringify([path, device, inode])))
+}
+
 export async function dockRestartDocumentKey(path: string | null) {
   if (!path) return null
   const { stat } = await import('@tauri-apps/plugin-fs')
   const info = await stat(path).catch(() => null)
-  if (
-    !info?.isFile ||
-    !info.ino ||
-    !Number.isSafeInteger(info.ino) ||
-    !Number.isSafeInteger(info.dev)
-  )
-    return null
-  return hashNativeSource(
-    new TextEncoder().encode(JSON.stringify([path, info.dev, info.ino]))
-  ).catch(() => null)
+  if (!info?.isFile) return null
+  const identity = v.safeParse(fileIdentitySchema, [info.dev, info.ino])
+  return identity.success ? documentKey(path, identity.output).catch(() => null) : null
+}
+
+export async function retainDockRestartAfterSave(path: string, replacement: unknown) {
+  const result = v.safeParse(fileReplacementSchema, replacement)
+  if (!result.success || !result.output.previous) return
+  const { previous, current } = result.output
+  try {
+    const [from, to] = await Promise.all([documentKey(path, previous), documentKey(path, current)])
+    if (from === to) return
+    await pendingDockRetirements.get(path)?.catch(() => undefined)
+    const saved = records()
+    const source = saved.find((record) => record.document === from)
+    if (!source) return
+    const checkpoint = saved.some((record) => record.document === to)
+      ? saved.filter((record) => record.document !== from)
+      : saved.map((record) => (record === source ? { ...record, document: to } : record))
+    writeRecords(checkpoint)
+  } catch (reason) {
+    console.warn('[Browser preview] Could not retain history after saving', reason)
+  }
 }
 
 export function savedDockRestart(document: string) {
@@ -126,6 +152,18 @@ export function saveDockRestart(document: string, captured: DockRestartHistory |
   }
   const retained = records().filter((record) => record.document !== document)
   writeRecords([{ document, history }, ...retained.slice(0, maxRecords - 1)])
+}
+
+const pendingDockRetirements = new Map<string, Promise<unknown>>()
+
+/** A hide can start capturing the old document just before its file is replaced. */
+export function trackDockRestartRetirement(path: string, retirement: Promise<unknown>) {
+  // Native retirements already run in order, so the latest also waits for earlier ones.
+  pendingDockRetirements.set(path, retirement)
+  const release = () => {
+    if (pendingDockRetirements.get(path) === retirement) pendingDockRetirements.delete(path)
+  }
+  void retirement.then(release, release)
 }
 
 let activeCheckpoint: (() => Promise<void>) | undefined

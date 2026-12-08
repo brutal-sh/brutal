@@ -4,13 +4,13 @@ use std::{
     io::{self, Read, Write},
     os::{
         fd::AsRawFd,
-        unix::fs::{OpenOptionsExt, PermissionsExt},
+        unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
     },
     path::{Path, PathBuf},
     time::SystemTime,
 };
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
     ipc::{InvokeBody, Request},
     path::SafePathBuf,
@@ -125,7 +125,21 @@ pub(crate) fn copy_file_metadata(original: &File, staged: &File) -> io::Result<(
     }
 }
 
-fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+#[derive(Serialize)]
+pub struct DocumentFileReplacement {
+    previous: Option<(u64, u64)>,
+    current: (u64, u64),
+}
+
+fn file_identity(file: &File) -> io::Result<(u64, u64)> {
+    let metadata = file.metadata()?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+fn replace_file(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<DocumentFileReplacement> {
     let parent = path
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Missing document folder"))?;
@@ -149,17 +163,22 @@ fn replace_file(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) ->
         }))
         .tempfile_in(parent)?;
     write(staged.as_file_mut())?;
+    let previous = original.as_ref().map(file_identity).transpose()?;
     if let Some(original) = original {
         copy_file_metadata(&original, staged.as_file())?;
         staged.as_file().set_modified(SystemTime::now())?;
     }
     staged.as_file().sync_all()?;
+    let current = file_identity(staged.as_file())?;
     staged.persist(path).map_err(|error| error.error)?;
-    Ok(())
+    Ok(DocumentFileReplacement { previous, current })
 }
 
 #[tauri::command]
-pub async fn replace_document_file(webview: Webview, request: Request<'_>) -> Result<(), String> {
+pub async fn replace_document_file(
+    webview: Webview,
+    request: Request<'_>,
+) -> Result<DocumentFileReplacement, String> {
     let path = requested_document(&request)?;
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Expected document bytes".into());
@@ -290,7 +309,15 @@ mod tests {
         let document = directory.path().join("document.brut");
         fs::write(&document, b"prior design").unwrap();
         fs::set_permissions(&document, Permissions::from_mode(0o640)).unwrap();
-        replace_file(&document, |staged| staged.write_all(b"new design")).unwrap();
+        let original = file_identity(&File::open(&document).unwrap()).unwrap();
+        let replacement =
+            replace_file(&document, |staged| staged.write_all(b"new design")).unwrap();
+        assert_eq!(replacement.previous, Some(original));
+        assert_eq!(
+            replacement.current,
+            file_identity(&File::open(&document).unwrap()).unwrap()
+        );
+        assert_ne!(replacement.current, original);
         assert_eq!(fs::read(&document).unwrap(), b"new design");
         assert_eq!(
             document.metadata().unwrap().permissions().mode() & 0o777,
