@@ -399,6 +399,15 @@ function controlPicker(command, layoutGaps) {
     }
     const keydown = event => {
       if (suspended || (!picking && !selected)) return
+      if (command.keyboardExit && event.key === 'Tab' && event.isTrusted && !dragScope &&
+          !event.altKey && !event.ctrlKey && !event.metaKey) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        hovered = null
+        action = !event.shiftKey && valid(selected) ? 'focus-styles' : 'focus-picker'
+        draw()
+        return
+      }
       const keys = ['Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter']
       if (!keys.includes(event.key) || event.altKey) return
       event.preventDefault()
@@ -409,7 +418,10 @@ function controlPicker(command, layoutGaps) {
         picking = false; selected = null; hovered = null; action = null; draw(); return
       }
       if (dragScope) return
-      if (!valid(selected)) return
+      if (!valid(selected)) {
+        if (event.key === 'ArrowDown') select(document.body)
+        return
+      }
       if (event.key === 'Enter') { action = event.metaKey || event.ctrlKey ? 'capture' : 'import'; return }
       const parent = pickerParent(selected)
       if (event.key === 'ArrowUp' && valid(parent)) {

@@ -40,7 +40,7 @@ function control(
   const requestId = randomUUID()
   return page
     .evaluate<unknown>(
-      `controlPicker(${JSON.stringify({ action, requestId, index, dragToken })}, pickerLayoutGaps)`
+      `controlPicker(${JSON.stringify({ action, requestId, index, dragToken, keyboardExit: !dragToken })}, pickerLayoutGaps)`
     )
     .then((result) => validateBrowserPicker(result, requestId, page.url()))
 }
@@ -251,6 +251,34 @@ test('reads exact selectors on demand for sibling elements without IDs', async (
 
   await page.keyboard.press('Escape')
   expect((await control(page, 'context')).pick).toBeNull()
+})
+
+test('starts a picker selection using only the keyboard', async ({ page }) => {
+  await control(page, 'start')
+  await page.keyboard.press('ArrowDown')
+  expect((await control(page, 'read')).pick?.tag).toBe('body')
+  await page.keyboard.press('ArrowDown')
+  expect((await control(page, 'read')).pick?.id).toBe('parent')
+  await page.keyboard.press('ArrowDown')
+  expect((await control(page, 'read')).pick?.id).toBe('first')
+  await page.keyboard.press('Escape')
+  expect((await control(page, 'read')).pick).toBeNull()
+})
+
+test('tabs out of the web preview without clearing its selected element', async ({ page }) => {
+  await control(page, 'start')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Tab')
+  const forward = await control(page, 'read')
+  expect(forward.action).toBe('focus-styles')
+  expect(forward.pick?.id).toBe('parent')
+  expect((await control(page, 'read')).action).toBeNull()
+
+  await page.keyboard.press('Shift+Tab')
+  const backward = await control(page, 'read')
+  expect(backward.action).toBe('focus-picker')
+  expect(backward.pick?.id).toBe('parent')
 })
 
 test('navigates parents, remembered children and siblings and delivers keyboard actions once', async ({

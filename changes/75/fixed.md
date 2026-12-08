@@ -1,0 +1,1 @@
+- On macOS, use the keyboard to select and import browser elements and copy their spacing values.

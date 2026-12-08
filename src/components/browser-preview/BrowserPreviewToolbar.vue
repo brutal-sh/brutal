@@ -53,6 +53,7 @@ const ui = tv(theme)()
 const inputId = useId()
 const addressField = useTemplateRef<InstanceType<typeof AppInput>>('addressField')
 const addressFocused = ref(false)
+const pickerButton = useTemplateRef<InstanceType<typeof BrowserPreviewPickerButton>>('pickerButton')
 const displayedAddress = computed({
   get: () => (addressFocused.value ? address.value : previewAddressLabel(address.value)),
   set: (value: string | number) => {
@@ -89,16 +90,22 @@ watch(
     if (url && document.activeElement?.id !== inputId) address.value = url
   }
 )
-defineExpose({ focusAddress, captureAddressFocus })
+defineExpose({
+  focusAddress,
+  captureAddressFocus,
+  focusPicker: () => pickerButton.value?.focus()
+})
 </script>
 
 <template>
   <div role="toolbar" aria-label="Browser View controls" :class="ui.toolbar()">
     <div :class="ui.navigation()">
       <BrowserPreviewPickerButton
+        ref="pickerButton"
         :disabled="
           busy || !status || status.loading || status.navigationFailed || !!status.documentRelative
         "
+        @focus-page="emit('action', 'focus')"
       />
       <IconButton
         label="Back"
