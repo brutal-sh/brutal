@@ -21,7 +21,8 @@ test('a chat link chooses a browser destination in its own document', async ({ p
   await chat.configureOpenRouter('test-only-key')
 
   const address = new URL('/owned-guide.html?tab=overview', canvasBrowserFixtureAddress).href
-  await chat.submit(`Open [the local guide](${address})`)
+  const secondAddress = new URL('/owned-guide.html?tab=details', canvasBrowserFixtureAddress).href
+  await chat.submit(`Open [the local guide](${address}) or [the details](${secondAddress}).`)
   const link = chat.assistantMessage().getByRole('link', { name: 'the local guide' })
   await expect(link).toBeVisible()
   const dialog = page.getByRole('dialog', { name: 'Open link', exact: true })
@@ -56,6 +57,14 @@ test('a chat link chooses a browser destination in its own document', async ({ p
       )
     )
     .toBe(true)
+  const dock = page.getByRole('region', { name: 'Browser preview', exact: true })
+  await expect(dock.getByRole('textbox', { name: 'Web address' })).toHaveValue(/\?tab=overview$/)
+  await chat.assistantMessage().getByRole('link', { name: 'the details' }).click()
+  await dialog.getByRole('button', { name: 'Open in browser sidebar', exact: true }).click()
+  await expect
+    .poll(() => actions.findLast(({ command }) => command === 'browser_preview_open')?.args)
+    .toMatchObject({ url: secondAddress })
+  await expect(dock.getByRole('textbox', { name: 'Web address' })).toHaveValue(/\?tab=details$/)
   await page.getByRole('button', { name: 'Close browser preview', exact: true }).click()
 
   finishInitialLoad()

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 
 import { useAIMessages, useCommonMessages } from '@open-pencil/vue/i18n'
 
 import { placeLiveCanvasBrowser, supportsCanvasBrowsers } from '@/app/browser-preview/canvas/layers'
 import { previewURL } from '@/app/browser-preview/schema'
-import { useEditorStore } from '@/app/editor/active-store'
+import { useActiveEditorStoreRef, useEditorStore } from '@/app/editor/active-store'
 import { openExternalLink } from '@/app/shell/ui'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import { AppDialog } from '@/components/ui/dialog'
@@ -14,6 +14,7 @@ import { useHeldContent } from '@/components/ui/overlay/held'
 
 const { openSidebar } = defineProps<{ openSidebar: (url: string) => Promise<void> }>()
 const store = useEditorStore()
+const activeStore = useActiveEditorStoreRef()
 const ai = useAIMessages()
 const common = useCommonMessages()
 
@@ -56,6 +57,8 @@ function restoreFocus(event: Event) {
 async function choose(destination: Destination) {
   const current = target.value
   if (!current || opening.value) return
+  const page = store.state.currentPageId
+  const isCurrent = () => activeStore.value === store && store.state.currentPageId === page
   opening.value = destination
   failed.value = false
   try {
@@ -64,11 +67,18 @@ async function choose(destination: Destination) {
         failed.value = true
         return
       }
-    } else if (destination === 'sidebar') await openSidebar(current.url)
-    else await openExternalLink(current.url)
+    } else if (destination === 'sidebar') {
+      // The dock hides its native view while the chooser covers it.
+      target.value = undefined
+      await nextTick()
+      if (isCurrent()) await openSidebar(current.url)
+    } else await openExternalLink(current.url)
     if (target.value === current) target.value = undefined
   } catch {
-    if (target.value === current) failed.value = true
+    if (isCurrent()) {
+      target.value = current
+      failed.value = true
+    }
   } finally {
     opening.value = undefined
   }
