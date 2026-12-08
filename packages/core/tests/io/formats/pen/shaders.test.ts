@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { getNodeOrThrow } from '#core-tests/helpers/assert'
+import { toUint8Array } from 'js-base64'
 
 import { BUILTIN_IO_FORMATS, IORegistry, penFormat } from '@open-pencil/core/io'
 import { fragmentShaderOf, readShaderPaints } from '@open-pencil/scene-graph/shaders'
@@ -72,6 +73,72 @@ test('Pen I/O loads local shader sources through the host asset boundary', async
   expect(
     fragmentShaderOf(readShaderPaints(getNodeOrThrow(reopened.graph, 'shader'))[0].preset)?.source
   ).toBe(source)
+})
+
+test('Pen shader image defaults survive same-folder save and cross-folder Save As', async () => {
+  const io = new IORegistry([penFormat])
+  const texturePath = './assets/swatches.png'
+  const image = toUint8Array(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAE0lEQVR4nGP4z8AAQg0MEPD/PwAx5QV8XwuBTAAAAABJRU5ErkJggg=='
+  )
+  const shaderSource = `/** @default "${texturePath}" */
+uniform sampler2D swatch;
+uniform sampler2D untouched;
+void main() { gl_FragColor = texture2D(swatch, vec2(0.5)); }`
+  const packed = {
+    children: [
+      {
+        id: 'target',
+        type: 'rectangle',
+        width: 64,
+        height: 64,
+        fill: {
+          type: 'shader',
+          url: './shader.glsl',
+          uniforms: { untouched: '%2e%2e/outside.png' },
+          openPenSource: shaderSource
+        }
+      }
+    ]
+  }
+  const reads: string[] = []
+  const { graph } = await io.readDocument({
+    name: 'shader.pen',
+    data: new TextEncoder().encode(JSON.stringify(packed)),
+    readAsset: async (path) => {
+      reads.push(path)
+      return path === texturePath ? image : null
+    }
+  })
+  expect(reads).toEqual(['./shader.glsl', texturePath])
+  const shader = (target: typeof graph) =>
+    fragmentShaderOf(readShaderPaints(getNodeOrThrow(target, 'target'))[0].preset)
+  const sameFolder = await io.writeDocument('pen', graph, {
+    imageAssets: 'external',
+    readExistingLinkedImage: async (path: string) => (path === texturePath ? image : null)
+  })
+  expect(sameFolder.assets).toBeUndefined()
+  expect(sameFolder.data).toContain(texturePath)
+
+  const moved = await io.writeDocument('pen', graph, { imageAssets: 'external' })
+  const sidecar = moved.assets?.[0]
+  if (!sidecar) throw new Error('Expected the moved shader texture companion.')
+  expect(sidecar.path).toMatch(/^brutal-image-[a-f0-9]{40}\.png$/)
+  expect(sidecar.content).toEqual(image)
+  expect(moved.assets).toHaveLength(1)
+  const relative = `./${sidecar.path}`
+  const { graph: reopened } = await io.readDocument({
+    name: 'moved.pen',
+    data: typeof moved.data === 'string' ? new TextEncoder().encode(moved.data) : moved.data,
+    readAsset: async (path) => (path === relative ? image : null)
+  })
+  const textureHash = shader(reopened)?.textureImages?.[relative]
+  expect(textureHash).toBe(shader(graph)?.textureImages?.[texturePath])
+  expect(reopened.images.get(textureHash ?? '')).toEqual(image)
+  expect(shader(reopened)?.uniforms).toEqual({
+    swatch: relative,
+    untouched: '%2e%2e/outside.png'
+  })
 })
 
 test('linked shader effects keep their source, uniforms and position in Pen and Brutal documents', async () => {

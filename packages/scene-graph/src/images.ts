@@ -3,6 +3,8 @@ import { bytesToHex } from '@noble/hashes/utils.js'
 import { imageSize as readImageHeader } from 'image-size'
 
 import type { Matrix, Size } from './primitives'
+import { fragmentShaderOf } from './shaders/fragment'
+import { readShaderPaints } from './shaders/model'
 import type { SceneNode } from './types'
 
 /** Every painted image reference, including strokes, vector regions and styled text. */
@@ -18,7 +20,18 @@ export function* nodeImageHashes(node: SceneNode): Generator<string> {
       ...(run.style.textDecorationFills ?? [])
     ])
   ]
-  for (const paint of paints) if (paint.type === 'IMAGE' && paint.imageHash) yield paint.imageHash
+  let shaders: ReturnType<typeof readShaderPaints> | undefined
+  for (const paint of paints) {
+    if (paint.type !== 'IMAGE' || !paint.imageHash) continue
+    yield paint.imageHash
+    const shader = (shaders ??= readShaderPaints(node)).find(
+      ({ image }) => image === paint.imageHash
+    )
+    if (shader) {
+      const textures = fragmentShaderOf(shader.preset)?.textureImages
+      if (textures) yield* Object.values(textures)
+    }
+  }
 }
 
 /**

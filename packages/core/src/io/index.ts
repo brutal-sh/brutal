@@ -1,6 +1,7 @@
 export { IORegistry } from './registry'
 export { captureRecoveryGraph, restoreRecoveryGraph, type EditorRecoveryGraph } from './recovery'
 export { extractExportGraph, findPageId } from './subgraph'
+export { readPenShaderTexture } from './formats/pen/image-files'
 export {
   exportPenSnapshot,
   preparePenSnapshot,

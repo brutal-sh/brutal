@@ -17,9 +17,13 @@ export function useImageFill(
   const size = shallowRef<{ width: number; height: number } | null>(null)
 
   watch(
-    () => toValue(hash),
-    (name) => {
-      const data = name ? store.getImage(name) : undefined
+    () => {
+      // Shader stills replace their image bytes without changing the paint's hash.
+      void store.state.sceneVersion
+      const name = toValue(hash)
+      return name ? store.getImage(name) : undefined
+    },
+    (data) => {
       // A copy owns a plain ArrayBuffer, which a Blob takes where shared memory is not allowed.
       blob.value = data ? new Blob([data.slice()]) : null
     },

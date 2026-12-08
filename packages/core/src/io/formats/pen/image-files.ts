@@ -1,5 +1,13 @@
 import { isDocumentAssetPath } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { imageHeader } from '@open-pencil/scene-graph/images'
+import {
+  fragmentShaderOf,
+  fragmentTextureSources,
+  MAX_FRAGMENT_TEXTURE_BYTES,
+  MAX_FRAGMENT_TEXTURE_EDGE,
+  shaderOfPaint
+} from '@open-pencil/scene-graph/shaders'
 
 import type { ReadDocumentInput } from '#core/io/types'
 
@@ -28,21 +36,49 @@ export async function readPenImageFile(
   }
 }
 
+/** Use the same document-relative rules and raster limits for import and live source reload. */
+export async function readPenShaderTexture(
+  read: ReadDocumentInput['readAsset'],
+  url: string
+): Promise<Uint8Array | null> {
+  if (!read) return null
+  const bytes = await readPenImageFile(
+    (path) => read(path, { maxBytes: MAX_FRAGMENT_TEXTURE_BYTES }),
+    url
+  )
+  if (!bytes || bytes.byteLength > MAX_FRAGMENT_TEXTURE_BYTES) return null
+  const size = imageHeader(bytes)
+  return size &&
+    size.width > 0 &&
+    size.height > 0 &&
+    Math.max(size.width, size.height) <= MAX_FRAGMENT_TEXTURE_EDGE
+    ? bytes
+    : null
+}
+
 /** Verify authored URLs against current files without holding a second image store in memory. */
 export async function keepExistingPenImageLinks(
   graph: SceneGraph,
   read: NonNullable<ReadDocumentInput['readAsset']>
 ) {
   const candidates = new Map<string, Set<Uint8Array>>()
+  function remember(url: string, hash: string | undefined) {
+    const bytes = hash ? graph.images.get(hash) : undefined
+    if (!bytes?.length) return
+    const images = candidates.get(url) ?? new Set<Uint8Array>()
+    images.add(bytes)
+    candidates.set(url, images)
+  }
   for (const node of graph.getAllNodes()) {
     for (const paint of [...node.fills, ...node.strokes]) {
       const { imageHash, imageSource } = paint
-      if (paint.type !== 'IMAGE' || !imageHash || imageSource?.hash !== imageHash) continue
-      const bytes = graph.images.get(imageHash)
-      if (!bytes?.length) continue
-      const images = candidates.get(imageSource.url) ?? new Set<Uint8Array>()
-      images.add(bytes)
-      candidates.set(imageSource.url, images)
+      if (paint.type !== 'IMAGE' || !imageHash) continue
+      if (imageSource?.hash === imageHash) remember(imageSource.url, imageHash)
+      const shader = shaderOfPaint(node, paint)
+      const fragment = shader && fragmentShaderOf(shader.preset)
+      if (!fragment?.textureImages) continue
+      for (const { url } of fragmentTextureSources(fragment))
+        remember(url, fragment.textureImages[url])
     }
   }
 

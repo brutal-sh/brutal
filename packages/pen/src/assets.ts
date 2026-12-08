@@ -10,7 +10,9 @@ import {
   type PenNode,
   type PenOverride,
   type PenPaint,
-  type PenPaints
+  type PenPaints,
+  type PenShaderPaint,
+  penShaderPaintSchema
 } from './schema'
 import { possibleValues } from './variables'
 
@@ -106,7 +108,7 @@ function paintList(paints: PenPaints | undefined): PenPaint[] {
 
 function paintFiles(
   paints: PenPaints | undefined,
-  assets: Pick<Found, 'images' | 'unavailableImages' | 'shaders' | 'visitImage'>
+  assets: Pick<Found, 'images' | 'unavailableImages' | 'shaders' | 'visitImage' | 'visitShader'>
 ) {
   for (const paint of paintList(paints)) {
     if (typeof paint === 'object' && paint.type === 'image') {
@@ -125,14 +127,10 @@ function paintFiles(
         assets.unavailableImages++
       }
     }
-    if (
-      typeof paint === 'object' &&
-      paint.type === 'shader' &&
-      typeof paint.url === 'string' &&
-      paint.url &&
-      isDocumentAssetPath(paint.url)
-    )
+    if (typeof paint !== 'object' || paint.type !== 'shader') continue
+    if (typeof paint.url === 'string' && paint.url && isDocumentAssetPath(paint.url))
       assets.shaders.add(paint.url)
+    if (assets.visitShader && v.is(penShaderPaintSchema, paint)) assets.visitShader(paint)
   }
 }
 
@@ -141,6 +139,7 @@ type VisitImage = (url: string, replaceURL: (url: string) => void) => void
 interface Found {
   doc: PenDocument
   visitImage?: VisitImage
+  visitShader?: (paint: PenShaderPaint) => void
   /** Requests by their name and options, so each is listed once. */
   icons: Map<string, PenIconRequest>
   images: Set<string>
@@ -219,10 +218,15 @@ function collect(node: PenOverride, assets: Found) {
  * The icons and the image files a document draws, so a host can load them before reading it. An
  * icon, library, or weight bound to a variable counts every value the variable has.
  */
-export function penAssets(doc: PenDocument, visitImage?: VisitImage): PenAssets {
+export function penAssets(
+  doc: PenDocument,
+  visitImage?: VisitImage,
+  visitShader?: Found['visitShader']
+): PenAssets {
   const assets: Found = {
     doc,
     visitImage,
+    visitShader,
     icons: new Map(),
     images: new Set(),
     unavailableImages: 0,

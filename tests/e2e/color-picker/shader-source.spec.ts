@@ -288,11 +288,31 @@ test('same-URI reloads retain uniform history and recover from diagnostics', asy
   await size.fill('24')
   await size.press('Tab')
   await expect.poll(async () => (await shader.read())?.fragment?.uniforms).toEqual({ u_size: 24 })
+  const thumbnail = propertyItems(editor.page, 'fills')
+    .first()
+    .getByRole('button', { name: 'Fill', exact: true })
+    .locator('span[style*="blob:"]')
+  const thumbnailPixel = () =>
+    thumbnail.evaluate(async (preview) => {
+      const url = getComputedStyle(preview).backgroundImage.match(/blob:[^"')]+/)?.[0]
+      if (!url) return null
+      const bitmap = await createImageBitmap(await (await fetch(url)).blob())
+      try {
+        const context = document.createElement('canvas').getContext('2d')
+        if (!context) throw new Error('Cannot read shader thumbnail pixels')
+        context.drawImage(bitmap, -56, -4)
+        return [...context.getImageData(0, 0, 1, 1).data]
+      } finally {
+        bitmap.close()
+      }
+    })
+  await expect.poll(thumbnailPixel).toEqual(blue)
   source = source.replace('#336699', '#669933')
   await path.press('Enter')
   await expect
     .poll(async () => (await shader.read())?.pixels)
     .toEqual([white, [102, 153, 51, 255], [102, 153, 51, 255]])
+  await expect.poll(thumbnailPixel).toEqual([102, 153, 51, 255])
   expect((await shader.read())?.fragment?.uniforms).toEqual({ u_size: 24 })
   const valid = (await shader.read())?.fragment
   source = 'void main(){ gl_FragColor = invalid; }'

@@ -58,6 +58,9 @@ interface ShapeMask extends Size {
   alpha: Uint8Array
 }
 
+const OBJECT_INPUT = 'pencil:object'
+const SHAPE_INPUT = Symbol('shape distance texture')
+
 function objectAlpha(pixels: ImageData): ShapeMask {
   const { width, height, data } = pixels
   const alpha = new Uint8Array(width * height)
@@ -71,20 +74,42 @@ export function createFragmentRenderer(
   logicalSize?: Size,
   objectPixels?: ImageData,
   effectCoordinates?: EffectCoordinates,
-  shapeMask?: ShapeMask
+  shapeMask?: ShapeMask,
+  rasterInputs?: ReadonlyMap<string, ImageData>
 ) {
   let gl: WebGLRenderingContext | null = null
   let ownsContext = true
   let program: WebGLProgram | null = null
   let buffer: WebGLBuffer | null = null
-  let objectTexture: WebGLTexture | null = null
-  let shapeTexture: WebGLTexture | null = null
+  const textures = new Map<string | symbol, { texture: WebGLTexture; unit: number }>()
   let elapsed = 0
   let failure: string | null = null
   const controls = fragmentUniforms(shader.source)
   const hasShapeInput = controls.some((control) => control.automatic === 'sdf')
   const needsWebGL2 = hasShapeInput || usesTextureSize(shader.source)
   const effect = hasShapeInput ? effectCoordinates : undefined
+
+  function effectSource(source: string) {
+    if (!effect || !rasterInputs?.size) return source
+    const rasterUniforms = new Set<string>()
+    for (const control of controls) {
+      const value = shader.uniforms[control.name] ?? control.value
+      if (
+        control.type === 'sampler2D' &&
+        !control.automatic &&
+        typeof value === 'string' &&
+        value !== OBJECT_INPUT &&
+        rasterInputs.has(value)
+      ) {
+        rasterUniforms.add(control.name)
+      }
+    }
+    // Layer inputs are offset into the effect's padded bounds. Raster images use their own UVs.
+    const sampling = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|\btexture2D(\s*\(\s*)([A-Za-z_]\w*)(?=\s*,)/g
+    return source.replace(sampling, (match: string, start?: string, name?: string) =>
+      start && name && rasterUniforms.has(name) ? `texture${start}${name}` : match
+    )
+  }
 
   function compile(context: WebGLRenderingContext, type: number, source: string) {
     const compiled = context.createShader(type)
@@ -99,36 +124,68 @@ export function createFragmentRenderer(
     return compiled
   }
 
+  function textureUnit(
+    context: WebGLRenderingContext,
+    input: string | symbol,
+    upload: () => void,
+    uploadError: string
+  ) {
+    const cached = textures.get(input)
+    if (cached) return cached.unit
+    const unit = textures.size
+    const limit: unknown = context.getParameter(context.MAX_TEXTURE_IMAGE_UNITS)
+    if (typeof limit !== 'number' || unit >= limit)
+      throw new Error('This shader uses more textures than WebGL supports.')
+    // WebGL permits null when allocation fails.
+    const texture = context.createTexture() as WebGLTexture | null
+    if (!texture) throw new Error(uploadError)
+    textures.set(input, { texture, unit })
+    context.activeTexture(context.TEXTURE0 + unit)
+    context.bindTexture(context.TEXTURE_2D, texture)
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE)
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE)
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR)
+    context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, context.LINEAR)
+    upload()
+    if (context.getError() !== context.NO_ERROR) throw new Error(uploadError)
+    return unit
+  }
+
   function bindSampler(
     context: WebGLRenderingContext,
     location: WebGLUniformLocation,
+    name: string,
     value: ShaderUniformValue
   ) {
-    if (value !== 'pencil:object') throw new Error('This shader texture source is not supported.')
-    if (!objectPixels) throw new Error('The pencil:object shader input requires a rendered layer.')
-    if (!objectTexture) {
-      objectTexture = context.createTexture()
-      context.activeTexture(context.TEXTURE0)
-      context.bindTexture(context.TEXTURE_2D, objectTexture)
-      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE)
-      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE)
-      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR)
-      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, context.LINEAR)
-      // ImageData starts at the top. GLSL's fragment and texture coordinates start at the bottom.
-      context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, true)
-      context.pixelStorei(context.UNPACK_COLORSPACE_CONVERSION_WEBGL, context.NONE)
-      context.texImage2D(
-        context.TEXTURE_2D,
-        0,
-        context.RGBA,
-        context.RGBA,
-        context.UNSIGNED_BYTE,
-        objectPixels
-      )
-      if (context.getError() !== context.NO_ERROR)
-        throw new Error('Could not upload the rendered layer to the shader.')
+    if (typeof value !== 'string') throw new Error(`Invalid texture for shader uniform ${name}.`)
+    const isObject = value === OBJECT_INPUT
+    const pixels = isObject ? objectPixels : rasterInputs?.get(value)
+    if (!pixels) {
+      if (isObject) throw new Error('The pencil:object shader input requires a rendered layer.')
+      throw new Error(`The texture for shader uniform ${name} is unavailable.`)
     }
-    context.uniform1i(location, 0)
+    const unit = textureUnit(
+      context,
+      value,
+      () => {
+        // ImageData is top-first, straight RGBA. GLSL samples from the bottom.
+        context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, true)
+        context.pixelStorei(context.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+        context.pixelStorei(context.UNPACK_COLORSPACE_CONVERSION_WEBGL, context.NONE)
+        context.texImage2D(
+          context.TEXTURE_2D,
+          0,
+          context.RGBA,
+          context.RGBA,
+          context.UNSIGNED_BYTE,
+          pixels
+        )
+      },
+      isObject
+        ? 'Could not upload the rendered layer to the shader.'
+        : `Could not upload the texture for shader uniform ${name}.`
+    )
+    context.uniform1i(location, unit)
   }
 
   function setUniform(control: FragmentUniform, value: ShaderUniformValue) {
@@ -136,7 +193,7 @@ export function createFragmentRenderer(
     const location = gl.getUniformLocation(program, control.name)
     if (location === null) return
     if (control.type === 'sampler2D') {
-      bindSampler(gl, location, value)
+      bindSampler(gl, location, control.name, value)
       return
     }
     let numbers: number[]
@@ -164,52 +221,48 @@ export function createFragmentRenderer(
   }
 
   function bindShape(context: WebGLRenderingContext, location: WebGLUniformLocation) {
-    if (!('RGBA16F' in context) || typeof context.RGBA16F !== 'number')
-      throw new Error('This shader needs WebGL 2.')
-    if (!shapeTexture) {
-      const mask = shapeMask ?? (objectPixels && objectAlpha(objectPixels))
-      if (!mask) throw new Error('Shader @sdf requires the layer’s rendered shape.')
-      const { width, height, alpha } = mask
-      const field = shapeDistanceField(
-        alpha,
-        width,
-        height,
-        logicalSize?.width ?? width,
-        logicalSize?.height ?? height
-      )
-      // Typed-array uploads start at the OpenGL bottom row. Float gradients already use +Y up.
-      const stride = width * 4
-      const row = new Float32Array(stride)
-      for (let y = 0; y < Math.floor(height / 2); y++) {
-        const top = y * stride
-        const bottom = (height - y - 1) * stride
-        row.set(field.subarray(top, top + stride))
-        field.copyWithin(top, bottom, bottom + stride)
-        field.set(row, bottom)
-      }
-      shapeTexture = context.createTexture()
-      context.activeTexture(context.TEXTURE1)
-      context.bindTexture(context.TEXTURE_2D, shapeTexture)
-      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_S, context.CLAMP_TO_EDGE)
-      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_WRAP_T, context.CLAMP_TO_EDGE)
-      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MIN_FILTER, context.LINEAR)
-      context.texParameteri(context.TEXTURE_2D, context.TEXTURE_MAG_FILTER, context.LINEAR)
-      context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, false)
-      context.texImage2D(
-        context.TEXTURE_2D,
-        0,
-        context.RGBA16F,
-        width,
-        height,
-        0,
-        context.RGBA,
-        context.FLOAT,
-        field
-      )
-      if (context.getError() !== context.NO_ERROR)
-        throw new Error('Could not upload the shape distance texture.')
-    }
-    context.uniform1i(location, 1)
+    const format = 'RGBA16F' in context ? context.RGBA16F : undefined
+    if (typeof format !== 'number') throw new Error('This shader needs WebGL 2.')
+    const unit = textureUnit(
+      context,
+      SHAPE_INPUT,
+      () => {
+        const mask = shapeMask ?? (objectPixels && objectAlpha(objectPixels))
+        if (!mask) throw new Error('Shader @sdf requires the layer’s rendered shape.')
+        const { width, height, alpha } = mask
+        const field = shapeDistanceField(
+          alpha,
+          width,
+          height,
+          logicalSize?.width ?? width,
+          logicalSize?.height ?? height
+        )
+        // Typed-array uploads start at the OpenGL bottom row. Float gradients already use +Y up.
+        const stride = width * 4
+        const row = new Float32Array(stride)
+        for (let y = 0; y < Math.floor(height / 2); y++) {
+          const top = y * stride
+          const bottom = (height - y - 1) * stride
+          row.set(field.subarray(top, top + stride))
+          field.copyWithin(top, bottom, bottom + stride)
+          field.set(row, bottom)
+        }
+        context.pixelStorei(context.UNPACK_FLIP_Y_WEBGL, false)
+        context.texImage2D(
+          context.TEXTURE_2D,
+          0,
+          format,
+          width,
+          height,
+          0,
+          context.RGBA,
+          context.FLOAT,
+          field
+        )
+      },
+      'Could not upload the shape distance texture.'
+    )
+    context.uniform1i(location, unit)
   }
 
   function bindUniforms(width: number, height: number) {
@@ -233,16 +286,14 @@ export function createFragmentRenderer(
   function dispose() {
     if (!gl) return
     gl.useProgram(null)
-    if (objectTexture) gl.deleteTexture(objectTexture)
-    if (shapeTexture) gl.deleteTexture(shapeTexture)
+    for (const { texture } of textures.values()) gl.deleteTexture(texture)
+    textures.clear()
     if (buffer) gl.deleteBuffer(buffer)
     if (program) gl.deleteProgram(program)
     if (ownsContext && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
     gl = null
     program = null
     buffer = null
-    objectTexture = null
-    shapeTexture = null
   }
 
   function initialize(canvas: HTMLCanvasElement, sharedContext?: WebGLRenderingContext) {
@@ -261,9 +312,11 @@ export function createFragmentRenderer(
         context.VERTEX_SHADER,
         `${version}${positionInput} vec2 position; void main(){gl_Position=vec4(position,0.0,1.0);}`
       )
-      const source = shader.source
-        .replace(/^\s*#version\s+100[^\n]*(?:\n|$)/m, '')
-        .replace(/\bgl_FragCoord\b/g, '_openPenFragCoord()')
+      const source = effectSource(
+        shader.source
+          .replace(/^\s*#version\s+100[^\n]*(?:\n|$)/m, '')
+          .replace(/\bgl_FragCoord\b/g, '_openPenFragCoord()')
+      )
       fragment = compile(
         context,
         context.FRAGMENT_SHADER,

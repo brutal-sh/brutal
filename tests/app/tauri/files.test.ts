@@ -27,8 +27,23 @@ test('bounded native file reads reject size preflight without reading bytes', as
 test('bounded native file reads stop at the cap when the file grows after stat', async () => {
   const file = reader(new Uint8Array(12), 2)
   await expect(readBoundedFileHandle(file, 4)).rejects.toThrow('size limit')
-  expect(file.requested).toEqual([5])
+  expect(file.requested).toEqual([3, 2])
   expect(await readBoundedFileHandle(reader(new Uint8Array([1, 2, 3])), 4)).toEqual(
     new Uint8Array([1, 2, 3])
   )
+})
+
+test('a tiny companion requests only its size and an EOF probe through native IPC', async () => {
+  const data = new Uint8Array([42, 64, 128])
+  const file = reader(data)
+  expect(await readBoundedFileHandle(file, 16 * 1024 * 1024)).toEqual(data)
+  expect(file.requested).toEqual([4, 1])
+})
+
+test('large bounded files transfer in chunks and preserve every byte', async () => {
+  const data = new Uint8Array(640 * 1024).fill(28, 256 * 1024).fill(46, 512 * 1024)
+  const file = reader(data)
+  expect(await readBoundedFileHandle(file, data.length)).toEqual(data)
+  expect(file.requested.length).toBeGreaterThan(2)
+  expect(Math.max(...file.requested)).toBeLessThan(data.length)
 })

@@ -11,6 +11,7 @@ import {
 
 import { createFragmentRenderer } from './fragment'
 import { renderEmptyShader, renderShaderError } from './placeholder'
+import { decodeFragmentTextures } from './textures'
 
 /** Whether this browser supports the inherited WebGPU preset renderer. */
 export function canDrawShaders(): boolean {
@@ -52,7 +53,7 @@ async function currentShapeMask(
   canvas: HTMLCanvasElement,
   isDestroyed: () => boolean
 ): Promise<Parameters<typeof createFragmentRenderer>[4]> {
-  if (!source) return undefined
+  if (!source?.shape) return undefined
   const { graph, renderer, shape } = source
   const ck = renderer?.ck ?? (await getCanvasKit())
   if (isDestroyed()) return undefined
@@ -61,6 +62,23 @@ async function currentShapeMask(
   const resolution = { width: canvas.width, height: canvas.height }
   const alpha = rasterizeShaderShape(ck, graph, node, resolution, renderer)
   return { ...resolution, alpha }
+}
+
+async function prepareFragmentRenderer(
+  fragment: FragmentShader,
+  canvas: HTMLCanvasElement,
+  logicalSize: Parameters<ShaderRasterizer['render']>[2],
+  source: Parameters<ShaderRasterizer['render']>[3],
+  isDestroyed: () => boolean
+) {
+  let mask: Parameters<typeof createFragmentRenderer>[4]
+  if (shaderUsesShapeDistance(fragment)) {
+    mask = await currentShapeMask(source, canvas, isDestroyed)
+    if (!mask || isDestroyed()) return undefined
+  }
+  const textures = await decodeFragmentTextures(fragment, source?.graph).catch(() => null)
+  if (!textures) return null
+  return createFragmentRenderer(fragment, logicalSize, undefined, undefined, mask, textures)
 }
 
 /**
@@ -87,15 +105,12 @@ export function createShaderRasterizer(): ShaderRasterizer | null {
       const ratio = fragment ? 1 : window.devicePixelRatio || 1
       canvas.width = Math.max(1, Math.round(size.width / ratio))
       canvas.height = Math.max(1, Math.round(size.height / ratio))
-      let mask: Parameters<typeof createFragmentRenderer>[4]
-      if (fragment && shaderUsesShapeDistance(fragment)) {
-        mask = await currentShapeMask(source, canvas, isDestroyed)
-        if (!mask || isDestroyed()) return null
-      }
       const renderer = fragment
-        ? createFragmentRenderer(fragment, logicalSize, undefined, undefined, mask)
+        ? await prepareFragmentRenderer(fragment, canvas, logicalSize, source, isDestroyed)
         : (await import('shaders/core')).createRendererFromJSON(structuredClone(preset))
+      if (!renderer) return renderer === null ? renderShaderError(size, logicalSize) : null
       try {
+        if (isDestroyed()) return null
         await renderer.initialize(canvas)
         // A still frame: the clocks stay at zero. The first frame only prepares the effects'
         // pipelines, so the one kept is the second; reading the canvas waits for the GPU.

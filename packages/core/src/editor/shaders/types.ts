@@ -17,7 +17,7 @@ export interface ShaderRasterizer {
     preset: ShaderPreset,
     size: Size,
     logicalSize?: Size,
-    source?: { graph: SceneGraph; node: SceneNode; shape: string; renderer?: SkiaRenderer }
+    source?: { graph: SceneGraph; node: SceneNode; shape?: string; renderer?: SkiaRenderer }
   ): Promise<Uint8Array | null>
   destroy?(): void
 }

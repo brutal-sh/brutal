@@ -1,0 +1,28 @@
+{
+  "version": "2.26",
+  "children": [
+    {
+      "id": "page",
+      "type": "page",
+      "name": "Image sampler",
+      "children": [
+        {
+          "id": "sample",
+          "type": "rectangle",
+          "name": "Texture swatch",
+          "x": 180,
+          "y": 180,
+          "width": 64,
+          "height": 64,
+          "fill": {
+            "type": "shader",
+            "url": "./shaders/sample.glsl",
+            "uniforms": {
+              "textureImage": "./assets/two-color-alpha.png"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

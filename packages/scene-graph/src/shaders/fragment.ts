@@ -123,3 +123,21 @@ export function fragmentUniforms(source: string): FragmentUniform[] {
   }
   return uniforms
 }
+
+/** Authored image samplers, excluding automatic and renderer-provided sampler inputs. */
+export function fragmentTextureSources(shader: Pick<FragmentShader, 'source' | 'uniforms'>) {
+  let uniforms: FragmentUniform[]
+  try {
+    uniforms = fragmentUniforms(shader.source)
+  } catch {
+    // Let shader validation report malformed sources without preventing a document from opening.
+    return []
+  }
+  return uniforms.flatMap((uniform) => {
+    if (uniform.type !== 'sampler2D' || uniform.automatic) return []
+    const url = shader.uniforms[uniform.name] ?? uniform.value
+    return typeof url === 'string' && url && !url.startsWith('pencil:')
+      ? [{ name: uniform.name, url }]
+      : []
+  })
+}

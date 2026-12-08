@@ -11,7 +11,12 @@ import {
 import { imageHeader, type ImageMimeType } from '@open-pencil/scene-graph/images'
 import { meshGradientSchema } from '@open-pencil/scene-graph/paints'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
-import { fragmentShaderOf, shaderOfPaint } from '@open-pencil/scene-graph/shaders'
+import {
+  fragmentShaderOf,
+  fragmentTextureSources,
+  shaderOfPaint,
+  type FragmentShader
+} from '@open-pencil/scene-graph/shaders'
 
 import { penBlendMode } from '../paints'
 import { projectMeshPoint } from '../paints/mesh-point'
@@ -138,13 +143,27 @@ function image(
   }
 }
 
+function writeShaderUniforms(graph: SceneGraph, shader: FragmentShader, imageURL?: ImageURL) {
+  if (!imageURL || !shader.textureImages) return shader.uniforms
+  const uniforms = { ...shader.uniforms }
+  for (const { name, url } of fragmentTextureSources(shader)) {
+    const hash = shader.textureImages[url]
+    const bytes = hash ? graph.images.get(hash) : undefined
+    const header = bytes && imageHeader(bytes)
+    if (!bytes || !header) continue
+    const output = imageURL(bytes, header.type, url)
+    if (output !== url) uniforms[name] = output
+  }
+  return uniforms
+}
+
 export function writePaints(
   graph: SceneGraph,
   fills: readonly Fill[],
   path: string,
   problem: PaintProblem,
   node?: Pick<SceneNode, 'pluginData'>,
-  imageURL = inlineImageURL
+  imageURL?: ImageURL
 ): PenPaint[] {
   return fills.flatMap<PenPaint>((fill, index) => {
     const at = `${path}/${index}`
@@ -159,7 +178,7 @@ export function writePaints(
         {
           type: 'shader',
           url: fragment.url,
-          uniforms: fragment.uniforms,
+          uniforms: writeShaderUniforms(graph, fragment, imageURL),
           opacity: fill.opacity,
           openPenSource: fragment.source,
           openPenShaderError: fragment.error,
@@ -177,7 +196,7 @@ export function writePaints(
       return paint ? [{ ...paint, ...common }] : []
     }
     if (fill.type === 'IMAGE') {
-      const paint = image(graph, fill, at, problem, imageURL)
+      const paint = image(graph, fill, at, problem, imageURL ?? inlineImageURL)
       return paint ? [{ ...paint, ...common }] : []
     }
     problem(at, `${fill.type} paints are not supported by this writer.`)

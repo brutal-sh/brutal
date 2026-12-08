@@ -10,12 +10,16 @@ import {
   withPenLibraries,
   type PenDocument,
   type PenOverride,
-  type PenReadOptions
+  type PenReadOptions,
+  type PenShaderPaint
 } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { computeImageHash, type ImageMimeType } from '@open-pencil/scene-graph/images'
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
-import { MAX_FRAGMENT_SOURCE_LENGTH } from '@open-pencil/scene-graph/shaders'
+import {
+  fragmentTextureSources,
+  MAX_FRAGMENT_SOURCE_LENGTH
+} from '@open-pencil/scene-graph/shaders'
 
 import { withTextShaper } from '#core/canvas/text/shape'
 import { getCanvasKit } from '#core/canvaskit'
@@ -36,7 +40,7 @@ import { loadDocumentFonts } from '#core/text/font/document/load'
 import { prepareGraphFonts } from '#core/text/prepare'
 
 import { loadPenIcons } from './icons'
-import { keepExistingPenImageLinks, readPenImageFile } from './image-files'
+import { keepExistingPenImageLinks, readPenImageFile, readPenShaderTexture } from './image-files'
 import { readPenLibraries, type PenLibraryReadInput } from './libraries'
 
 /**
@@ -92,6 +96,28 @@ async function loadPenShaders(
   return sources
 }
 
+async function loadPenShaderTextures(
+  samplerSources: readonly PenShaderPaint[],
+  shaders: ReadonlyMap<string, string>,
+  images: Map<string, Uint8Array>,
+  { signal, readAsset: read }: PenLibraryReadInput
+) {
+  const textureURLs = new Set(
+    samplerSources.flatMap((paint) =>
+      fragmentTextureSources({
+        source: shaders.get(paint.url) ?? paint.openPenSource ?? '',
+        uniforms: paint.uniforms ?? {}
+      }).map(({ url }) => url)
+    )
+  )
+  for (const url of textureURLs) {
+    signal?.throwIfAborted()
+    if (images.has(url)) continue
+    const bytes = await readPenShaderTexture(read, url)
+    if (bytes) images.set(url, bytes)
+  }
+}
+
 /** Materialize an already validated Pen document using the same layout and asset pipeline. */
 export async function readPenDocumentGraph(
   doc: PenDocument,
@@ -104,12 +130,14 @@ export async function readPenDocumentGraph(
   signal?.throwIfAborted()
   const combined = libraries ? withPenLibraries(linkedDesign, libraries) : linkedDesign
   assertPenCompatible(combined, libraries?.definitions.length)
-  const assets = penAssets(combined)
+  const samplerSources: PenShaderPaint[] = []
+  const assets = penAssets(combined, undefined, (paint) => samplerSources.push(paint))
   const [images, icons, shaders] = await Promise.all([
     loadPenImages(assets.images, input),
     loadPenIcons(assets.icons, context?.icons ?? defaultIcons),
     loadPenShaders(assets.shaders, input)
   ])
+  await loadPenShaderTextures(samplerSources, shaders, images, input)
   // A .pen file stores its layout intent, not the sizes and positions it implies.
   signal?.throwIfAborted()
   const options: PenReadOptions = {
