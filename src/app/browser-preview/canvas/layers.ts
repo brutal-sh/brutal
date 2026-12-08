@@ -400,14 +400,16 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
     ) => {
       if (disposed) throw new Error('The canvas browser closed.')
       const request = documentRequestId
+      const approvalIsCurrent = () =>
+        !disposed && documentAuthorized && request !== undefined && documentRequestId === request
       if (localDocument) {
         if (frame === 'attachment')
           throw new Error('Local HTML previews cannot be attached to chat.')
-        if (!documentAuthorized || !request) throw new Error('Open the local HTML preview first.')
+        if (!approvalIsCurrent()) throw new Error('Open the local HTML preview first.')
       }
       // A slow capture must never delay hiding or closing the native view.
       const bytes = await call('canvas_browser_frame', { frame })
-      if (localDocument && (disposed || documentRequestId !== request || !documentAuthorized))
+      if (localDocument && !approvalIsCurrent())
         throw new Error('The local HTML preview changed during capture.')
       return captureBytes(bytes)
     },
