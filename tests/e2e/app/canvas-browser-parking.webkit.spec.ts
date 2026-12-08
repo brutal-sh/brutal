@@ -12,7 +12,8 @@ const siblingAddress = new URL('/view-03.html', address).href
 test('keeps canvas browser wake available when the parked capture is rejected', async ({
   page
 }) => {
-  const { actions, allowParkedFallbackCapture, finishInitialLoad } = await openBrowserFixture(page)
+  const { actions, allowParkedFallbackCapture, finishInitialLoad, holdCanvasPlacement } =
+    await openBrowserFixture(page)
   finishInitialLoad()
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.evaluate(
@@ -131,9 +132,29 @@ test('keeps canvas browser wake available when the parked capture is rejected', 
     .toBe(1)
 
   const finalWakeStart = actions.length
-  await resume.click()
-  await expect(resume).toHaveCount(0)
-  await expect.poll(() => actions.slice(finalWakeStart)).toContainEqual(focusCommand)
+  const releasePlacement = holdCanvasPlacement()
+  const canvas = page.getByTestId('canvas-element')
+  try {
+    await resume.click()
+    await expect
+      .poll(() => actions.slice(finalWakeStart))
+      .toContainEqual({
+        command: 'canvas_browser_sync',
+        args: expect.objectContaining({ session, url: address, placement: expect.any(Object) })
+      })
+    await canvas.focus()
+    await expect(canvas).toBeFocused()
+  } finally {
+    releasePlacement()
+  }
+  await expect
+    .poll(() => actions.slice(finalWakeStart))
+    .toContainEqual({
+      command: 'canvas_browser_frame',
+      args: expect.objectContaining({ session, frame: 'backdrop' })
+    })
+  expect(actions.slice(finalWakeStart)).not.toContainEqual(focusCommand)
+  await expect(canvas).toBeFocused()
 
   await focusBrowserPair()
   await page.clock.fastForward(5_100)
@@ -147,7 +168,7 @@ test('keeps canvas browser wake available when the parked capture is rejected', 
   await expect(returnToCanvas).toBeVisible()
   const returnStart = actions.length
   await returnToCanvas.press('Enter')
-  await expect(page.getByTestId('canvas-element')).toBeFocused()
+  await expect(canvas).toBeFocused()
   await expect(resume).toHaveCount(0, { timeout: 1_500 })
   await expect
     .poll(() => actions.slice(returnStart))

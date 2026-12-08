@@ -289,7 +289,7 @@ let requested = 0
 let running = false
 let disposed = false
 let pickerAfterMenu = false
-let restoreBrowserFocus = false
+let pendingBrowserFocus: AbortController | null = null
 let stillRevision = 0
 watch([canAttachStill, () => store.state.currentPageId], () => stillRevision++, { flush: 'sync' })
 
@@ -318,19 +318,32 @@ async function attachBrowserStill() {
 
 watch(live, (opened) => {
   if (opened) return
-  restoreBrowserFocus = false
+  cancelPendingBrowserFocus()
   resetFocusParking()
 })
 
 watch(docked, (opened) => {
   // The sidebar already made this browser live. Return it without a second wake.
-  if (opened) resetFocusParking()
+  if (!opened) return
+  cancelPendingBrowserFocus()
+  resetFocusParking()
 })
+
+function cancelPendingBrowserFocus() {
+  pendingBrowserFocus?.abort()
+  pendingBrowserFocus = null
+}
 
 function wakeParkedBrowser() {
   if (!parkedAfterFocusSwitch.value) return
   autoFrameBrowserClick()
-  restoreBrowserFocus = true
+  cancelPendingBrowserFocus()
+  pendingBrowserFocus = new AbortController()
+  const options = { capture: true, signal: pendingBrowserFocus.signal }
+  // An interaction after Resume takes priority over the delayed native focus transfer.
+  document.addEventListener('focusin', cancelPendingBrowserFocus, options)
+  document.addEventListener('pointerdown', cancelPendingBrowserFocus, options)
+  window.addEventListener('blur', cancelPendingBrowserFocus, { signal: options.signal })
   focusedId.value = browser.id
   resetFocusParking()
 }
@@ -385,8 +398,8 @@ async function applyPlacement(placement: CanvasBrowserPlacement | null) {
   appliedPlacement.value = placement
   error.value = ''
   if (wasPlaced && !placement) refreshParkedStill()
-  if (placement && restoreBrowserFocus) {
-    restoreBrowserFocus = false
+  if (placement && pendingBrowserFocus) {
+    cancelPendingBrowserFocus()
     if (
       !presentationTarget &&
       !failed.value &&
@@ -418,6 +431,7 @@ function scheduleSync() {
       if (ownsPlacement() && revision === requested) await applyPlacement(placement)
     } catch (reason) {
       if (!disposed) {
+        cancelPendingBrowserFocus()
         pickerAfterMenu = false
         appliedPlacement.value = null
         error.value = String(reason)
@@ -619,6 +633,7 @@ function openPresentationHTML() {
 
 onScopeDispose(() => {
   disposed = true
+  cancelPendingBrowserFocus()
   cancelAnimationFrame(frame)
   drag.stop(browser.id)
   lease.release()
