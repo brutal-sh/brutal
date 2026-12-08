@@ -1,0 +1,1 @@
+- Opening a browser dock menu preserves the picked element without showing a selection error while the page is hidden.

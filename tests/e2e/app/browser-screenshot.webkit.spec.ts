@@ -11,6 +11,10 @@ import { expect, test } from '../fixtures'
 
 const captureScript = await readFile(repoPath('desktop/src/network/browser/screenshot.js'), 'utf8')
 const pickerScript = await readFile(repoPath('desktop/src/network/browser/picker.js'), 'utf8')
+const layoutScript = await readFile(
+  repoPath('desktop/src/network/browser/picker-layout.js'),
+  'utf8'
+)
 const fixture = `<!doctype html><title>Screenshot fixture</title><style>
 html{scroll-behavior:smooth;scroll-snap-type:y proximity}body{margin:0;width:900px;height:2400px}
 header{position:fixed;top:0;left:0;width:100%;height:30px;background:red;visibility:visible!important}
@@ -24,7 +28,7 @@ test.beforeEach(async ({ page }) => {
   )
   await page.goto('/capture-fixture')
   await page.addScriptTag({ content: captureScript })
-  await page.addScriptTag({ content: pickerScript })
+  await page.addScriptTag({ content: `${pickerScript}\n${layoutScript}` })
 })
 
 interface CaptureState {
@@ -119,7 +123,9 @@ test('selected capture finds offscreen page bounds and refuses a removed target 
   page
 }) => {
   const id = randomUUID()
-  await page.evaluate(`controlPicker(${JSON.stringify({ requestId: id, action: 'start' })})`)
+  await page.evaluate(
+    `controlPicker(${JSON.stringify({ requestId: id, action: 'start' })}, pickerLayoutGaps)`
+  )
   await page.getByText('Offscreen selection', { exact: true }).click()
   await page.evaluate(() => scrollTo({ left: 0, top: 0, behavior: 'instant' }))
   try {
@@ -160,7 +166,9 @@ test('fractional selected edges cover whole CSS pixels without a subpixel final 
       'body{height:4000px}#target{left:40.25px;top:1800.25px;width:200.25px;height:1200.25px}'
   })
   const id = randomUUID()
-  await page.evaluate(`controlPicker(${JSON.stringify({ requestId: id, action: 'start' })})`)
+  await page.evaluate(
+    `controlPicker(${JSON.stringify({ requestId: id, action: 'start' })}, pickerLayoutGaps)`
+  )
   await page.getByText('Offscreen selection', { exact: true }).click()
   try {
     const state = await command(page, id, 'prepare', { scope: 'selected' })

@@ -4,6 +4,7 @@ import type { invoke } from '@tauri-apps/api/core'
 
 import { createBrowserPreviewController } from '@/app/browser-preview/controller'
 import { createBrowserPreviewNative } from '@/app/browser-preview/native'
+import { createBrowserPickerController } from '@/app/browser-preview/picker/controller'
 import { PREVIEW_PRESETS } from '@/app/browser-preview/schema'
 import { createDeferred } from '@/app/runtime/deferred'
 
@@ -150,7 +151,7 @@ test('the native bridge retains exact authorized file identity for imports and p
   try {
     await bridge.native.open(url, PREVIEW_PRESETS[0])
     expect((await bridge.native.extract(url)).url).toBe(url)
-    expect((await bridge.picker(url, 'start')).url).toBe(url)
+    expect((await bridge.picker(url, 'start'))?.url).toBe(url)
     responseURL = 'file:///design/another.html'
     await expect(bridge.native.extract(url)).rejects.toThrow()
     await expect(bridge.picker(url, 'read')).rejects.toThrow()
@@ -159,7 +160,7 @@ test('the native bridge retains exact authorized file identity for imports and p
   }
 })
 
-test('an owned hidden page can provide an overlay frame but cannot capture or clear site data', async () => {
+test('a dock overlay pauses picker reads and keeps the selected element', async () => {
   let visible = true
   const png = await Bun.file(testPath('fixtures/vectorize/python_logo.png')).arrayBuffer()
   const status = {
@@ -170,8 +171,27 @@ test('an owned hidden page can provide an overlay frame but cannot capture or cl
     captureAvailable: true
   }
   const commands: string[] = []
-  const callNative: typeof invoke = async <T>(command: string): Promise<T> => {
+  const selection = {
+    tag: 'section',
+    id: 'target',
+    classes: '',
+    styles: {},
+    box: { x: 8, y: 8, width: 120, height: 36 },
+    path: [{ tag: 'section', id: 'target' }]
+  }
+  const callNative: typeof invoke = async <T>(
+    command: string,
+    args?: Parameters<typeof invoke>[1]
+  ): Promise<T> => {
     commands.push(command)
+    if (command === 'browser_preview_picker' && args && 'requestId' in args)
+      return {
+        requestId: args.requestId,
+        url: status.url,
+        picking: false,
+        pick: selection,
+        action: null
+      } as T
     return (command === 'browser_preview_backdrop' ? png : status) as T
   }
   const bridge = createBrowserPreviewNative(
@@ -187,11 +207,33 @@ test('an owned hidden page can provide an overlay frame but cannot capture or cl
   )
   await expect(bridge.native.backdrop(status.url)).rejects.toThrow()
   await bridge.native.open(status.url, PREVIEW_PRESETS[0])
+  const picker = createBrowserPickerController(
+    bridge.picker,
+    () => status.url,
+    () => false,
+    () => undefined
+  )
+  await picker.start()
+  const original = picker.state.value
+  expect(original?.pick?.id).toBe('target')
+  const queuedRead = picker.refresh()
   visible = false
+  await queuedRead
+  await picker.refresh()
+  expect(picker.error.value).toBe('')
+  expect(picker.state.value).toBe(original)
   expect(await bridge.native.backdrop(status.url)).toEqual(new Uint8Array(png))
   await expect(bridge.native.capture(status.url)).rejects.toThrow()
   await expect(bridge.native.clearSiteData(status.url)).rejects.toThrow()
-  expect(commands).toEqual(['browser_preview_open', 'browser_preview_backdrop'])
+  expect(commands).toEqual([
+    'browser_preview_open',
+    'browser_preview_picker',
+    'browser_preview_backdrop'
+  ])
+  visible = true
+  await picker.refresh()
+  expect(commands.at(-1)).toBe('browser_preview_picker')
+  expect(picker.state.value?.pick?.id).toBe('target')
   await bridge.dispose()
   await expect(bridge.native.backdrop(status.url)).rejects.toThrow()
 })

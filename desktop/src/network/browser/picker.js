@@ -1,5 +1,5 @@
 // Own page-side picker. It has no app IPC, filesystem or network access.
-function controlPicker(command) {
+function controlPicker(command, layoutGaps) {
   const key = '__openPenElementPicker'
   let picker = window[key]
   if (command.action === 'start' && !picker) {
@@ -7,12 +7,38 @@ function controlPicker(command) {
     host.setAttribute('data-open-pen-picker', '')
     host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647'
     const shadow = host.attachShadow({ mode: 'closed' })
+    const boxModel = document.createElement('div')
+    boxModel.setAttribute('aria-hidden', 'true')
+    boxModel.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;display:none'
+    const band = color => {
+      const element = document.createElement('div')
+      element.style.cssText = `position:absolute;box-sizing:border-box;border-style:solid;border-color:${color}`
+      boxModel.append(element)
+      return element
+    }
+    const marginBand = band('rgba(245,158,11,.34)')
+    const borderBand = band('rgba(167,139,250,.48)')
+    const paddingBand = band('rgba(45,212,191,.35)')
+    paddingBand.style.background = 'rgba(61,153,255,.16) padding-box'
+    const layoutBands = []
+    const sideNames = ['top', 'right', 'bottom', 'left']
+    const badgeHeight = 14
+    const paddingBadges = sideNames.map(() => {
+      const badge = document.createElement('span')
+      badge.style.cssText = `position:absolute;box-sizing:border-box;display:none;height:${badgeHeight}px;transform:translate(-50%,-50%);border-radius:3px;background:#153e37;color:#f2fffc;text-align:center;white-space:nowrap;font:10px/${badgeHeight}px ui-monospace,monospace`
+      boxModel.append(badge)
+      return badge
+    })
     const outline = document.createElement('div')
     outline.style.cssText = 'position:absolute;display:none;box-sizing:border-box;pointer-events:none;background:rgba(61,153,255,.1);outline:1px solid #3D99FF;outline-offset:-1px'
-    const label = document.createElement('span')
-    label.style.cssText = 'position:absolute;left:0;bottom:100%;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:4px;padding:2px 4px;background:#3D99FF;color:white;font:12px/1 Inter,system-ui,sans-serif'
+    const label = document.createElement('div')
+    label.style.cssText = 'position:absolute;box-sizing:border-box;width:max-content;overflow-wrap:anywhere;border-radius:4px;padding:2px 5px;background:#245caa;color:white;font:11px/14px Inter,system-ui,sans-serif'
+    const labelTitle = document.createElement('div')
+    const labelPadding = document.createElement('div')
+    const labelLayout = document.createElement('div')
+    label.append(labelTitle, labelPadding, labelLayout)
     outline.append(label)
-    shadow.append(outline)
+    shadow.append(boxModel, outline)
     document.documentElement.append(host)
     const documents = new Map()
     let picking = true
@@ -59,6 +85,13 @@ function controlPicker(command) {
       const bottom = Math.min(a.y + a.height, b.y + b.height)
       return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) }
     }
+    function hasUnscaledGeometry(style) {
+      return ['', '1', 'normal'].includes(style.getPropertyValue('zoom')) &&
+        ['transform', 'translate', 'rotate', 'scale', 'perspective'].every(property => {
+          const value = style.getPropertyValue(property)
+          return !value || value === 'none'
+        })
+    }
     function viewport(owner, depth = 0) {
       if (owner === document) return { x: 0, y: 0, clip: null }
       if (depth >= 64) return null
@@ -68,12 +101,7 @@ function controlPicker(command) {
       if (!parent) return null
       const view = frame.ownerDocument.defaultView
       for (let ancestor = frame; ancestor; ancestor = composedParent(ancestor)) {
-        const style = view.getComputedStyle(ancestor)
-        if (!['', '1', 'normal'].includes(style.getPropertyValue('zoom')) ||
-          ['transform', 'translate', 'rotate', 'scale', 'perspective'].some(property => {
-            const value = style.getPropertyValue(property)
-            return value && value !== 'none'
-          })) return null
+        if (!hasUnscaledGeometry(view.getComputedStyle(ancestor))) return null
       }
       const rect = frame.getBoundingClientRect()
       const style = view.getComputedStyle(frame)
@@ -82,12 +110,15 @@ function controlPicker(command) {
       const bounds = { x, y, width: owner.defaultView.innerWidth, height: owner.defaultView.innerHeight }
       return { x, y, clip: parent.clip ? intersect(bounds, parent.clip) : bounds }
     }
-    function pickBounds(element) {
+    function projectedBox(element) {
       const view = viewport(element.ownerDocument)
       if (!view) return null
       const { x, y, width, height } = element.getBoundingClientRect()
       const bounds = { x: x + view.x, y: y + view.y, width, height }
-      return view.clip ? intersect(bounds, view.clip) : bounds
+      return { bounds, clip: view.clip, visible: view.clip ? intersect(bounds, view.clip) : bounds }
+    }
+    function pickBounds(element) {
+      return projectedBox(element)?.visible ?? null
     }
     const valid = element => element?.nodeType === Node.ELEMENT_NODE && element.isConnected &&
       element !== host && !host.contains(element) &&
@@ -156,6 +187,103 @@ function controlPicker(command) {
       }
       return frameSelectors.length ? { selector, frameSelectors } : { selector }
     }
+    function boxSides(style, property, suffix = '') {
+      return sideNames.map(side => {
+        const value = style.getPropertyValue(`${property}-${side}${suffix}`)
+        return value.endsWith('px') ? Math.max(0, parseFloat(value) || 0) : 0
+      })
+    }
+    function insetBox(box, [top, right, bottom, left]) {
+      return {
+        x: box.x + left, y: box.y + top,
+        width: Math.max(0, box.width - left - right),
+        height: Math.max(0, box.height - top - bottom)
+      }
+    }
+    function placeBand(element, box, clip) {
+      Object.assign(element.style, {
+        left: `${box.x - clip.x}px`, top: `${box.y - clip.y}px`,
+        width: `${box.width}px`, height: `${box.height}px`
+      })
+    }
+    function paintBand(element, box, sides, clip) {
+      placeBand(element, box, clip)
+      element.style.borderWidth = sides.map(size => `${size}px`).join(' ')
+    }
+    function drawLayoutBands(regions, clip) {
+      for (const [index, box] of regions.entries()) {
+        if (!layoutBands[index]) {
+          const element = document.createElement('div')
+          element.style.cssText = 'position:absolute;background:repeating-linear-gradient(135deg,rgba(244,114,182,.47) 0 2px,rgba(244,114,182,.22) 2px 6px)'
+          boxModel.append(element)
+          layoutBands.push(element)
+        }
+        const element = layoutBands[index]
+        element.style.display = 'block'
+        placeBand(element, box, clip)
+      }
+      for (const element of layoutBands.slice(regions.length)) element.style.display = 'none'
+    }
+    const measurement = value => String(Number(value.toFixed(2)))
+    function drawPaddingBadges(box, padding, clip, avoidTop) {
+      const [top, right, bottom, left] = padding
+      const middleHeight = Math.max(0, box.height - top - bottom)
+      const regions = [
+        { x: box.x, y: box.y, width: box.width, height: top },
+        { x: box.x + box.width - right, y: box.y + top, width: right, height: middleHeight },
+        { x: box.x, y: box.y + box.height - bottom, width: box.width, height: bottom },
+        { x: box.x, y: box.y + top, width: left, height: middleHeight }
+      ]
+      let allFit = true
+      for (const [index, badge] of paddingBadges.entries()) {
+        const value = padding[index]
+        const text = measurement(value)
+        const width = text.length * 7 + 6
+        const region = intersect(regions[index], clip)
+        const fits = !avoidTop && region.width >= width + 2 && region.height >= badgeHeight + 2
+        badge.style.display = value > 0 && fits ? 'block' : 'none'
+        if (value <= 0) continue
+        if (!fits) { allFit = false; continue }
+        badge.textContent = text
+        Object.assign(badge.style, {
+          left: `${region.x - clip.x + region.width / 2}px`,
+          top: `${region.y - clip.y + region.height / 2}px`, width: `${width}px`
+        })
+      }
+      return allFit
+    }
+    function drawBoxModel(target, bounds, clip, visibleTop) {
+      boxModel.style.display = 'none'
+      if (!(target instanceof target.ownerDocument.defaultView.HTMLElement) ||
+        target.getClientRects().length !== 1) return null
+      const view = target.ownerDocument.defaultView
+      const style = view.getComputedStyle(target)
+      if (style.display === 'inline') return null
+      for (let ancestor = target; ancestor; ancestor = composedParent(ancestor)) {
+        if (!hasUnscaledGeometry(ancestor === target ? style : view.getComputedStyle(ancestor))) return null
+      }
+      const margin = boxSides(style, 'margin')
+      const border = boxSides(style, 'border', '-width')
+      const padding = boxSides(style, 'padding')
+      const windowBounds = { x: 0, y: 0, width: innerWidth, height: innerHeight }
+      const viewportBounds = clip ? intersect(clip, windowBounds) : windowBounds
+      const paddingBox = insetBox(bounds, border)
+      paintBand(marginBand, insetBox(bounds, margin.map(size => -size)), margin, viewportBounds)
+      paintBand(borderBand, bounds, border, viewportBounds)
+      paintBand(paddingBand, paddingBox, padding, viewportBounds)
+      const layout = layoutGaps(target, style, bounds, hasUnscaledGeometry)
+      drawLayoutBands(layout.regions, viewportBounds)
+      const labelInside = visibleTop < (layout.summary ? 60 : 34)
+      const allBadgesFit = drawPaddingBadges(paddingBox, padding, viewportBounds, labelInside)
+      Object.assign(boxModel.style, {
+        left: `${viewportBounds.x}px`, top: `${viewportBounds.y}px`,
+        width: `${viewportBounds.width}px`, height: `${viewportBounds.height}px`, display: 'block'
+      })
+      return {
+        labelInside, layout: layout.summary,
+        summary: allBadgesFit ? '' : `Padding ${padding.map(measurement).join(' / ')} px`
+      }
+    }
     function draw() {
       const picked = dragScope ? pickedForDrag : selected
       const target = hovered?.isConnected ? hovered : picked?.isConnected ? picked : null
@@ -165,19 +293,32 @@ function controlPicker(command) {
         if (cursor.textContent !== cursorStyle) cursor.textContent = cursorStyle
       }
       host.style.display = suspended ? 'none' : 'block'
-      const rect = target && pickBounds(target)
+      const geometry = target && projectedBox(target)
+      const rect = geometry?.visible
       if (!rect?.width || !rect.height) {
+        boxModel.style.display = 'none'
         outline.style.display = 'none'
         return
       }
+      const box = drawBoxModel(target, geometry.bounds, geometry.clip, rect.y)
+      const labelInside = box?.labelInside ?? rect.y < 34
       Object.assign(outline.style, {
         display: 'block', left: `${rect.x}px`, top: `${rect.y}px`,
         width: `${rect.width}px`, height: `${rect.height}px`,
+        backgroundColor: box ? 'transparent' : 'rgba(61,153,255,.1)',
         outlineWidth: target === picked ? '1px' : '2px'
       })
-      label.textContent = tag(target)
-      label.style.bottom = rect.top < 18 ? 'auto' : '100%'
-      label.style.top = rect.top < 18 ? '0' : 'auto'
+      const dimensions = `${Math.round(geometry.bounds.width)} × ${Math.round(geometry.bounds.height)}`
+      const labelWidth = Math.min(innerWidth, box?.layout ? 240 : box?.summary ? 198 : 144)
+      labelTitle.textContent = `${tag(target)} · ${dimensions}`
+      labelPadding.textContent = box?.summary ?? ''
+      labelLayout.textContent = box?.layout ?? ''
+      Object.assign(label.style, {
+        left: `${Math.min(Math.max(0, rect.x), innerWidth - labelWidth) - rect.x}px`,
+        maxWidth: `${labelWidth}px`,
+        bottom: labelInside ? 'auto' : '100%',
+        top: labelInside ? `${Math.max(0, -rect.y)}px` : 'auto'
+      })
     }
     function select(element) {
       if (!valid(element)) return

@@ -1,6 +1,7 @@
 use super::extract;
 
 const SCRIPT: &str = include_str!("picker.js");
+const LAYOUT: &str = include_str!("picker-layout.js");
 
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -35,7 +36,11 @@ pub(super) async fn update_scoped(
         "requestId": request_id, "action": action, "index": index, "dragToken": drag_token
     }))
     .map_err(|e| e.to_string())?;
-    let script = format!("({SCRIPT})({argument})");
+    let script = if matches!(action, PickerAction::Start) {
+        format!("({SCRIPT})({argument}, ({LAYOUT}))")
+    } else {
+        format!("({SCRIPT})({argument})")
+    };
     if drag_token.is_some() {
         extract::evaluate_drag(view, script, request_id).await
     } else {

@@ -10,8 +10,13 @@ export default {
       'h-6 shrink-0 rounded px-1.5 py-0 text-[11px] font-normal text-primary data-[active=true]:bg-accent data-[active=true]:font-medium data-[active=true]:text-on-accent data-[active=true]:no-underline'
     ],
     chevron: 'size-3 shrink-0 text-muted',
-    styles:
-      'scrollbar-none flex shrink-0 items-center gap-1.5 overflow-x-auto border-t border-menu-border px-2 py-1.5',
+    selection: 'min-w-0 shrink-0 border-t border-menu-border',
+    styles: 'scrollbar-none flex items-center gap-1.5 overflow-x-auto px-2 py-1.5',
+    spacing: 'space-y-1 px-2 pb-2',
+    spacingGroup: 'flex min-w-0 flex-wrap items-baseline gap-x-1.5',
+    spacingLabel: 'min-w-14 justify-start px-1 text-[11px] font-medium',
+    spacingValues: 'flex min-w-0 flex-wrap items-center gap-x-1',
+    spacingValue: 'h-6 px-1 text-[11px] font-normal tabular-nums capitalize',
     group: 'flex shrink-0 items-center gap-0.5',
     value:
       'h-5 shrink-0 rounded px-0.5 py-0 text-[11px] font-normal hover:bg-accent/15 hover:text-accent disabled:opacity-40',

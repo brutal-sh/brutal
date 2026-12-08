@@ -258,6 +258,8 @@ export function createBrowserPreviewNative(
   }
   const picker: BrowserPickerNative = (url, action, index) =>
     enqueue(async () => {
+      // The dock can yield its surface to a menu while this passive read is queued.
+      if (action === 'read' && isCurrent() && isOpen() && viewport() === null) return null
       requireBounds()
       if (!isOpen()) throw new Error('Open a page before selecting an element.')
       const requestId = crypto.randomUUID()
