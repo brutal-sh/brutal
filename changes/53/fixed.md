@@ -1,0 +1,1 @@
+- Chat history names missing source documents and offers a way to reopen or locate them while keeping the transcript visible.

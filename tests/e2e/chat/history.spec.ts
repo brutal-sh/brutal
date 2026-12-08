@@ -85,6 +85,36 @@ test('saved transcripts remain readable after reload without provider setup', as
   await expect(chat.assistantMessage()).toBeVisible()
 })
 
+test('a saved conversation can return to its open source document', async ({
+  configuredChat: chat,
+  page
+}) => {
+  const tabs = page.locator('[data-slot="document-tab-scroller"]').getByRole('tab')
+  const source = tabs.first()
+  await chat.submit('Source document conversation')
+  await expect(chat.assistantMessage()).toBeVisible()
+
+  await page.getByRole('button', { name: 'New design', exact: true }).click()
+  const current = tabs.nth(1)
+  await expect(current).toHaveAttribute('aria-selected', 'true')
+  await expect(chat.input).toBeVisible()
+  await chat.input.fill('Current document draft')
+  await page.getByRole('button', { name: 'Chat history', exact: true }).click()
+  await page.getByRole('button', { name: 'All documents', exact: true }).click()
+  await page.getByRole('button', { name: /^Source document conversation/ }).click()
+
+  await expect(current).toHaveAttribute('aria-selected', 'true')
+  await expect(chat.userMessage()).toContainText('Source document conversation')
+  await expect(chat.input).toBeHidden()
+  await page.getByRole('button', { name: 'Open source document', exact: true }).click()
+
+  await expect(source).toHaveAttribute('aria-selected', 'true')
+  await expect(chat.userMessage()).toContainText('Source document conversation')
+  await expect(chat.input).toBeVisible()
+  await current.click()
+  await expect(chat.input).toHaveText('Current document draft')
+})
+
 test('switching running direct chats retains both replies and stops only the selected chat', async ({
   configuredChat: chat,
   page
