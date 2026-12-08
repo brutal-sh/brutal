@@ -1,0 +1,1 @@
+- Select and import browser elements with the keyboard from the Browser View toolbar.
