@@ -404,6 +404,19 @@ impl CanvasBrowserFrame {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) fn canvas_frame_document_grant(
+    owners: &document_html::CanvasDocumentHtml,
+    label: &str,
+    url: &Url,
+    frame: CanvasBrowserFrame,
+) -> Option<String> {
+    if url.scheme() != document_html::SCHEME || matches!(frame, CanvasBrowserFrame::Attachment) {
+        return None;
+    }
+    owners.get(label)?.navigation_owner(url)
+}
+
 /// Read a small still from the existing child without blocking its placement queue.
 #[tauri::command]
 pub async fn canvas_browser_frame(
@@ -421,12 +434,32 @@ pub async fn canvas_browser_frame(
     };
     let view = app
         .get_webview(&session_label(&session)?)
+        .filter(|view| view.window().label() == webview.window().label())
         .ok_or("Open the browser on the canvas first.")?;
     let location = page_url::read(&view).await?;
     let url = location
         .url
-        .filter(|url| !location.loading && matches!(url.scheme(), "http" | "https"))
+        .filter(|_| !location.loading)
         .ok_or("Wait for the canvas browser to finish loading.")?;
+    let web_page = matches!(url.scheme(), "http" | "https");
+    #[cfg(target_os = "macos")]
+    let authorized_document = || {
+        canvas_frame_document_grant(
+            &app.state::<document_html::CanvasDocumentHtml>(),
+            view.label(),
+            &url,
+            frame,
+        )
+    };
+    #[cfg(target_os = "macos")]
+    let document_grant = authorized_document();
+    #[cfg(target_os = "macos")]
+    let capture_allowed = web_page || document_grant.is_some();
+    #[cfg(not(target_os = "macos"))]
+    let capture_allowed = web_page;
+    if !capture_allowed {
+        return Err("The current canvas browser page cannot be captured.".into());
+    }
     const CHANGED: &str = "The canvas browser changed during capture.";
     #[cfg(target_os = "macos")]
     let page = canvas_navigation::source_page(&view, url.to_string())
@@ -437,7 +470,7 @@ pub async fn canvas_browser_frame(
         None => frame.acquire(&CAPTURES).await?,
     };
     #[cfg(target_os = "macos")]
-    if !page.is_current() {
+    if !page.is_current() || (document_grant.is_some() && authorized_document() != document_grant) {
         return Err(CHANGED.into());
     }
     let bounds = viewport::bounds(&view)
@@ -460,7 +493,7 @@ pub async fn canvas_browser_frame(
         return Err(CHANGED.into());
     }
     #[cfg(target_os = "macos")]
-    if !page.is_current() {
+    if !page.is_current() || (document_grant.is_some() && authorized_document() != document_grant) {
         return Err(CHANGED.into());
     }
     Ok(tauri::ipc::Response::new(bytes))

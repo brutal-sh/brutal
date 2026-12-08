@@ -16,6 +16,40 @@ const placement = {
   viewport: { width: 430, height: 300 }
 }
 
+test('local canvas stills expire with the owning folder approval', async () => {
+  const pending = createDeferred<ArrayBuffer>()
+  const captures: unknown[] = []
+  const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+  const callNative: typeof invoke = async <T>(
+    command: string,
+    args?: Parameters<typeof invoke>[1]
+  ): Promise<T> => {
+    if (command === 'browser_preview_choose_document_html') return true as T
+    if (command === 'canvas_browser_frame') {
+      captures.push(args)
+      return (captures.length === 4 ? await pending.promise : png.buffer) as T
+    }
+    return undefined as T
+  }
+  const session = createCanvasBrowserSession(address, callNative)
+  await expect(session.captureFrame()).rejects.toThrow()
+  expect(captures).toEqual([])
+  expect(await session.authorizeDocumentHTML('/owned/View.pen', () => true)).toBe(true)
+  await session.sync(placement)
+  await expect(session.captureFrame('attachment')).rejects.toThrow()
+  for (const frame of ['backdrop', 'parked', 'parked-fallback'] as const) {
+    expect(await session.captureFrame(frame)).toEqual(png)
+    expect(captures.at(-1)).toMatchObject({ frame, session: expect.any(String) })
+  }
+  const outdated = session.captureFrame('parked').catch((error: unknown) => error)
+  expect(captures).toHaveLength(4)
+  await session.closeDocumentHTML()
+  pending.resolve(png.buffer)
+  expect(await outdated).toBeInstanceOf(Error)
+  await expect(session.captureFrame('parked')).rejects.toThrow()
+  expect(captures).toHaveLength(4)
+})
+
 test('canvas consent is fresh after reopen and waits for serialized native close', async () => {
   const firstConsent = createDeferred<boolean>()
   const firstChooser = createDeferred<undefined>()

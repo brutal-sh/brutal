@@ -1,0 +1,1 @@
+- Approved local HTML previews keep an image on the canvas when parked and resume on the same page.
