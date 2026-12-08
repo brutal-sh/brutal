@@ -146,7 +146,8 @@ fn remember_browser_press(event: &NSEvent) {
         input.pressed_browser = target.and_then(|target| {
             input.children.iter().find_map(|child| {
                 let view = child.view.load()?;
-                (child.drag.is_none() && inside_browser(&target, &view)).then(|| Weak::new(&view))
+                (child.drag.is_none() && inside_browser(&target, &view))
+                    .then(|| Weak::<WKWebView>::new(&view))
             })
         });
     });
