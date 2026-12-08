@@ -6,7 +6,7 @@ export type BrowserPickerNative = (
   url: string,
   action: BrowserPickerAction,
   index?: number
-) => Promise<BrowserPickerState>
+) => Promise<BrowserPickerState | null>
 
 export function createBrowserPickerController(
   native: BrowserPickerNative,
@@ -37,7 +37,7 @@ export function createBrowserPickerController(
     if (action !== 'read') error.value = ''
     try {
       const result = await native(target, action, index)
-      if (target !== url() || started !== revision) return null
+      if (!result || target !== url() || started !== revision) return null
       error.value = ''
       state.value = result
       if (result.action) perform(result.action)

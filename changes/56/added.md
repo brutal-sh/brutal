@@ -1,2 +1,2 @@
 - The desktop browser picker shows element dimensions, highlights content, padding, border, and margin, labels each padding edge where space allows, and marks measurable flex and grid gaps.
-- The browser picker copies individual padding and margin edges from a compact Spacing control, including zero, fractional, and negative values.
+- The browser picker copies individual padding and margin edges from a compact, keyboard-navigable Spacing control, including zero, fractional, and negative values.

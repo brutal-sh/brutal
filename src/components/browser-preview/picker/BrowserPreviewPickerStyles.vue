@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useClipboard } from '@vueuse/core'
+import { ToolbarButton, ToolbarRoot } from 'reka-ui'
 import { tv } from 'tailwind-variants'
-import { computed, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import IconOpacity from '~icons/lucide/blend'
 import IconShadow from '~icons/lucide/layers'
 import IconPosition from '~icons/lucide/locate'
@@ -35,6 +36,28 @@ const groups = computed(() => (pick.value ? browserSelectionStyles(pick.value) :
 const spacing = computed(() => (pick.value ? browserSelectionSpacing(pick.value.styles) : []))
 const spacingOpen = ref(false)
 const spacingId = useId()
+const spacingTriggerId = useId()
+async function enterSpacing() {
+  spacingOpen.value = true
+  await nextTick()
+  document
+    .getElementById(spacingId)
+    ?.querySelector<HTMLButtonElement>('[data-spacing-edge]')
+    ?.focus({ preventScroll: true })
+}
+function closeSpacing() {
+  spacingOpen.value = false
+  document.getElementById(spacingTriggerId)?.focus({ preventScroll: true })
+}
+function toggleSpacing(event: MouseEvent) {
+  if (spacingOpen.value) closeSpacing()
+  else if (event.detail === 0) void enterSpacing()
+  else {
+    spacingOpen.value = true
+    if (event.currentTarget instanceof HTMLButtonElement)
+      event.currentTarget.focus({ preventScroll: true })
+  }
+}
 watch(
   () => spacing.value.length > 0,
   (available) => {
@@ -69,10 +92,12 @@ async function copyValue(value: string, label: string) {
     <div role="toolbar" aria-label="Style actions" :class="ui.styles()">
       <AppButton
         v-if="spacing.length"
+        :id="spacingTriggerId"
         :class="ui.value()"
         :aria-expanded="spacingOpen"
         :aria-controls="spacingId"
-        @click="spacingOpen = !spacingOpen"
+        @click="toggleSpacing"
+        @keydown.down.prevent="enterSpacing"
         >Spacing</AppButton
       >
       <AppButton
@@ -119,7 +144,13 @@ async function copyValue(value: string, label: string) {
         </template>
       </div>
     </div>
-    <div :id="spacingId" v-show="spacingOpen" :class="ui.spacing()">
+    <ToolbarRoot
+      v-show="spacingOpen"
+      :id="spacingId"
+      aria-label="Spacing values"
+      :class="ui.spacing()"
+      @keydown.esc.stop.prevent="closeSpacing"
+    >
       <div
         v-for="group in spacing"
         :key="group.label"
@@ -128,25 +159,28 @@ async function copyValue(value: string, label: string) {
         :class="ui.spacingGroup()"
       >
         <Tip v-if="group.shorthand" as-child :label="`Copy ${group.label.toLowerCase()}`">
-          <AppButton
-            :class="ui.spacingLabel()"
-            :aria-label="`Copy ${group.label.toLowerCase()}`"
-            @click="copyValue(group.shorthand, group.label)"
-            >{{ group.label }}</AppButton
-          >
+          <ToolbarButton as-child>
+            <AppButton
+              :class="ui.spacingLabel()"
+              :aria-label="`Copy ${group.label.toLowerCase()}`"
+              @click="copyValue(group.shorthand, group.label)"
+              >{{ group.label }}</AppButton
+            >
+          </ToolbarButton>
         </Tip>
         <span v-else :class="ui.spacingLabel()">{{ group.label }}</span>
         <div :class="ui.spacingValues()">
-          <AppButton
-            v-for="value in group.values"
-            :key="value.label"
-            :class="ui.spacingValue()"
-            :aria-label="`Copy ${value.label}, ${value.text}`"
-            @click="copyValue(value.text, value.label)"
-            >{{ value.side }} {{ value.display }}</AppButton
-          >
+          <ToolbarButton v-for="value in group.values" :key="value.label" as-child>
+            <AppButton
+              data-spacing-edge
+              :class="ui.spacingValue()"
+              :aria-label="`Copy ${value.label}, ${value.text}`"
+              @click="copyValue(value.text, value.label)"
+              >{{ value.side }} {{ value.display }}</AppButton
+            >
+          </ToolbarButton>
         </div>
       </div>
-    </div>
+    </ToolbarRoot>
   </section>
 </template>
