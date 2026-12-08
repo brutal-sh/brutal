@@ -2,6 +2,8 @@ use std::{fs, path::Path};
 
 use tempfile::Builder;
 
+use crate::network::browser::canvas::{canvas_frame_document_grant, CanvasBrowserFrame};
+
 use super::*;
 
 const FIRST: &str = "11111111-2222-4333-8444-555555555555";
@@ -58,6 +60,24 @@ fn canvas_owners_keep_relative_links_inside_each_approved_folder() {
     let target = owner.approved_target(detail_address).unwrap().unwrap();
     assert_eq!(owner.address(&target).as_deref(), Some(detail_address));
     assert_eq!(owner.navigation_owner(&target).as_deref(), Some(FIRST));
+    for frame in [
+        CanvasBrowserFrame::Backdrop,
+        CanvasBrowserFrame::Parked,
+        CanvasBrowserFrame::ParkedFallback,
+    ] {
+        assert_eq!(
+            canvas_frame_document_grant(&canvas, "canvas-a", &target, frame).as_deref(),
+            Some(FIRST)
+        );
+        assert!(canvas_frame_document_grant(&canvas, "canvas-b", &target, frame).is_none());
+    }
+    assert!(canvas_frame_document_grant(
+        &canvas,
+        "canvas-a",
+        &target,
+        CanvasBrowserFrame::Attachment,
+    )
+    .is_none());
     for outside in [
         "./unselected/denied.html",
         "./site/%2e%2e/unselected/denied.html",
@@ -84,6 +104,10 @@ fn canvas_owners_keep_relative_links_inside_each_approved_folder() {
     );
     canvas.close("canvas-a");
     assert!(canvas.target("canvas-a", FIRST, ADDRESS).is_err());
+    assert!(
+        canvas_frame_document_grant(&canvas, "canvas-a", &target, CanvasBrowserFrame::Parked,)
+            .is_none()
+    );
     assert!(owner.approved_target(detail_address).is_err());
     assert!(first
         .grant
