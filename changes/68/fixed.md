@@ -1,0 +1,1 @@
+- Switching pages during a pan keeps the destination page’s camera in place.
