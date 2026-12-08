@@ -152,6 +152,7 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
   let worktreeRoot: string | undefined
   const localDocument = isDocumentRelativeBrowserAddress(url)
   let documentRequestId: string | undefined
+  let pendingDocumentNavigation: string | undefined
   let documentAuthorized = false
   let appliedPosition: CanvasBrowserPosition | undefined = null
   function enqueue<Result>(operation: () => Promise<Result>) {
@@ -170,7 +171,14 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
     )
   }
 
+  function cancelDocumentHTMLNavigation() {
+    const request = pendingDocumentNavigation
+    pendingDocumentNavigation = undefined
+    return request ? discard(request) : Promise.resolve()
+  }
+
   function revokeDocumentHTML() {
+    void cancelDocumentHTMLNavigation()
     const request = documentRequestId
     documentRequestId = undefined
     documentAuthorized = false
@@ -280,7 +288,46 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
     },
     navigate(url: string) {
       if (disposed) return Promise.reject(new Error('The canvas browser closed.'))
-      return enqueue(() => call('canvas_browser_navigate', { url }))
+      return enqueue(async () => {
+        if ((await call('canvas_browser_navigate', { url })) === false)
+          throw new Error('Choose the new folder from the browser sidebar.')
+      })
+    },
+    cancelDocumentHTMLNavigation,
+    async navigateDocumentHTML(document: string, address: string, isCurrent: () => boolean) {
+      const initial = documentRequestId
+      if (!localDocument || !initial || !documentAuthorized)
+        throw new Error('Open the local canvas browser before choosing another folder.')
+      const current = () => !disposed && documentRequestId === initial && isCurrent()
+      const knownFolder = await enqueue(async () => {
+        if (!current()) return false
+        return v.parse(v.boolean(), await call('canvas_browser_navigate', { url: address }))
+      })
+      if (!current()) return false
+      if (knownFolder) return true
+
+      await cancelDocumentHTMLNavigation()
+      if (!current()) return false
+      const request = crypto.randomUUID()
+      pendingDocumentNavigation = request
+      const pending = () => pendingDocumentNavigation === request && current()
+      let accepted = false
+      try {
+        const selected = await chooseDocumentHTML(callNative, request, document, address, session)
+        if (!selected || !pending()) return false
+        accepted = await enqueue(async () => {
+          if (!pending()) return false
+          pendingDocumentNavigation = undefined
+          return v.parse(
+            v.boolean(),
+            await call('canvas_browser_navigate', { url: address, documentRequestId: request })
+          )
+        })
+        return accepted
+      } finally {
+        if (pendingDocumentNavigation === request) pendingDocumentNavigation = undefined
+        if (!accepted) await discard(request)
+      }
     },
     preview(command: CanvasBrowserPreviewCommand, input: Record<string, unknown> = {}) {
       if (disposed) return Promise.reject(new Error('The canvas browser closed.'))

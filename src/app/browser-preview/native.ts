@@ -80,6 +80,15 @@ export function createBrowserPreviewNative(
     await sidebar.session.navigate(url)
     return currentStatus()
   }
+  async function openSidebarDocumentHTML(address: string) {
+    const document = documentSource?.()
+    if (!document) throw new Error('Open a saved local document before previewing HTML.')
+    if (!sidebar) throw new Error('The browser sidebar closed.')
+    requireBounds()
+    const current = () => isCurrent() && documentSource?.() === document
+    const started = await sidebar.session.navigateDocumentHTML(document, address, current)
+    return started && current() ? currentStatus() : null
+  }
   const requireBounds = () => {
     const result = nativePreviewViewport(viewport())
     if (!isCurrent() || !result) throw new Error('The browser dock is not visible. Try again.')
@@ -170,7 +179,7 @@ export function createBrowserPreviewNative(
         activeDocumentHTML = undefined
         return status
       }),
-    openDocumentHTML: sidebar ? (url) => enqueue(() => navigateSidebar(url)) : openDocumentHTML,
+    openDocumentHTML: sidebar ? openSidebarDocumentHTML : openDocumentHTML,
     status: currentStatus,
     action: (action) => {
       if (sidebar)
@@ -296,7 +305,7 @@ export function createBrowserPreviewNative(
       }),
     dispose: (restartDocument?: Promise<string | null>) => {
       disposed = true
-      if (sidebar) return Promise.resolve(null)
+      if (sidebar) return sidebar.session.cancelDocumentHTMLNavigation().then(() => null)
       const wasDocumentHTML = revokeDocumentHTML()
       // Cancellation bypasses the queue held by the in-flight tiled capture.
       if (capturing)
