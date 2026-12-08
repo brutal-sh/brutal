@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 
 import { parsePenFile, writePenFile, writePenDocument, type PenNode } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
-import { syncInstance } from '@open-pencil/scene-graph/instances'
+import { recordInstanceOverride, syncInstance } from '@open-pencil/scene-graph/instances'
 
 import { parseDocument } from '../helpers/document'
 
@@ -69,6 +69,43 @@ describe('.pen linked instance export', () => {
     expect(copy(reopened, 'label').text).toBe('Custom')
     expect(copy(reopened, 'label').fontSize).toBe(21)
     expect(copy(reopened, 'dot').width).toBe(13)
+  })
+
+  test('resaves legacy refs with inert text fields on shapes and real text on labels', () => {
+    const graph = parseDocument(
+      [
+        component,
+        {
+          id: 'instance',
+          type: 'ref',
+          ref: 'button',
+          textGrowth: 'auto',
+          descendants: {
+            dot: { content: 'Stale label', enabled: false },
+            label: { content: 'Visible label' }
+          }
+        }
+      ],
+      { version: '2.8' }
+    )
+    expect(copy(graph, 'dot')).toMatchObject({ type: 'ELLIPSE', text: '', visible: false })
+    expect(copy(graph, 'label').text).toBe('Visible label')
+    const result = writePenDocument(graph)
+    expect(result.children[1]).toMatchObject({
+      ref: 'button',
+      descendants: { dot: { enabled: false }, label: { content: 'Visible label' } }
+    })
+    expect(result.children[1]?.textGrowth).toBeUndefined()
+    expect(result.children[1]?.descendants?.dot?.content).toBeUndefined()
+    const dot = copy(graph, 'dot')
+    // Archives written before the import fix already contain these claims.
+    recordInstanceOverride(graph, dot.id, ['text'])
+    recordInstanceOverride(graph, 'instance', ['textAutoResize'])
+    const reopened = parsePenFile(writePenFile(graph))
+    expect(copy(reopened, 'dot').visible).toBe(false)
+    expect(copy(reopened, 'label').text).toBe('Visible label')
+    graph.updateNode(dot.id, { text: 'Stored text' })
+    expect(() => writePenDocument(graph)).toThrow('Instance override text cannot be preserved')
   })
 
   test('preserves explicitly equal overrides and leaves plain copies unclaimed', () => {

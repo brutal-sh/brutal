@@ -99,6 +99,15 @@ function childDefinition(graph: SceneGraph, source: SceneNode): SceneNode {
   return definition
 }
 
+function isInertTextClaim(node: SceneNode, type: PenNode['type'], field: string): boolean {
+  if (type === 'text' || type === 'note') return false
+  // Older .brut archives may still carry the claims made before Pen import filtered them.
+  return (
+    (field === 'text' && node.text === '') ||
+    (field === 'textAutoResize' && node.textAutoResize === 'NONE')
+  )
+}
+
 /** Linked refs retain explicit overrides through nested component instances. */
 export function writeInstance(
   graph: SceneGraph,
@@ -133,7 +142,7 @@ export function writeInstance(
     const mapped = new Set(
       Object.entries(values).flatMap(([key, value]) => nativeFields(key, value))
     )
-    for (const field of claims.keys()) {
+    for (const [field, claim] of claims) {
       if (field === 'sourceComponentId' || field.startsWith('boundVariables/')) continue
       // The native archive groups plain text, runs and paragraphs into one override.
       if (
@@ -144,7 +153,7 @@ export function writeInstance(
           (field === 'textParagraphs' && node.textParagraphs.length === 0))
       )
         continue
-      if (!mapped.has(field))
+      if (!mapped.has(field) && !(claim === true && isInertTextClaim(node, values.type, field)))
         add(node, at, `Instance override ${field} cannot be preserved by this writer.`)
     }
   }

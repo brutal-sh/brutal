@@ -163,9 +163,10 @@ function recordChangedFields(
   graph: SceneGraph,
   target: SceneNode,
   before: Partial<SceneNode>,
-  override: PenOverride
+  override: PenOverride,
+  layerType: PenNode['type']
 ): void {
-  const authored = fieldsSetBy(override)
+  const authored = fieldsSetBy(override, layerType)
   const changed = INSTANCE_OVERRIDE_FIELDS.filter(
     (field) => field !== 'boundVariables' && !isEqual(before[field], target[field])
   )
@@ -178,10 +179,15 @@ function recordChangedFields(
  * component's. A size counts only when the `ref` sets it: otherwise it is the layout's, which
  * follows the component's.
  */
-function recordOwnFields(graph: SceneGraph, instance: SceneNode, ref: PenNode): void {
+function recordOwnFields(
+  graph: SceneGraph,
+  instance: SceneNode,
+  ref: PenNode,
+  layerType: PenNode['type'] | undefined
+): void {
   const component = instance.componentId ? graph.getNode(instance.componentId) : undefined
   if (!component) return
-  const authored = fieldsSetBy(ref)
+  const authored = fieldsSetBy(ref, layerType)
   const changed = INSTANCE_OVERRIDE_FIELDS.filter(
     (field) =>
       field !== 'boundVariables' &&
@@ -220,7 +226,7 @@ function overrideLayer(
         if (target.type === 'INSTANCE') readNote(target, merged, build)
         claimNoteContent(target, override, build)
       }
-      recordChangedFields(graph, target, before, fields)
+      recordChangedFields(graph, target, before, fields, merged.type)
       if (children) {
         const scope = slotScope(graph, target.id)
         if (scope.kind === 'slot') claimSlotContent(graph, scope)
@@ -384,7 +390,7 @@ export function populateInstances(build: Build): void {
       readNote(instance, fields, build)
       claimNoteContent(instance, ref, build)
     }
-    recordOwnFields(graph, instance, ref)
+    recordOwnFields(graph, instance, ref, fields?.type)
     inheritCopyFields(build, instance)
     if (ref.children !== undefined) {
       if (rootSlot) overrideLayer(build, instance, { children: ref.children })
