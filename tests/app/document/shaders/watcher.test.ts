@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 
 import { createEditor } from '@open-pencil/core'
 import { colorToFill } from '@open-pencil/scene-graph/color'
+import { computeImageHash } from '@open-pencil/scene-graph/images'
 import {
   fragmentShaderOf,
   fragmentShaderPreset,
@@ -303,8 +304,9 @@ test('watched texture updates preserve explicit bindings and keep the last valid
     await settled()
     session.write(source(first))
     await settled()
-    const firstHash = current()?.textureImages?.[first]
-    expect(firstHash && editor.graph.images.get(firstHash)).toEqual(firstPNG)
+    const firstHash = computeImageHash(firstPNG)
+    expect(current()?.textureImages?.[first]).toBe(firstHash)
+    expect(editor.graph.images.get(firstHash)).toEqual(firstPNG)
 
     session.write(source(second))
     await settled()
