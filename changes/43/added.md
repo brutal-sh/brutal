@@ -1,0 +1,1 @@
+- Choose the exact source location when a visual text edit matches more than one place in a worktree file.
