@@ -392,7 +392,7 @@ test('scrolls to the final compact browser action inside the menu', async ({ pag
     })
 })
 
-test('drops an old canvas still when returning from a completed sidebar navigation', async ({
+test('keeps the previous canvas still only until sidebar navigation finishes', async ({
   page
 }) => {
   const fixture = await openBrowserFixture(page)
@@ -445,10 +445,13 @@ test('drops an old canvas still when returning from a completed sidebar navigati
 
   await openSidebar.press('Enter')
   await expect(still).toBeVisible()
-  await fixture.completeNavigation(address)
+  await fixture.setNavigationStatus(address, 'loading')
   const resumeNavigated = fixture.holdCanvasPlacement()
   try {
     await returnToCanvas.press('Enter')
+    await expect(returnToCanvas).toHaveCount(0)
+    await expect(still).toBeVisible()
+    await fixture.setNavigationStatus(address, 'ready')
     await expect(still).toHaveCount(0, { timeout: 1500 })
   } finally {
     resumeNavigated()
