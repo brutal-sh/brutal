@@ -1,0 +1,1 @@
+- Pen export ignores unused text claims on legacy shapes and directs users to a Brutal copy when legacy prompt settings cannot be retained in Pen.
