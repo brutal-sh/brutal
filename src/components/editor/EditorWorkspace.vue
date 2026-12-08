@@ -15,6 +15,7 @@ import {
   browserPreviewPage,
   openBrowserExportKey,
   openCanvasBrowserSidebarKey,
+  openChatWebLinkKey,
   toggleBrowserPreviewKey,
   type BrowserPreviewSession
 } from '@/app/browser-preview/context'
@@ -31,6 +32,7 @@ import type { Tab } from '@/app/tabs'
 import BrowserPreviewControl from '@/components/browser-preview/BrowserPreviewControl.vue'
 import BrowserPreviewPopupDialog from '@/components/browser-preview/BrowserPreviewPopupDialog.vue'
 import CanvasSplitRoot from '@/components/canvas/CanvasSplitRoot.vue'
+import ChatWebLinkDialog from '@/components/chat/reference/ChatWebLinkDialog.vue'
 import CollabPanel from '@/components/collab-panel/CollabPanel.vue'
 import ActiveRoomOverlay from '@/components/collab-room/ActiveRoomOverlay.vue'
 import { useRoomActions } from '@/components/collab-room/useRoomActions'
@@ -161,11 +163,19 @@ provide(openBrowserExportKey, async (path) => {
   const url = await authorizeBrowserExport(path)
   if (workspaceDisposed) return
   browserSession.exportURLs.add(url)
-  browserSession.url = url
-  const alreadyStandalone = standaloneBrowserOpen.value
-  openStandaloneBrowser()
-  if (alreadyStandalone) await browserControl.value?.openPage(url)
+  await openWebLinkInSidebar(url)
 })
+const chatWebLink = useTemplateRef<InstanceType<typeof ChatWebLinkDialog>>('chatWebLink')
+provide(openChatWebLinkKey, (url, link) => chatWebLink.value?.show(url, link) ?? false)
+
+async function openWebLinkInSidebar(url: string) {
+  if (standaloneBrowserOpen.value && browserControl.value) {
+    await browserControl.value.openPage(url)
+  } else {
+    browserSession.url = url
+    openStandaloneBrowser()
+  }
+}
 const canvasHost = useTemplateRef<HTMLElement>('canvasHost')
 const { width: canvasWidth } = useElementSize(canvasHost)
 const floatingComposer = useTemplateRef<HTMLElement>('floatingComposer')
@@ -615,4 +625,9 @@ watch(
   <StatusesDialog />
   <CommentDeleteDialog />
   <BrowserPreviewPopupDialog v-if="IS_TAURI" />
+  <ChatWebLinkDialog
+    v-if="IS_TAURI && !isMobile"
+    ref="chatWebLink"
+    :open-sidebar="openWebLinkInSidebar"
+  />
 </template>

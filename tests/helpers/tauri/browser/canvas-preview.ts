@@ -16,6 +16,7 @@ export async function openBrowserFixture(
   await page.clock.install()
   await mockOfficialCloudDiscovery(page)
   const actions: { command: string; args: unknown }[] = []
+  const credentials = new Map<string, string>()
   let holdInitialLoad = true
   let allowCanvasBackdrop = false
   let allowParkedFallback = false
@@ -75,12 +76,25 @@ export async function openBrowserFixture(
     ['canvas_browser_sync', completeCanvasPlacement],
     ['canvas_browser_location', () => canvasLocation]
   ])
+  function credentialCall(command: string, args: unknown) {
+    if (command === 'credential_store_availability') return 'available'
+    if (!args || typeof args !== 'object' || !('reference' in args))
+      return command === 'credential_status' ? 'missing' : null
+
+    const key = JSON.stringify(args.reference)
+    if (command === 'credential_status') return credentials.has(key) ? 'configured' : 'missing'
+    if (command === 'credential_read') return credentials.get(key) ?? null
+    if (command === 'credential_write' && 'value' in args && typeof args.value === 'string')
+      credentials.set(key, args.value)
+    if (command === 'credential_remove') credentials.delete(key)
+    return null
+  }
   await page.exposeBinding('ownedNativeBrowserCall', (_, command: string, args: unknown) => {
     actions.push({ command, args })
     if (command === 'take_pending_open') return { queued: [], interrupted: [] }
     if (['list_system_fonts', 'take_pending_rooms', 'take_pending_cloud_links'].includes(command))
       return []
-    if (command === 'credential_status') return 'missing'
+    if (command.startsWith('credential_')) return credentialCall(command, args)
     if (command === 'plugin:event|listen') return 1
     if (command === 'browser_preview_choose_document_html') return confirmLocalHTML?.()
     const browserCall = browserCalls.get(command)

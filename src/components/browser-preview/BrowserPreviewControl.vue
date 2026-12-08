@@ -196,14 +196,10 @@ watch(
   { flush: 'sync' }
 )
 
-const busy = computed(
-  () =>
-    actionBusy.value ||
-    backdrop.pending.value ||
-    openingHistory.value ||
-    heightPreparing.value ||
-    heightDragging.value
+const navigationBusy = computed(
+  () => actionBusy.value || openingHistory.value || heightPreparing.value || heightDragging.value
 )
+const busy = computed(() => navigationBusy.value || backdrop.pending.value)
 watch([clipHeight, heightDragging, heightPreparing], () => {
   if (!heightDragging.value && !heightPreparing.value) viewportSession.clipHeight = clipHeight.value
 })
@@ -212,7 +208,9 @@ watch([open, codingMode], () => surfaceView.value?.cancel())
 defineExpose({
   captureAddressFocus: () => toolbar.value?.captureAddressFocus(),
   async openPage(url: string) {
-    if (busy.value) throw new Error('Wait for the browser operation to finish, then export again.')
+    // The bridge queues navigation behind any read-only backdrop capture.
+    if (navigationBusy.value)
+      throw new Error('Wait for the browser operation to finish, then export again.')
     address.value = url
     await navigate()
   }

@@ -7,6 +7,10 @@ export const openCanvasBrowserSidebarKey: InjectionKey<(id: string) => void> = S
 export const openBrowserExportKey: InjectionKey<(path: string) => Promise<void>> =
   Symbol('open-browser-export')
 
+export const openChatWebLinkKey: InjectionKey<
+  (url: string, trigger: HTMLAnchorElement) => boolean
+> = Symbol('open-chat-web-link')
+
 interface BrowserPreviewPage {
   url: string
   closing: Promise<void>

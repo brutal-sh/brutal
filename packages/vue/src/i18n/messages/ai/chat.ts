@@ -150,6 +150,11 @@ export const aiChatDefaults = {
   changePreviewMedium: 'Medium (480 px)',
   changePreviewLarge: 'Large (960 px)',
   unknownTool: 'Unknown tool',
+  chatWebLinkTitle: 'Open link',
+  chatWebLinkError: 'Could not open the link.',
+  chatWebLinkCanvas: 'Open on canvas',
+  chatWebLinkSidebar: 'Open in browser sidebar',
+  chatWebLinkSystem: 'Open in system browser',
   permissionRequestTitle: 'Permission request',
   permissionRequest: params('{tool} is requesting permission.')
 } as const
