@@ -9,6 +9,7 @@ import {
 } from '@open-pencil/scene-graph/instances'
 import {
   copiedComponentLayerId,
+  getInstanceOverride,
   hasInstanceOverride,
   INSTANCE_SUBTREE_REPLACEMENT
 } from '@open-pencil/scene-graph/instances/overrides'
@@ -260,7 +261,14 @@ export function writeInstance(
       const { defined, replaced } = matched
       const key = `${prefix}${sourceLayerId(defined)}`
       const at = `${path}/descendants/${key}`
-      if (replaced) {
+      // A typed ref override records both the new component and its own descendant edits.
+      const swapped =
+        original.type === 'INSTANCE' &&
+        copy.type === 'INSTANCE' &&
+        copy.componentId !== null &&
+        getInstanceOverride(owner.instanceOverrides, owner.id, copy.id, 'componentId') ===
+          copy.componentId
+      if (replaced || swapped) {
         descendants[key] = write(copy, at)
         continue
       }

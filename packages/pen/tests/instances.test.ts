@@ -345,9 +345,22 @@ describe('parsePenFile — instances', () => {
     const swapped = expectDefined(graph.getChildren('withBadge')[1], 'swapped button')
     expect(swapped).toMatchObject({ type: 'INSTANCE', componentId: 'badge', name: 'Status' })
     expect(graph.getChildren(swapped.id).map((node) => node.text)).toEqual(['Sale'])
-    // Its overrides are recorded, so a sync keeps them.
-    syncInstance(graph, 'withBadge')
-    expect(graph.getChildren(swapped.id).map((node) => node.text)).toEqual(['Sale'])
+    const reopened = parsePenFile(writePenFile(graph))
+    const [title, badgeCopy] = reopened.getChildren('withBadge')
+    expect(reopened.getNode('withBadge')?.componentId).toBe('card')
+    expect(badgeCopy).toMatchObject({ type: 'INSTANCE', componentId: 'badge', name: 'Status' })
+
+    reopened.updateNode('title', { text: 'Updated card title' })
+    reopened.updateNode('badgeLabel', { text: 'Updated badge label' })
+    syncInstance(reopened, 'withBadge')
+    expect(title.text).toBe('Updated card title')
+    expect(reopened.getNode(badgeCopy.id)?.componentId).toBe('badge')
+    expect(reopened.getChildren(badgeCopy.id).map((node) => node.text)).toEqual(['Sale'])
+
+    const savedAgain = parsePenFile(writePenFile(reopened))
+    const secondBadge = expectDefined(savedAgain.getChildren('withBadge')[1], 'resaved badge')
+    expect(secondBadge.componentId).toBe('badge')
+    expect(savedAgain.getChildren(secondBadge.id).map((node) => node.text)).toEqual(['Sale'])
   })
 
   test('hides a descendant through its enabled field', () => {
