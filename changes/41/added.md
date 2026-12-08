@@ -1,0 +1,1 @@
+- Import editable text and shapes from readable same-origin frames in Browser Preview.

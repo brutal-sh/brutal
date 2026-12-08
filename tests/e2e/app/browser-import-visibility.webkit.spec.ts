@@ -194,6 +194,52 @@ test('imports editable text and paint from the composed open shadow tree', async
   ).toEqual(['Shadow headline', 'Assigned heading', 'Assigned plain text', 'Rendered fallback'])
 })
 
+test('imports same-origin frame text, paint and geometry as editable layers', async ({ page }) => {
+  await page.route('**/editable-frame-child', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><style>
+        body{margin:0;background:#234b6b}
+        h1{margin:0;padding:16px;color:white;font:700 24px sans-serif}
+        </style><h1>Editable frame heading</h1>`
+    })
+  )
+  const snapshot = await readFixture(
+    page,
+    `<style>body{margin:0}iframe{display:block;width:272px;height:144px;margin:32px 0 0 40px;
+      border:4px solid #ba5123}</style>
+      <iframe src="/editable-frame-child" title="Local preview"></iframe>`
+  )
+  const viewport = snapshot.nodes.find(({ tag }) => tag === 'iframe viewport')
+  expect(viewport).toMatchObject({
+    box: { x: 44, y: 36, width: 272, height: 144 },
+    style: { 'background-color': 'rgb(35, 75, 107)', overflow: 'hidden' }
+  })
+  const { graph, root } = extractedPageToGraph(snapshot)
+  const nodes = [...graph.getAllNodes()]
+  expect(nodes.find(({ name }) => name === 'iframe viewport')?.clipsContent).toBe(true)
+  expect(nodes.filter(({ type }) => type === 'TEXT').map(({ text }) => text)).toEqual([
+    'Editable frame heading'
+  ])
+  const codec = createCanvasKitRasterCodec(await initCanvasKit())
+  const bytes = await headlessRenderNodes(graph, graph.getPages()[0].id, [root.id], { scale: 1 })
+  const imported = bytes && codec.decode(bytes)
+  if (!imported) throw new Error('Could not read the imported page pixels')
+  const border = (48 * imported.width + 41) * 4
+  const background = (150 * imported.width + 50) * 4
+  expect(Array.from(imported.data.subarray(border, border + 4))).toEqual([186, 81, 35, 255])
+  expect(Array.from(imported.data.subarray(background, background + 4))).toEqual([35, 75, 107, 255])
+})
+
+test('diagnoses a visible cross-origin iframe without reading its document', async ({ page }) => {
+  await page.route('http://frame-only.test/opaque', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<h1>Foreign content</h1>' })
+  )
+  await expect(
+    readFixture(page, '<main>Local content</main><iframe src="http://frame-only.test/opaque"></iframe>')
+  ).rejects.toThrow(/Unsupported visible content: iframe.*same-origin.*Screenshot/)
+})
+
 test('retains the macOS WebKit default face and explicit font family names', async ({ page }) => {
   const result = await readFixture(
     page,
