@@ -6,6 +6,7 @@ import type { LayerNode } from '@open-pencil/vue/primitives/LayerTree'
 
 import { useEditorStore } from '@/app/editor/active-store'
 import type { LayerIssueMark as LayerIssueMarkData } from '@/app/editor/design-check/layers'
+import { useNotificationMessages } from '@/app/i18n/notifications'
 import LayerIssueMark from '@/components/design-check/LayerIssueMark.vue'
 import { COMPONENT_TYPES, nodeIcon } from '@/components/icons'
 import layerTreeTheme from '@/theme/layer-tree'
@@ -37,6 +38,7 @@ const emit = defineEmits<{
 
 const ui = useLayerTreeUI()
 const store = useEditorStore()
+const messages = useNotificationMessages()
 /** The names of the variable modes set on the layer itself, tagged after its name as in Figma. */
 const modeNames = computed(() =>
   (node.modeIds ?? []).flatMap((modeId) => {
@@ -92,9 +94,17 @@ const styles = computed(() =>
       @toggle="actions.toggleExpand"
     />
 
-    <component :is="nodeIcon(node)" data-slot="icon" :class="styles.icon({ class: ui?.icon })" />
+    <component
+      :is="nodeIcon(node)"
+      aria-hidden="true"
+      data-slot="icon"
+      :class="styles.icon({ class: ui?.icon })"
+    />
     <span data-slot="label" :class="styles.label({ class: ui?.label })">
       <span class="min-w-0 truncate">{{ node.name }}</span>
+      <span v-if="node.missingLibraryAlias !== undefined" class="sr-only">
+        {{ messages.penLibraryStillMissing({ name: node.missingLibraryAlias }) }}
+      </span>
       <span
         v-for="name in modeNames"
         :key="name"
