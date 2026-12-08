@@ -2,6 +2,8 @@ use std::{borrow::Cow, ops::Range, path::Path};
 
 use tree_sitter::{Language, Node, Parser};
 
+mod jsx;
+
 #[derive(Clone, Copy)]
 pub(super) enum SourceSyntax {
     Plain,
@@ -33,6 +35,18 @@ impl SourceSyntax {
             Self::Jsx => Some(tree_sitter_javascript::LANGUAGE.into()),
             Self::Tsx => Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
         }
+    }
+
+    fn is_jsx(self) -> bool {
+        matches!(self, Self::Jsx | Self::Tsx)
+    }
+
+    pub(super) fn folds_source_lines(self, raw: &str) -> bool {
+        self.is_jsx() && raw.contains(jsx::is_line_break)
+    }
+
+    pub(super) fn is_source_line_break(self, ch: char) -> bool {
+        ch == '\n' || (self.is_jsx() && jsx::is_line_break(ch))
     }
 
     fn text_node(self, node: Node<'_>) -> bool {
@@ -88,9 +102,14 @@ impl SourceSyntax {
         parser
             .set_language(&language)
             .map_err(|_| "Could not load the source text parser.")?;
-        let tree = parser
+        let mut tree = parser
             .parse(source, None)
             .ok_or("Could not parse the source file.")?;
+        if self.is_jsx() && tree.root_node().has_error() && source.contains('&') {
+            if let Some(recovered) = jsx::parse_with_literal_ampersands(&mut parser, source) {
+                tree = recovered;
+            }
+        }
         if tree.root_node().has_error() {
             return Err(
                 "The source file has syntax the text review cannot identify reliably.".into(),
@@ -151,14 +170,41 @@ impl SourceSyntax {
     }
 
     pub(super) fn decode(self, raw: &str) -> Decoded<'_> {
-        if matches!(self, Self::Plain) || !raw.contains('&') {
+        let folds_lines = self.folds_source_lines(raw);
+        if matches!(self, Self::Plain) || (!folds_lines && !raw.contains('&')) {
             return Decoded {
                 text: Cow::Borrowed(raw),
                 boundaries: vec![],
             };
         }
         let mut text = String::with_capacity(raw.len());
-        let mut boundaries = vec![(0, 0)];
+        let mut boundaries = Vec::new();
+        if folds_lines {
+            for line in jsx::authored_lines(raw) {
+                // A synthetic space covers the entire original line break and indentation.
+                if !boundaries.is_empty() {
+                    text.push(' ');
+                }
+                boundaries.push((text.len(), line.start));
+                self.decode_line(&raw[line.clone()], line.start, &mut text, &mut boundaries);
+            }
+        } else {
+            boundaries.push((0, 0));
+            self.decode_line(raw, 0, &mut text, &mut boundaries);
+        }
+        Decoded {
+            text: Cow::Owned(text),
+            boundaries,
+        }
+    }
+
+    fn decode_line(
+        self,
+        raw: &str,
+        offset: usize,
+        text: &mut String,
+        boundaries: &mut Vec<(usize, usize)>,
+    ) {
         let mut position = 0;
         while let Some(ch) = raw[position..].chars().next() {
             let entity = (ch == '&')
@@ -170,30 +216,25 @@ impl SourceSyntax {
                 })
                 .flatten()
                 .map(|end| &raw[position..=position + end])
-                .filter(|entity| {
-                    matches!(self, Self::Html)
-                        || matches!(
-                            *entity,
-                            "&amp;" | "&lt;" | "&gt;" | "&quot;" | "&apos;" | "&nbsp;"
-                        )
-                        || entity.starts_with("&#")
-                });
+                .filter(|entity| !entity[1..].contains('&'));
             if let Some(entity) = entity {
-                let value = html_escape::decode_html_entities(entity);
-                if value != entity && !entity[1..].contains('&') {
-                    text.push_str(&value);
+                let decoded = if self.is_jsx() {
+                    jsx::reference(entity).map(|value| {
+                        text.push(value);
+                    })
+                } else {
+                    let value = html_escape::decode_html_entities(entity);
+                    (value != entity).then(|| text.push_str(&value))
+                };
+                if decoded.is_some() {
                     position += entity.len();
-                    boundaries.push((text.len(), position));
+                    boundaries.push((text.len(), offset + position));
                     continue;
                 }
             }
             text.push(ch);
             position += ch.len_utf8();
-            boundaries.push((text.len(), position));
-        }
-        Decoded {
-            text: Cow::Owned(text),
-            boundaries,
+            boundaries.push((text.len(), offset + position));
         }
     }
 }

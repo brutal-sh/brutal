@@ -1,1 +1,1 @@
-- Worktree source review locates rendered HTML and JSX text and keeps punctuation literal when applying an approved edit.
+- Worktree source review locates rendered HTML and JSX text, including line-wrapped JSX, and keeps punctuation literal when applying an approved edit.
