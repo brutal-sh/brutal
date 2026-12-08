@@ -81,4 +81,13 @@ test('keeps script and unavailable reference layers identifiable in Layers', asy
   await expect(row('Plain frame')).not.toContainText('is unavailable.')
   await row('Button reference').click()
   await expect(row('Button reference')).toHaveAttribute('data-selected', 'true')
+
+  await page.evaluate(() => {
+    const store = window.openPencil?.getStore?.()
+    const node = store?.getSelectedNodes().find((layer) => layer.name === 'Button reference')
+    if (!store || !node) throw new Error('Missing fixture reference')
+    store.graph.updateNode(node.id, { pluginData: [] })
+  })
+  await expect(row('Button reference')).not.toContainText('is unavailable.')
+  await expect(row('Button reference')).toHaveAttribute('data-selected', 'true')
 })
