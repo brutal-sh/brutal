@@ -1,21 +1,19 @@
 import { readFile } from 'node:fs/promises'
 
 import { createCanvasKitRasterCodec, initCanvasKit } from '@open-pencil/core/io/formats/raster'
+import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { expect, test, useEditorSetupWithClear } from '#tests/e2e/fixtures'
 import { expectDefined } from '#tests/helpers/assert'
 import { readScenePixels } from '#tests/helpers/canvas/pixels'
-import { shaderDriver } from '#tests/helpers/canvas/shader-driver'
 import { vectorEditDriver } from '#tests/helpers/canvas/vector-edit/driver'
 import { openAppMenu } from '#tests/helpers/menu'
 import { testPath } from '#tests/helpers/paths'
 import { getSelectedNode } from '#tests/helpers/store'
 
 const editor = useEditorSetupWithClear('/?test&no-rulers')
-const shader = shaderDriver(() => editor.page)
 const vector = vectorEditDriver(() => editor.page)
 const frameName = 'Distance samples'
-const frameOrigin = { x: 340, y: 270 }
 const circleCenter = { x: 60, y: 60 }
 const pathCenter = { x: 206, y: 60 }
 const notch = { x: 226, y: 60 }
@@ -24,6 +22,24 @@ const green = [0, 255, 0, 255]
 const blue = [0, 0, 255, 255]
 const transparent = [0, 0, 0, 0]
 const orange = [244, 125, 32, 255]
+
+function canvasPoints(points: readonly Vector[]) {
+  return editor.page.evaluate(
+    ({ frameName, points }) => {
+      const store = window.openPencil?.getStore?.()
+      const frame = store?.graph
+        .getChildren(store.state.currentPageId)
+        .find((layer) => layer.name === frameName)
+      if (!store || !frame) throw new Error('Opened shape fixture frame unavailable')
+      const { zoom, panX, panY } = store.state
+      return points.map((point) => ({
+        x: (frame.x + point.x) * zoom + panX,
+        y: (frame.y + point.y) * zoom + panY
+      }))
+    },
+    { frameName, points }
+  )
+}
 
 async function exportSamples(filename: string) {
   const page = editor.page
@@ -60,13 +76,9 @@ test('shape-aware fills keep layer contours distinct after a same-size vertex ed
     'true'
   )
   await page.getByRole('tab', { name: 'Layers', exact: true }).click()
-  await shader.resetViewport()
 
-  const sceneCenters = [circleCenter, pathCenter, sibling].map((point) => ({
-    x: frameOrigin.x + point.x,
-    y: frameOrigin.y + point.y
-  }))
-  const sceneSamples = () => readScenePixels(page, sceneCenters)
+  const sceneSamples = async () =>
+    readScenePixels(page, await canvasPoints([circleCenter, pathCenter, sibling]))
   await expect.poll(sceneSamples).toEqual([green, blue, orange])
   const before = await exportSamples('shape-fill-before.png')
   expect(before.pixels).toEqual([green, blue, transparent, orange])
@@ -82,12 +94,11 @@ test('shape-aware fills keep layer contours distinct after a same-size vertex ed
   await expect.poll(vector.editedNode).toBe(original.id)
 
   // Move one inner vertex of the notch. The four exterior corners keep the same layer bounds.
-  await editor.canvas.drag(
-    frameOrigin.x + 212,
-    frameOrigin.y + 45,
-    frameOrigin.x + 256,
-    frameOrigin.y + 45
-  )
+  const [from, to] = await canvasPoints([
+    { x: 212, y: 45 },
+    { x: 256, y: 45 }
+  ])
+  await editor.canvas.dragBetween(from, to)
   await page.keyboard.press('Escape')
   await expect.poll(vector.editedNode).toBeNull()
   expect(await getSelectedNode(page)).toMatchObject({ id: original.id, width: 120, height: 120 })
