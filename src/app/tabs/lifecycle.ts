@@ -28,6 +28,7 @@ function generateTabId(): string {
 
 export const tabsRef = shallowRef<Tab[]>([])
 export const activeTabId = shallowRef('')
+const closingTabs = new WeakSet<Tab>()
 
 export const activeTab = computed(() => tabsRef.value.find((t) => t.id === activeTabId.value))
 
@@ -206,23 +207,41 @@ export async function closeTab(tabId: string, unsaved?: 'save' | 'discard'): Pro
   if (idx === -1) return
 
   const closingTab = tabsRef.value[idx]
-  if (closingTab.kind === 'home') return
-  const choice = unsaved
-    ? await confirmDocumentClose(closingTab.store, async () => unsaved)
-    : await requestDocumentClose(closingTab.store, closingTab.store.state.documentName)
-  if (choice === 'cancel') return
+  if (closingTab.kind === 'home' || closingTabs.has(closingTab)) return
   const { store } = closingTab
-  if (typeof choice === 'object') {
-    if (!(await keepDocumentBackup(store, choice.keepBackupVersion))) return
-    if (store.getRecoveryCloseVersion() !== choice.keepBackupVersion) return
-  } else if (choice === 'discard') await store.discardRecovery()
-  else {
-    await store.persistRecoveryNow()
-    if (store.hasUnsavedChanges()) return
+  closingTabs.add(closingTab)
+  try {
+    const choice = unsaved
+      ? await confirmDocumentClose(store, async () => unsaved)
+      : await requestDocumentClose(store, store.state.documentName)
+    if (choice === 'cancel') return
+    if (typeof choice === 'object') {
+      if (!(await keepDocumentBackup(store, choice.keepBackupVersion))) return
+      if (store.getRecoveryCloseVersion() !== choice.keepBackupVersion) return
+    } else if (choice === 'discard') await store.discardRecovery()
+    else {
+      await store.persistRecoveryNow()
+      if (store.hasUnsavedChanges()) return
+    }
+    if (!tabsRef.value.includes(closingTab) || store.getPendingSave()) return
+    const hidden = store.canvasBrowsers.hideForTabClose()
+    if (hidden) {
+      const version = store.captureVersion()
+      await hidden
+      // A document can receive edits or start another save while native views are hiding.
+      if (
+        !tabsRef.value.includes(closingTab) ||
+        store.captureVersion() !== version ||
+        store.getPendingSave()
+      )
+        return
+    }
+    rememberClosedDocument(store)
+    removeTab(closingTab)
+  } finally {
+    closingTabs.delete(closingTab)
+    if (tabsRef.value.includes(closingTab)) store.canvasBrowsers.resumeAfterTabCloseCancelled()
   }
-  if (!tabsRef.value.includes(closingTab) || store.getPendingSave()) return
-  rememberClosedDocument(store)
-  removeTab(closingTab)
 }
 
 /** Takes a tab out of the window and disposes its store, showing a neighbour or a new Home. */
