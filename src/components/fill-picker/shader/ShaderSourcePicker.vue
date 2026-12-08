@@ -107,7 +107,12 @@ const displayError = computed(() => error.value || sourceDiagnostic.value)
 
 function bindObjectUniforms(next: FragmentShader): void {
   for (const control of fragmentUniforms(next.source)) {
-    if (control.type === 'sampler2D' && !control.value && next.uniforms[control.name] === undefined)
+    if (
+      control.type === 'sampler2D' &&
+      !control.automatic &&
+      !control.value &&
+      next.uniforms[control.name] === undefined
+    )
       next.uniforms[control.name] = 'pencil:object'
   }
 }

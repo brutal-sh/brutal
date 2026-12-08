@@ -2,11 +2,11 @@ import type { FragmentEffectRenderer } from '@open-pencil/core/canvas'
 
 import { createFragmentRenderer, openFragmentContext } from './fragment'
 
-function createBuffers(width: number, height: number, textureSize: boolean) {
+function createBuffers(width: number, height: number, needsWebGL2: boolean) {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
-  const gl = openFragmentContext(canvas, false, textureSize)
+  const gl = openFragmentContext(canvas, false, needsWebGL2)
   const readback = document.createElement('canvas')
   const context = readback.getContext('2d')
   if (!context) {
@@ -22,14 +22,14 @@ export function createFragmentEffectRenderer() {
 
   const draw: FragmentEffectRenderer = (shader, input, logicalSize) => {
     if (shader.error) throw new Error(shader.error)
-    const { width, height, data } = input
+    const { width, height, data, origin, nodeSize } = input
     const pixels = new ImageData(new Uint8ClampedArray(data), width, height)
-    const renderer = createFragmentRenderer(shader, logicalSize, pixels)
-    const { textureSize } = renderer
-    let buffers = contexts.get(textureSize)
+    const renderer = createFragmentRenderer(shader, logicalSize, pixels, { origin, nodeSize })
+    const { needsWebGL2 } = renderer
+    let buffers = contexts.get(needsWebGL2)
     if (!buffers || buffers.gl.isContextLost()) {
-      buffers = createBuffers(width, height, textureSize)
-      contexts.set(textureSize, buffers)
+      buffers = createBuffers(width, height, needsWebGL2)
+      contexts.set(needsWebGL2, buffers)
     }
     const { canvas, gl, readback, context } = buffers
     if (canvas.width !== width || canvas.height !== height) {

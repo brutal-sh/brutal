@@ -3,7 +3,7 @@ import type { Canvas, Image, ImageInfo, Surface } from 'canvaskit-wasm'
 import type { Effect, SceneNode } from '@open-pencil/scene-graph'
 import { blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 import Matrix from '@open-pencil/scene-graph/matrix'
-import type { Size } from '@open-pencil/scene-graph/primitives'
+import type { Size, Vector } from '@open-pencil/scene-graph/primitives'
 import type { FragmentShader } from '@open-pencil/scene-graph/shaders'
 
 import type { RenderOverlays } from '#core/canvas/renderer'
@@ -13,6 +13,9 @@ import type { SceneCanvas } from './types'
 
 interface EffectPixels extends Size {
   data: Uint8Array
+  /** Bottom-left corner of the captured artwork, in the node's local shader coordinates. */
+  origin: Vector
+  nodeSize: Size
 }
 
 /** The host supplies a GLSL runner for tightly packed, unpremultiplied sRGB RGBA. */
@@ -57,7 +60,9 @@ function applyShader(
   effect: Effect,
   image: Image,
   info: ImageInfo,
-  logicalSize: Size
+  logicalSize: Size,
+  origin: Vector,
+  nodeSize: Size
 ): Image {
   const { r } = context
   if (!effect.shader || !r.fragmentEffectRenderer) {
@@ -66,7 +71,11 @@ function applyShader(
   const data = image.readPixels(0, 0, info)
   if (!(data instanceof Uint8Array)) throw new Error('Could not read shader input pixels.')
   const { width, height } = info
-  const output = r.fragmentEffectRenderer(effect.shader, { width, height, data }, logicalSize)
+  const output = r.fragmentEffectRenderer(
+    effect.shader,
+    { width, height, data, origin, nodeSize },
+    logicalSize
+  )
   if (output.length !== width * height * 4) throw new Error('Invalid shader effect pixels.')
   const result = r.ck.MakeImage(info, output, width * 4)
   if (!result) throw new Error('Could not draw the shader effect.')
@@ -154,7 +163,15 @@ export function renderPostEffects(
     for (const effect of effects) {
       const next: Image = isLayerBlur(effect)
         ? applyBlur(context, surface, image, blurEffectSigma(effect) * scale)
-        : applyShader(context, effect, image, info, logicalSize)
+        : applyShader(
+            context,
+            effect,
+            image,
+            info,
+            logicalSize,
+            { x: left, y: node.height - bottom },
+            node
+          )
       image.delete()
       image = next
     }
