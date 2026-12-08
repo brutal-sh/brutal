@@ -1,3 +1,5 @@
+import { isEqual } from 'es-toolkit/predicate'
+
 import {
   figCheckpointRecords,
   type FigArchiveRecordInfo,
@@ -30,7 +32,11 @@ import {
 } from '#core/io/formats/fig/export/setup'
 import { appendVariableNodeChanges } from '#core/io/formats/fig/export/variables'
 import { figArchive, type FigArchiveAccess } from '#core/kiwi/fig/session/archive/access'
-import { archiveChanges, type ArchiveChangeSummary } from '#core/kiwi/fig/session/archive/changes'
+import {
+  archiveBaseline,
+  archiveChanges,
+  type ArchiveChangeSummary
+} from '#core/kiwi/fig/session/archive/changes'
 import {
   isReaderPagePending,
   populateFigPage,
@@ -320,11 +326,25 @@ function baselineWriter(info: FigArchiveRecordInfo): RecordWriter {
       const orderKey = graph.getNode(id)?.source.orderKey
       if (orderKey) orderKeys.set(id, orderKey)
     }
+    for (const { page, canvasNc } of setup.canvasEntries) {
+      const position = orderKeys.get(page.id)
+      if (position && canvasNc.parentIndex) canvasNc.parentIndex.position = position
+    }
     const plan = { records: new Set(records), orderKeys, removed: [], replaceVariables: false }
     const written = writeRecords(setup, plan)
     if (!written) return null
     const internalPage = graph.getPages(true).find((page) => page.internalOnly)
     return [documentRecord(setup, info), ...written, ...variableRecords(setup, !!internalPage)]
+  }
+}
+
+/** A page move can change the key of a sibling whose node never received an edit. */
+function includeReorderedPages({ graph, canvasEntries }: FigExportSetup, records: Set<string>) {
+  const previous = archiveBaseline(graph)?.before.get(graph.rootId)?.childIds
+  const current = graph.getNode(graph.rootId)?.childIds
+  if (!previous || isEqual(previous, current)) return
+  for (const { page, canvasNc } of canvasEntries) {
+    if (page.id && canvasNc.parentIndex?.position !== page.source.orderKey) records.add(page.id)
   }
 }
 
@@ -347,6 +367,7 @@ async function buildPatch(
     archiveResourceIds: changes.resourceIds,
     preserveUnsetPageBackgrounds
   })
+  includeReorderedPages(setup, plan.records)
   const records = writeRecords(setup, plan)
   if (!records) return null
   // The document's own fields, its plugin data among them, are written on the document record.
