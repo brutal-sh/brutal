@@ -73,7 +73,7 @@ async fn status(
     };
     let canvas = view.label().starts_with(policy::CANVAS_BROWSER_PREFIX);
     #[cfg(target_os = "macos")]
-    let failed = if view.label() == PREVIEW_LABEL {
+    let failed = if canvas || view.label() == PREVIEW_LABEL {
         canvas_navigation::failed_url(view).await?
     } else {
         None
