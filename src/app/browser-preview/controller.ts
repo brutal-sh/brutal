@@ -27,6 +27,7 @@ interface ControllerState {
   importWarning: ShallowRef<UnsupportedBrowserImportError | null>
   notice: Ref<string>
   disposed: boolean
+  refreshPending: boolean
   revision: number
 }
 
@@ -95,6 +96,7 @@ function createState(
     importWarning: shallowRef<UnsupportedBrowserImportError | null>(null),
     notice: ref(''),
     disposed: false,
+    refreshPending: false,
     revision: 0
   }
 }
@@ -122,11 +124,20 @@ async function run(state: ControllerState, operation: () => Promise<void>) {
     else state.error.value = reason instanceof Error ? reason.message : String(reason)
   } finally {
     state.busy.value = false
+    if (state.refreshPending) {
+      state.refreshPending = false
+      await refresh(state)
+    }
   }
 }
 
 async function refresh(state: ControllerState) {
-  if (state.busy.value || !isActive(state)) return
+  if (!isActive(state)) return
+  if (state.busy.value) {
+    // Native completion can arrive while the initiating action is still reading status.
+    state.refreshPending = true
+    return
+  }
   const startedAt = ++state.revision
   try {
     const result = await state.native.status()
