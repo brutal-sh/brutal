@@ -58,7 +58,7 @@ test('a rotated shader target samples the earlier artwork through its isolated a
     const captured = expectDefined(backdrop)
     const bytesAt = (x: number, y: number) => {
       const offset = (y * captured.width + x) * 4
-      return [...captured.data.slice(offset, offset + 4)]
+      return Array.from(captured.data.subarray(offset, offset + 4))
     }
     samples = [bytesAt(10, 2), bytesAt(10, 11)]
     return input.data

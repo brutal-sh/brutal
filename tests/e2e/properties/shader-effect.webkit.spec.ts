@@ -131,6 +131,11 @@ test('a shader effect mirrors backdrop pixels and updates when a rear layer is h
   await expect(popup.getByRole('textbox', { name: 'Shader path or URL' })).toHaveValue(
     'sample.glsl'
   )
+  await expect(
+    popup
+      .locator('[data-slot="shader-used-sources"]')
+      .getByRole('button', { name: 'sample.glsl', exact: true })
+  ).toBeVisible()
   await expect(popup.getByRole('alert')).toHaveCount(0)
   await page.keyboard.press('Escape')
 
