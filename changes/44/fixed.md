@@ -1,0 +1,1 @@
+- Keep visible worktree previews updating while another canvas browser has focus.
