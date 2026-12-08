@@ -128,19 +128,33 @@ function controlPicker(command) {
       }
       return path
     }
-    function selectionSelector() {
-      // The write-back selector is evaluated in the document DOM, where shadow children are inaccessible.
-      const path = ancestors(element => element.parentElement)
-      if (path[0]?.parentElement !== document.documentElement) return null
-      const segments = path.map(element => {
+    function documentSelector(target) {
+      const root = target.ownerDocument.documentElement
+      const segments = []
+      for (let element = target; element !== root; element = element.parentElement) {
+        if (!element || segments.length >= 64) return null
         let index = 1
         for (let sibling = element.previousElementSibling; sibling; sibling = sibling.previousElementSibling) {
           index++
         }
-        return `${CSS.escape(element.localName)}:nth-child(${index})`
-      })
+        segments.unshift(`${CSS.escape(element.localName)}:nth-child(${index})`)
+      }
       const selector = [':root', ...segments].join(' > ')
       return selector.length <= 2048 ? selector : null
+    }
+    function selectionContext() {
+      const selector = documentSelector(selected)
+      if (!selector) return null
+      const frameSelectors = []
+      for (let owner = selected.ownerDocument; owner !== document;) {
+        const frame = owningFrame(owner)
+        if (!frame) return null
+        const frameSelector = documentSelector(frame)
+        if (!frameSelector) return null
+        frameSelectors.unshift(frameSelector)
+        owner = frame.ownerDocument
+      }
+      return frameSelectors.length ? { selector, frameSelectors } : { selector }
     }
     function draw() {
       const picked = dragScope ? pickedForDrag : selected
@@ -372,14 +386,14 @@ function controlPicker(command) {
         if (rect) {
           const styles = selected.ownerDocument.defaultView.getComputedStyle(selected)
           const path = ancestors()
-          const selector = includeSelector ? selectionSelector() : null
+          const context = includeSelector ? selectionContext() : null
           pick = {
             tag: tag(selected), id: selected.id.slice(0, 256),
             classes: (selected.getAttribute('class') ?? '').slice(0, 2048),
             box: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
             styles: Object.fromEntries(properties.map(name => [name, styles.getPropertyValue(name).slice(0, 2048)])),
             path: path.map(element => ({ tag: tag(element), id: element.id.slice(0, 256) })),
-            ...(selector ? { selector } : {})
+            ...context
           }
         }
         const next = action
