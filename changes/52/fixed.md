@@ -1,0 +1,1 @@
+- Attach a picked canvas browser element to chat by dropping it into the composer, while preserving the draft.
