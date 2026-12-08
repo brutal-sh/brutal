@@ -152,6 +152,93 @@ test('extracts only the selected subtree at its own origin and rejects a removed
   expect(() => validateExtractedPage(removed, requestId, page.url())).toThrow()
 })
 
+test('picks the visible shadow child and imports just that element', async ({ page }) => {
+  await page.locator('section').evaluate((section) => {
+    const host = document.createElement('qa-panel')
+    host.innerHTML = '<p id="assigned" slot="detail">Assigned detail</p>'
+    host.attachShadow({ mode: 'open' }).innerHTML =
+      '<article><h2 id="headline">Shadow heading</h2><slot name="detail"></slot>' +
+      '<p id="sibling">Other shadow content</p></article>'
+    section.append(host)
+
+    const opaque = document.createElement('opaque-panel')
+    opaque.attachShadow({ mode: 'closed' }).innerHTML = '<p>Hidden original is visible here</p>'
+    section.append(opaque)
+  })
+  await control(page, 'start')
+  await page.getByRole('heading', { name: 'Shadow heading' }).click()
+  const picked = (await control(page, 'context')).pick
+  expect(picked?.id).toBe('headline')
+  expect(picked?.path.map(({ tag }) => tag)).toEqual([
+    'body',
+    'section',
+    'qa-panel',
+    'article',
+    'h2'
+  ])
+  expect(picked?.selector).toBeUndefined()
+
+  const requestId = randomUUID()
+  const response = await page.evaluate<unknown>(
+    `(${extractScript})(${JSON.stringify(requestId)}, true)`
+  )
+  const extracted = validateExtractedPage(response, requestId, page.url())
+  expect(extracted.nodes.filter(({ type }) => type === 'text').map(({ text }) => text)).toEqual([
+    'Shadow heading'
+  ])
+
+  await page.keyboard.press('ArrowRight')
+  const assigned = (await control(page, 'context')).pick
+  expect(assigned?.id).toBe('assigned')
+  if (!assigned?.selector) throw new Error('Assigned light-DOM element has no document selector')
+  await expect(page.locator(assigned.selector)).toHaveText('Assigned detail')
+  await page.keyboard.press('ArrowRight')
+  expect((await control(page, 'read')).pick?.id).toBe('sibling')
+  await page.keyboard.press('ArrowUp')
+  expect((await control(page, 'read')).pick?.tag).toBe('article')
+  await page.keyboard.press('ArrowUp')
+  expect((await control(page, 'read')).pick?.tag).toBe('qa-panel')
+  await page.keyboard.press('ArrowDown')
+  expect((await control(page, 'read')).pick?.tag).toBe('article')
+
+  await page.locator('opaque-panel').click()
+  expect((await control(page, 'read')).pick?.tag).toBe('opaque-panel')
+})
+
+test('preserves the shadow child as the source of a trusted browser drag', async ({ page }) => {
+  await page.locator('section').evaluate((section) => {
+    const panel = document.createElement('qa-panel')
+    panel.attachShadow({ mode: 'open' }).innerHTML =
+      '<p>Drag this shadow paragraph</p><p>Keep this sibling on the page</p>'
+    const destination = document.createElement('div')
+    destination.id = 'destination'
+    destination.style.cssText = 'height:100px;margin-top:24px'
+    destination.addEventListener('dragover', (event) => {
+      event.preventDefault()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+    })
+    destination.addEventListener('drop', (event) => {
+      event.preventDefault()
+      destination.textContent = event.dataTransfer?.getData('text/plain') ?? ''
+    })
+    section.append(panel, destination)
+  })
+  const token = randomUUID()
+  await control(page, 'start', undefined, token)
+  const destination = page.locator('#destination')
+  await page.getByText('Drag this shadow paragraph', { exact: true }).dragTo(destination)
+  await expect(destination).toHaveText(`brutal-element:${token}`)
+
+  const requestId = randomUUID()
+  const response = await page.evaluate<unknown>(
+    `(${extractScript})(${JSON.stringify(requestId)}, true, 'extract', location.href, false, ${JSON.stringify(token)})`
+  )
+  const extracted = validateExtractedPage(response, requestId, page.url())
+  expect(extracted.nodes.filter(({ type }) => type === 'text').map(({ text }) => text)).toEqual([
+    'Drag this shadow paragraph'
+  ])
+})
+
 test('explicit page import ignores a live selection and expired selection import cannot fall back to the page', async ({
   page
 }) => {

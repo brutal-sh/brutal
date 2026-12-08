@@ -42,15 +42,36 @@ function controlPicker(command) {
     const valid = element => element instanceof Element && element.isConnected &&
       element !== host && element !== cursor && !host.contains(element) &&
       !['html', 'head', 'script', 'style', 'link', 'meta'].includes(tag(element))
-    const ancestors = () => {
+    const eventElement = event => event.composedPath()[0]
+    const isShadowSlot = element => element instanceof HTMLSlotElement &&
+      element.getRootNode() instanceof ShadowRoot
+    function composedParent(element) {
+      const parent = element.parentNode
+      return element.assignedSlot ?? (parent instanceof ShadowRoot ? parent.host : element.parentElement)
+    }
+    function pickerParent(element) {
+      let parent = composedParent(element)
+      while (isShadowSlot(parent)) parent = composedParent(parent)
+      return parent
+    }
+    function pickerChildren(element) {
+      const assigned = isShadowSlot(element) ? element.assignedNodes() : []
+      const children = assigned.length ? assigned : (element.shadowRoot ?? element).children
+      return Array.from(children)
+        .flatMap(child => isShadowSlot(child) ? pickerChildren(child) : [child])
+        .filter(valid)
+    }
+    function ancestors(parentOf = pickerParent) {
       const path = []
-      for (let element = selected; element && path.length < 64; element = element.parentElement) {
+      for (let element = selected; element && path.length < 64; element = parentOf(element)) {
         if (tag(element) === 'html') break
         path.unshift(element)
       }
       return path
     }
-    function selectionSelector(path) {
+    function selectionSelector() {
+      // The write-back selector is evaluated in the document DOM, where shadow children are inaccessible.
+      const path = ancestors(element => element.parentElement)
       if (path[0]?.parentElement !== document.documentElement) return null
       const segments = path.map(element => {
         let index = 1
@@ -91,7 +112,8 @@ function controlPicker(command) {
     }
     const move = event => {
       if (suspended || (!picking && !selected)) return
-      hovered = valid(event.target) ? event.target : null
+      const target = eventElement(event)
+      hovered = valid(target) ? target : null
       draw()
     }
     const leave = () => { hovered = null; draw() }
@@ -108,7 +130,8 @@ function controlPicker(command) {
       releaseDraggable()
       dragged = null
       drop = null
-      const target = event.target instanceof Element ? event.target.closest('svg') ?? event.target : null
+      const element = eventElement(event)
+      const target = element instanceof Element ? element.closest('svg') ?? element : null
       if (!valid(target) || target === document.body) return
       // HTML elements have native drag behavior. Use the SVG's HTML parent only as the handle.
       const handle = target instanceof HTMLElement ? target : target.parentElement
@@ -120,7 +143,7 @@ function controlPicker(command) {
     }
     const dragStart = event => {
       if (!dragScope || suspended || !event.isTrusted || !dragged ||
-        event.target !== dragElement || !event.dataTransfer) return
+        eventElement(event) !== dragElement || !event.dataTransfer) return
       event.stopImmediatePropagation()
       event.dataTransfer.clearData()
       // WebKit exposes plain text to the other view. Only the gesture identifier crosses.
@@ -141,10 +164,11 @@ function controlPicker(command) {
       releaseDraggable()
     }
     const click = event => {
-      if (suspended || (!picking && !selected) || !valid(event.target)) return
+      const target = eventElement(event)
+      if (suspended || (!picking && !selected) || !valid(target)) return
       event.preventDefault()
       event.stopImmediatePropagation()
-      if (!dragScope) select(event.target)
+      if (!dragScope) select(target)
       else if (event.isTrusted && event.button === 0 && dragged) {
         pickedForDrag = dragged.target
         hovered = null
@@ -165,13 +189,18 @@ function controlPicker(command) {
       if (dragScope) return
       if (!selected?.isConnected) return
       if (event.key === 'Enter') { action = event.metaKey || event.ctrlKey ? 'capture' : 'import'; return }
-      if (event.key === 'ArrowUp' && valid(selected.parentElement)) {
+      const parent = pickerParent(selected)
+      if (event.key === 'ArrowUp' && valid(parent)) {
         rememberedChild = selected
-        select(selected.parentElement)
+        select(parent)
       } else if (event.key === 'ArrowDown') {
-        select(rememberedChild?.parentElement === selected ? rememberedChild : selected.firstElementChild)
-      } else if (event.key === 'ArrowLeft') select(selected.previousElementSibling)
-      else if (event.key === 'ArrowRight') select(selected.nextElementSibling)
+        const children = pickerChildren(selected)
+        select(children.includes(rememberedChild) ? rememberedChild : children[0])
+      } else if (parent) {
+        const siblings = pickerChildren(parent)
+        const index = siblings.indexOf(selected)
+        if (index >= 0) select(siblings[index + (event.key === 'ArrowLeft' ? -1 : 1)])
+      }
     }
     window.addEventListener('pointermove', move, true)
     window.addEventListener('mouseleave', leave, true)
@@ -218,7 +247,7 @@ function controlPicker(command) {
           const rect = selected.getBoundingClientRect()
           const styles = getComputedStyle(selected)
           const path = ancestors()
-          const selector = includeSelector ? selectionSelector(path) : null
+          const selector = includeSelector ? selectionSelector() : null
           pick = {
             tag: tag(selected), id: selected.id.slice(0, 256),
             classes: (selected.getAttribute('class') ?? '').slice(0, 2048),
