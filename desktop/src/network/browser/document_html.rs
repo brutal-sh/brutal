@@ -10,7 +10,7 @@ use std::{
 use percent_encoding::percent_decode_str;
 use tauri::{
     http::{Request, Response, StatusCode},
-    AppHandle, Manager, UriSchemeContext, UriSchemeResponder, Webview, Wry,
+    AppHandle, Emitter, EventTarget, Manager, UriSchemeContext, UriSchemeResponder, Webview, Wry,
 };
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::FsExt;
@@ -172,6 +172,16 @@ impl Selection {
 fn is_html(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+}
+
+pub(super) fn report_blocked_navigation(editor: &Webview, url: &Url) {
+    if url.scheme() == SCHEME && is_html(Path::new(url.path())) {
+        let _ = editor.emit_to(
+            EventTarget::webview(editor.label().to_owned()),
+            "browser-preview:local-navigation-blocked",
+            (),
+        );
+    }
 }
 
 fn decode_path(address: &str) -> Result<PathBuf, String> {

@@ -1,5 +1,29 @@
 import type { invoke } from '@tauri-apps/api/core'
+import { tryOnScopeDispose } from '@vueuse/core'
 import * as v from 'valibot'
+
+export function useBlockedLocalHTMLNavigation(onBlocked: () => void) {
+  let disposed = false
+  let stop: (() => void) | undefined
+  tryOnScopeDispose(() => {
+    disposed = true
+    stop?.()
+  })
+  void import('@tauri-apps/api/event')
+    .then(({ listen }) =>
+      listen('browser-preview:local-navigation-blocked', () => {
+        if (!disposed) onBlocked()
+      })
+    )
+    .then((unlisten) => {
+      if (disposed) unlisten()
+      else stop = unlisten
+      return undefined
+    })
+    .catch((error: unknown) =>
+      console.warn('[Browser preview] Could not listen for blocked links', error)
+    )
+}
 
 export async function chooseDocumentHTML(
   callNative: typeof invoke,

@@ -243,7 +243,7 @@ async fn open_target(
         #[cfg(target_os = "macos")]
         let popup_app = app.clone();
         #[cfg(target_os = "macos")]
-        let local_navigation = app.clone();
+        let local_editor = webview.clone();
         #[cfg(target_os = "macos")]
         let local_owner = if target.scheme() == document_html::SCHEME {
             Some(
@@ -264,11 +264,12 @@ async fn open_target(
                 #[cfg(target_os = "macos")]
                 let allowed = match &local_owner {
                     Some(owner) => {
-                        local_navigation
-                            .state::<document_html::DocumentHtml>()
-                            .navigation_owner(url)
-                            .as_ref()
-                            == Some(owner)
+                        let local = local_editor.state::<document_html::DocumentHtml>();
+                        let allowed = local.navigation_owner(url).as_ref() == Some(owner);
+                        if !allowed && local.has_active() {
+                            document_html::report_blocked_navigation(&local_editor, url);
+                        }
+                        allowed
                     }
                     None => ordinary(),
                 };

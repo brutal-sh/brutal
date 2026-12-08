@@ -15,6 +15,7 @@ import { exposeAutomationTestRequests } from '@/app/automation/bridge/test-hooks
 import { startMCPRuntime, stopMCPRuntime } from '@/app/automation/mcp/runtime'
 import { startWebMCP } from '@/app/automation/webmcp/runtime'
 import { exposeCollaborationActions } from '@/app/browser-bridge'
+import { useBlockedLocalHTMLNavigation } from '@/app/browser-preview/document-html'
 import { openingCloudLink, shownEditorStore, versionPreviewKey } from '@/app/cloud/integration'
 import { useJoinRoom } from '@/app/collab/join'
 import { bindDesktopRoomLinks } from '@/app/collab/room/links'
@@ -203,6 +204,14 @@ useEventListener(
   },
   { passive: false }
 )
+
+if (isTauri()) {
+  useBlockedLocalHTMLNavigation(() => {
+    toast.warning(
+      'This link is outside the approved folder. Enter its path in the browser address bar to request access.'
+    )
+  })
+}
 
 const fileAssociationCleanup = ref<(() => void) | null>(null)
 const roomLinksCleanup = ref<(() => void) | null>(null)

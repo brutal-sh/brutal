@@ -303,18 +303,24 @@ pub async fn canvas_browser_sync(
         let (popup_app, popup_owner, popup_origin) =
             (app.clone(), label.clone(), approved_origin.clone());
         #[cfg(target_os = "macos")]
-        let (local_app, local_label) = (app.clone(), label.clone());
+        let (local_editor, local_label) = (webview.clone(), label.clone());
         let builder = WebviewBuilder::new(label, WebviewUrl::External(initial))
             .incognito(true)
             .disable_drag_drop_handler()
             .on_navigation(move |url| {
                 #[cfg(target_os = "macos")]
                 if local {
-                    return local_app
+                    let Some(owner) = local_editor
                         .state::<document_html::CanvasDocumentHtml>()
                         .get(&local_label)
-                        .and_then(|owner| owner.navigation_owner(url))
-                        .is_some();
+                    else {
+                        return false;
+                    };
+                    let allowed = owner.navigation_owner(url).is_some();
+                    if !allowed && owner.has_active() {
+                        document_html::report_blocked_navigation(&local_editor, url);
+                    }
+                    return allowed;
                 }
                 canvas_browser_target(url.as_str(), dev_url.as_ref(), policy_origin.as_ref())
                     .is_ok()
