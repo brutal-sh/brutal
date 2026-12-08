@@ -7,14 +7,37 @@ import {
   type ShaderUniformValue
 } from '@open-pencil/scene-graph/shaders'
 
-export function openFragmentContext(canvas: HTMLCanvasElement, premultipliedAlpha: boolean) {
-  return canvas.getContext('webgl', {
+function usesTextureSize(source: string): boolean {
+  const code = source.replace(/\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*/g, ' ')
+  return /\btextureSize\b/.test(code)
+}
+
+export function openFragmentContext(
+  canvas: HTMLCanvasElement,
+  premultipliedAlpha: boolean,
+  textureSize: boolean
+) {
+  const attributes = {
     alpha: true,
     premultipliedAlpha,
     preserveDrawingBuffer: true,
     antialias: false
-  })
+  }
+  const context = textureSize
+    ? canvas.getContext('webgl2', attributes)
+    : canvas.getContext('webgl', attributes)
+  if (!context)
+    throw new Error(textureSize ? 'This shader needs WebGL 2.' : 'WebGL is unavailable.')
+  return context
 }
+
+// Keep the authored ES 1.00 source intact while the driver handles native size queries.
+const TEXTURE_SIZE_COMPATIBILITY = `#define texture2D texture
+#define texture2DProj textureProj
+#define textureCube texture
+out vec4 _openPenOutput;
+#define gl_FragColor _openPenOutput
+`
 
 /** A detached WebGL player; GLSL is compiled as graphics, never evaluated as JavaScript. */
 export function createFragmentRenderer(
@@ -30,6 +53,7 @@ export function createFragmentRenderer(
   let elapsed = 0
   let failure: string | null = null
   const controls = fragmentUniforms(shader.source)
+  const textureSize = usesTextureSize(shader.source)
 
   function compile(context: WebGLRenderingContext, type: number, source: string) {
     const compiled = context.createShader(type)
@@ -134,17 +158,19 @@ export function createFragmentRenderer(
 
   function initialize(canvas: HTMLCanvasElement, sharedContext?: WebGLRenderingContext) {
     if (!shader.source.trim()) throw new Error('Choose a shader source file.')
-    const context = sharedContext ?? openFragmentContext(canvas, objectPixels === undefined)
-    if (!context) throw new Error('WebGL is unavailable.')
+    const context =
+      sharedContext ?? openFragmentContext(canvas, objectPixels === undefined, textureSize)
     ownsContext = !sharedContext
     gl = context
     let vertex: WebGLShader | null = null
     let fragment: WebGLShader | null = null
     try {
+      const version = textureSize ? '#version 300 es\n' : ''
+      const positionInput = textureSize ? 'in' : 'attribute'
       vertex = compile(
         context,
         context.VERTEX_SHADER,
-        'attribute vec2 position; void main(){gl_Position=vec4(position,0.0,1.0);}'
+        `${version}${positionInput} vec2 position; void main(){gl_Position=vec4(position,0.0,1.0);}`
       )
       const source = shader.source
         .replace(/^\s*#version\s+100[^\n]*(?:\n|$)/m, '')
@@ -152,7 +178,9 @@ export function createFragmentRenderer(
       fragment = compile(
         context,
         context.FRAGMENT_SHADER,
-        'precision highp float;\nuniform vec2 _openPenScale;\nvec4 _openPenFragCoord(){return vec4(gl_FragCoord.xy/_openPenScale,gl_FragCoord.zw);}\n' +
+        version +
+          'precision highp float;\nuniform vec2 _openPenScale;\nvec4 _openPenFragCoord(){return vec4(gl_FragCoord.xy/_openPenScale,gl_FragCoord.zw);}\n' +
+          (textureSize ? TEXTURE_SIZE_COMPATIBILITY : '') +
           source
       )
       program = context.createProgram()
@@ -206,6 +234,7 @@ export function createFragmentRenderer(
   }
 
   return {
+    textureSize,
     async initialize(canvas: HTMLCanvasElement) {
       initialize(canvas)
     },
