@@ -24,7 +24,7 @@ export function useTabBarWidth(
   useResizeObserver(
     () => bar()?.parentElement,
     ([entry]) => {
-      if (animation && entry?.target.getBoundingClientRect().width !== containerWidth) cancel()
+      if (animation && entry.target.getBoundingClientRect().width !== containerWidth) cancel()
     }
   )
   watch(
@@ -45,14 +45,12 @@ export function useTabBarWidth(
 
     const start = element.getBoundingClientRect().width
     const available = container.getBoundingClientRect().width
-    let invalidated = false
-    onCleanup(() => {
-      invalidated = true
-    })
+    const pending = new AbortController()
+    onCleanup(() => pending.abort())
     cancel()
     await nextTick()
     if (
-      invalidated ||
+      pending.signal.aborted ||
       !enabled() ||
       bar() !== element ||
       row.scrollWidth > row.clientWidth + 1 ||
