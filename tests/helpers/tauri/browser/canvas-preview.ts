@@ -228,7 +228,8 @@ export async function openBrowserFixture(
     },
     setNavigationStatus(address: string, status: 'loading' | 'ready') {
       return page.evaluate(
-        (detail) => window.dispatchEvent(new CustomEvent('qa-canvas-browser-navigation', { detail })),
+        (detail) =>
+          window.dispatchEvent(new CustomEvent('qa-canvas-browser-navigation', { detail })),
         { address, status }
       )
     },

@@ -392,9 +392,7 @@ test('scrolls to the final compact browser action inside the menu', async ({ pag
     })
 })
 
-test('keeps the previous canvas still only until sidebar navigation finishes', async ({
-  page
-}) => {
+test('keeps the previous canvas still only until sidebar navigation finishes', async ({ page }) => {
   const fixture = await openBrowserFixture(page)
   fixture.finishInitialLoad()
   fixture.allowBackdropCapture()
