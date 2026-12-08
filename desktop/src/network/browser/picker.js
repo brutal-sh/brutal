@@ -20,10 +20,21 @@ function controlPicker(command) {
     const borderBand = band('rgba(167,139,250,.48)')
     const paddingBand = band('rgba(45,212,191,.35)')
     paddingBand.style.background = 'rgba(61,153,255,.16) padding-box'
+    const sideNames = ['top', 'right', 'bottom', 'left']
+    const badgeHeight = 14
+    const paddingBadges = sideNames.map(() => {
+      const badge = document.createElement('span')
+      badge.style.cssText = `position:absolute;box-sizing:border-box;display:none;height:${badgeHeight}px;transform:translate(-50%,-50%);border-radius:3px;background:#153e37;color:#f2fffc;text-align:center;white-space:nowrap;font:10px/${badgeHeight}px ui-monospace,monospace`
+      boxModel.append(badge)
+      return badge
+    })
     const outline = document.createElement('div')
     outline.style.cssText = 'position:absolute;display:none;box-sizing:border-box;pointer-events:none;background:rgba(61,153,255,.1);outline:1px solid #3D99FF;outline-offset:-1px'
-    const label = document.createElement('span')
-    label.style.cssText = 'position:absolute;left:0;bottom:100%;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:4px;padding:2px 4px;background:#3D99FF;color:white;font:12px/1 Inter,system-ui,sans-serif'
+    const label = document.createElement('div')
+    label.style.cssText = 'position:absolute;box-sizing:border-box;width:max-content;overflow-wrap:anywhere;border-radius:4px;padding:2px 5px;background:#245caa;color:white;font:11px/14px Inter,system-ui,sans-serif'
+    const labelTitle = document.createElement('div')
+    const labelPadding = document.createElement('div')
+    label.append(labelTitle, labelPadding)
     outline.append(label)
     shadow.append(boxModel, outline)
     document.documentElement.append(host)
@@ -175,7 +186,7 @@ function controlPicker(command) {
       return frameSelectors.length ? { selector, frameSelectors } : { selector }
     }
     function boxSides(style, property, suffix = '') {
-      return ['top', 'right', 'bottom', 'left'].map(side => {
+      return sideNames.map(side => {
         const value = style.getPropertyValue(`${property}-${side}${suffix}`)
         return value.endsWith('px') ? Math.max(0, parseFloat(value) || 0) : 0
       })
@@ -194,7 +205,35 @@ function controlPicker(command) {
         borderWidth: sides.map(size => `${size}px`).join(' ')
       })
     }
-    function drawBoxModel(target, bounds, clip) {
+    const measurement = value => String(Number(value.toFixed(2)))
+    function drawPaddingBadges(box, padding, clip, avoidTop) {
+      const [top, right, bottom, left] = padding
+      const middleHeight = Math.max(0, box.height - top - bottom)
+      const regions = [
+        { x: box.x, y: box.y, width: box.width, height: top },
+        { x: box.x + box.width - right, y: box.y + top, width: right, height: middleHeight },
+        { x: box.x, y: box.y + box.height - bottom, width: box.width, height: bottom },
+        { x: box.x, y: box.y + top, width: left, height: middleHeight }
+      ]
+      let allFit = true
+      for (const [index, badge] of paddingBadges.entries()) {
+        const value = padding[index]
+        const text = measurement(value)
+        const width = text.length * 7 + 6
+        const region = intersect(regions[index], clip)
+        const fits = !avoidTop && region.width >= width + 2 && region.height >= badgeHeight + 2
+        badge.style.display = value > 0 && fits ? 'block' : 'none'
+        if (value <= 0) continue
+        if (!fits) { allFit = false; continue }
+        badge.textContent = text
+        Object.assign(badge.style, {
+          left: `${region.x - clip.x + region.width / 2}px`,
+          top: `${region.y - clip.y + region.height / 2}px`, width: `${width}px`
+        })
+      }
+      return allFit
+    }
+    function drawBoxModel(target, bounds, clip, avoidTop) {
       boxModel.style.display = 'none'
       if (!(target instanceof target.ownerDocument.defaultView.HTMLElement) ||
         target.getClientRects().length !== 1) return null
@@ -207,15 +246,18 @@ function controlPicker(command) {
       const margin = boxSides(style, 'margin')
       const border = boxSides(style, 'border', '-width')
       const padding = boxSides(style, 'padding')
-      const viewportBounds = clip ?? { x: 0, y: 0, width: innerWidth, height: innerHeight }
+      const windowBounds = { x: 0, y: 0, width: innerWidth, height: innerHeight }
+      const viewportBounds = clip ? intersect(clip, windowBounds) : windowBounds
+      const paddingBox = insetBox(bounds, border)
       paintBand(marginBand, insetBox(bounds, margin.map(size => -size)), margin, viewportBounds)
       paintBand(borderBand, bounds, border, viewportBounds)
-      paintBand(paddingBand, insetBox(bounds, border), padding, viewportBounds)
+      paintBand(paddingBand, paddingBox, padding, viewportBounds)
+      const allBadgesFit = drawPaddingBadges(paddingBox, padding, viewportBounds, avoidTop)
       Object.assign(boxModel.style, {
         left: `${viewportBounds.x}px`, top: `${viewportBounds.y}px`,
         width: `${viewportBounds.width}px`, height: `${viewportBounds.height}px`, display: 'block'
       })
-      return padding
+      return { summary: allBadgesFit ? '' : `Padding ${padding.map(measurement).join(' / ')} px` }
     }
     function draw() {
       const picked = dragScope ? pickedForDrag : selected
@@ -233,18 +275,24 @@ function controlPicker(command) {
         outline.style.display = 'none'
         return
       }
-      const padding = drawBoxModel(target, geometry.bounds, geometry.clip)
+      const labelInside = rect.y < 34
+      const box = drawBoxModel(target, geometry.bounds, geometry.clip, labelInside)
       Object.assign(outline.style, {
         display: 'block', left: `${rect.x}px`, top: `${rect.y}px`,
         width: `${rect.width}px`, height: `${rect.height}px`,
-        backgroundColor: padding ? 'transparent' : 'rgba(61,153,255,.1)',
+        backgroundColor: box ? 'transparent' : 'rgba(61,153,255,.1)',
         outlineWidth: target === picked ? '1px' : '2px'
       })
       const dimensions = `${Math.round(geometry.bounds.width)} × ${Math.round(geometry.bounds.height)}`
-      const paddingLabel = padding?.some(Boolean) ? ` · padding ${padding.join(' / ')} px` : ''
-      label.textContent = `${tag(target)} · ${dimensions}${paddingLabel}`
-      label.style.bottom = rect.y < 18 ? 'auto' : '100%'
-      label.style.top = rect.y < 18 ? '0' : 'auto'
+      const labelWidth = Math.min(innerWidth, box?.summary ? 198 : 144)
+      labelTitle.textContent = `${tag(target)} · ${dimensions}`
+      labelPadding.textContent = box?.summary ?? ''
+      Object.assign(label.style, {
+        left: `${Math.min(Math.max(0, rect.x), innerWidth - labelWidth) - rect.x}px`,
+        maxWidth: `${labelWidth}px`,
+        bottom: labelInside ? 'auto' : '100%',
+        top: labelInside ? `${Math.max(0, -rect.y)}px` : 'auto'
+      })
     }
     function select(element) {
       if (!valid(element)) return

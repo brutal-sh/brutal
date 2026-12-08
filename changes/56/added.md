@@ -1,1 +1,1 @@
-- The desktop browser picker shows element dimensions and highlights content, padding, border, and margin.
+- The desktop browser picker shows element dimensions, highlights content, padding, border, and margin, and labels each padding edge where space allows.

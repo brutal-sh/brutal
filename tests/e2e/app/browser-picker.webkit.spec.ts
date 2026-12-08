@@ -83,6 +83,56 @@ test('marks each region of the selected box and keeps the original pixels availa
   expect(await overlayPixels(page, y - 40)).toEqual(clean)
 })
 
+test('places padding values on their own edges and preserves them in a clipped viewport', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 500, height: 360 })
+  await page.addStyleTag({
+    content: `#first { box-sizing: border-box; position: absolute; top: 150px; left: 150px;
+      width: 210px; height: 160px; border: 4px solid black; padding: 18px 34px 26px 42px; }`
+  })
+  await page.evaluate(() => {
+    const attach = Element.prototype.attachShadow
+    Element.prototype.attachShadow = function (options) {
+      if (!this.hasAttribute('data-open-pen-picker')) return attach.call(this, options)
+      Element.prototype.attachShadow = attach
+      return attach.call(this, { ...options, mode: 'open' })
+    }
+  })
+  await control(page, 'start')
+  await page.locator('#first').click()
+  const overlay = page.locator('[data-open-pen-picker]')
+  const badge = (value: string) => overlay.getByText(value, { exact: true })
+  for (const [value, x, y] of [
+    ['18', 255, 163],
+    ['34', 339, 226],
+    ['26', 255, 293],
+    ['42', 175, 226]
+  ] as const) {
+    const box = await badge(value).boundingBox()
+    if (!box) throw new Error(`Missing visible ${value} px badge`)
+    expect([box.x + box.width / 2, box.y + box.height / 2]).toEqual([x, y])
+  }
+
+  await page.setViewportSize({ width: 270, height: 360 })
+  await page.mouse.move(190, 210)
+  await expect(badge('34')).toBeHidden()
+  const summary = overlay.getByText('Padding 18 / 34 / 26 / 42 px', { exact: true })
+  await expect(summary).toBeVisible()
+  const summaryBox = await summary.boundingBox()
+  if (!summaryBox) throw new Error('Missing compact padding summary')
+  expect(summaryBox.x).toBeGreaterThanOrEqual(0)
+  expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(270)
+
+  await page.setViewportSize({ width: 500, height: 360 })
+  await page.addStyleTag({ content: '#first { padding-top: 0; padding-bottom: 17.5px; }' })
+  await page.mouse.move(192, 212)
+  await expect(badge('18')).toBeHidden()
+  await expect(badge('17.5')).toBeVisible()
+  await control(page, 'suspend')
+  await expect(badge('17.5')).toBeHidden()
+})
+
 test('cancels a picked canvas element with its current drag token', async ({ page }) => {
   const dragToken = randomUUID()
   const cancelPicked = (token: string) =>
