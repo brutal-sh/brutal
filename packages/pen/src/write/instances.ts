@@ -25,6 +25,7 @@ import {
 } from '../instance-source'
 import type { PenNode, PenOverride } from '../schema'
 import type { PenExportDiagnostic } from './diagnostics'
+import { isGeneratedIconDefinition, isPenIconInstance } from './icons'
 
 export type WriteProperties = (
   node: SceneNode,
@@ -115,6 +116,8 @@ export function writeInstance(
     add(instance, 'ref', 'The instance has no available main component.')
     return { id: instance.id, type: 'ref', ref: '' }
   }
+  if (isGeneratedIconDefinition(component))
+    add(instance, 'ref', 'An edited link to a generated icon source cannot be saved as a Pen ref.')
   const target = properties(instance, path, topLevel, true)
   const source = properties(component, `${path}/component`, false, isReusableInstance(component))
   const ownClaims = claimsFor(instance, undefined, instance, component)
@@ -232,6 +235,7 @@ export function writeInstance(
     const swapped =
       original.type === 'INSTANCE' &&
       copy.type === 'INSTANCE' &&
+      !isPenIconInstance(graph, copy) &&
       copy.componentId !== null &&
       getInstanceOverride(owner.instanceOverrides, owner.id, copy.id, 'componentId') ===
         copy.componentId
@@ -243,6 +247,25 @@ export function writeInstance(
     return (
       instanceLayerOrigin(graph, original, (layer) => ownsSlotContent(graph, layer)) ?? definition
     )
+  }
+
+  function descendantValues(
+    copy: SceneNode,
+    original: SceneNode,
+    owner: SceneNode,
+    sourceOwner: SceneNode | undefined,
+    key: string
+  ) {
+    const at = `${path}/descendants/${key}`
+    const authored = properties(copy, at, false, true)
+    const inherited = properties(original, `${at}/component`, false, true)
+    const claimPath = `descendants/${key}`
+    inspectClearedProperties(copy, authored, inherited, claimPath)
+    const claims = claimsFor(owner, sourceOwner, copy, original)
+    const namedGlyph = authored.type === 'icon' && inherited.type === 'icon'
+    if (namedGlyph) claims.delete('componentId')
+    inspectClaims(copy, authored, claims, claimPath)
+    return { override: delta(authored, inherited, claims, false), namedGlyph }
   }
 
   function children(
@@ -272,12 +295,7 @@ export function writeInstance(
         descendants[key] = write(copy, at)
         continue
       }
-      const authored = properties(copy, at, false, true)
-      const inherited = properties(original, `${at}/component`, false, true)
-      inspectClearedProperties(copy, authored, inherited, `descendants/${key}`)
-      const claims = claimsFor(owner, sourceOwner, copy, original)
-      inspectClaims(copy, authored, claims, `descendants/${key}`)
-      const override = delta(authored, inherited, claims, false)
+      const { override, namedGlyph } = descendantValues(copy, original, owner, sourceOwner, key)
       if (slotPropertyId(defined, graph) && ownsSlotContent(graph, copy)) {
         override.children = graph
           .getChildren(copy.id)
@@ -286,6 +304,7 @@ export function writeInstance(
         continue
       }
       if (Object.keys(override).length) descendants[key] = override
+      if (namedGlyph) continue
       if (copy.type === 'INSTANCE') {
         const main = instanceSourceDefinition(graph, original)
         if (!main || instanceSourceDefinition(graph, copy)?.id !== main.id) {

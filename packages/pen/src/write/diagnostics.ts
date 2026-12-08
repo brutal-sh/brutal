@@ -266,12 +266,17 @@ function inspectLayout(node: SceneNode, add: NodeProblem) {
     add('layoutGrow', 'Weighted fill sizing is not supported.')
 }
 
-export function documentDiagnostics(graph: SceneGraph, paged: boolean): PenExportDiagnostic[] {
+export function documentDiagnostics(
+  graph: SceneGraph,
+  paged: boolean,
+  generatedPages: ReadonlySet<string>
+): PenExportDiagnostic[] {
   const diagnostics: PenExportDiagnostic[] = []
   const root = graph.getNode(graph.rootId)
   const imports = readPluginData(root?.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryImports)
   const pages = graph.getPages(true)
   const authoredPages = pages.filter((page) => {
+    if (generatedPages.has(page.id)) return false
     if (!page.internalOnly) return true
     return graph.getChildren(page.id).some((node) => {
       const source = readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.penLibraryLayerId)

@@ -9,7 +9,8 @@ import {
   readIcon,
   readIconPaintSource,
   withIconPaintSource,
-  withIcon
+  withIcon,
+  type IconOptions
 } from '@open-pencil/scene-graph/icons'
 import {
   getInstances,
@@ -19,6 +20,7 @@ import {
   recordInstanceOverride,
   swapInstanceComponent
 } from '@open-pencil/scene-graph/instances'
+import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 
 import { iconName, iconOptions } from './assets'
 import type { Build } from './nodes'
@@ -29,7 +31,7 @@ import { resolveOptionalNumber, resolveString } from './variables'
 const ICON_COMPONENT_GAP = 16
 
 /** A nested instance can point through painted copies before reaching the original glyph. */
-function glyphSource(graph: SceneGraph, glyph: SceneNode): SceneNode {
+export function glyphSource(graph: SceneGraph, glyph: SceneNode): SceneNode {
   let source = glyph
   const seen = new Set<string>()
   while (source.componentId && !seen.has(source.id)) {
@@ -112,6 +114,17 @@ export function insideComponent(graph: SceneGraph, parentId: string): boolean {
   return false
 }
 
+/** Each combination has a single generated definition. */
+export function iconComponentName(
+  library: string,
+  icon: string,
+  width: number,
+  height: number,
+  options: IconOptions | undefined
+): string {
+  return `${library}/${icon}/${width}x${height}${options ? `/${JSON.stringify(options)}` : ''}`
+}
+
 /**
  * The component that draws an icon at a size, made on first use on an "Icons" page. Each size is
  * its own component, so the glyph is drawn at that size, as pen.dev draws it, rather than scaled.
@@ -121,10 +134,16 @@ function iconComponent(build: Build, pen: PenNode, width: number, height: number
   const library = resolveString(pen.library, ctx) ?? ''
   const icon = resolveString(pen.icon, ctx) ?? ''
   const options = iconOptions(library, resolveOptionalNumber(pen.weight, ctx))
-  const key = `${library}/${icon}/${width}x${height}${options ? `/${JSON.stringify(options)}` : ''}`
+  const key = iconComponentName(library, icon, width, height, options)
   const existing = build.iconComponents.get(key)
   if (existing) return existing
-  build.iconPageId ??= graph.addPage('Icons').id
+  if (!build.iconPageId) {
+    const page = graph.addPage('Icons')
+    graph.updateNode(page.id, {
+      pluginData: withPluginData(page.pluginData, OPEN_PENCIL_PLUGIN_DATA.penGeneratedIcon, 'page')
+    })
+    build.iconPageId = page.id
+  }
   const placed = [...build.iconComponents.values()].map((id) => graph.getNode(id))
   const x = placed.reduce((end, node) => Math.max(end, (node?.x ?? 0) + (node?.width ?? 0)), 0)
   const component = graph.createNode('COMPONENT', build.iconPageId, {
@@ -133,6 +152,13 @@ function iconComponent(build: Build, pen: PenNode, width: number, height: number
     width,
     height,
     fills: [{ type: 'SOLID', color: { ...BLACK }, opacity: 1, visible: true }]
+  })
+  graph.updateNode(component.id, {
+    pluginData: withPluginData(
+      component.pluginData,
+      OPEN_PENCIL_PLUGIN_DATA.penGeneratedIcon,
+      'definition'
+    )
   })
   drawIcon(component, pen, build)
   build.iconComponents.set(key, component.id)
