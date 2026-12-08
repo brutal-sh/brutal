@@ -483,9 +483,10 @@ pub enum CanvasBrowserDragAction {
     Stop,
     Read,
     Extract,
+    Context,
 }
 
-/// The editor can import only the element held by the named native page's current drag.
+/// The editor can use only the element held by the named native page's current drag.
 #[tauri::command]
 pub async fn canvas_browser_drag(
     app: tauri::AppHandle,
@@ -521,7 +522,7 @@ pub async fn canvas_browser_drag(
         CanvasBrowserDragAction::Start => {
             canvas_input::drag(&view, &token, canvas_input::Drag::Arm).await?;
         }
-        CanvasBrowserDragAction::Extract => {
+        CanvasBrowserDragAction::Extract | CanvasBrowserDragAction::Context => {
             canvas_input::drag(&view, &token, canvas_input::Drag::Check).await?;
         }
         _ => {}
@@ -535,6 +536,7 @@ pub async fn canvas_browser_drag(
                 CanvasBrowserDragAction::Start => PickerAction::Start,
                 CanvasBrowserDragAction::Stop => PickerAction::Stop,
                 CanvasBrowserDragAction::Read => PickerAction::Read,
+                CanvasBrowserDragAction::Context => PickerAction::Context,
                 CanvasBrowserDragAction::Extract => unreachable!(),
             };
             picker::update_scoped(&view, &request_id, picker_action, None, Some(&token)).await
@@ -554,7 +556,7 @@ pub async fn canvas_browser_drag(
             CanvasBrowserDragAction::Start => {
                 canvas_input::drag(&view, &token, canvas_input::Drag::Check).await?;
             }
-            CanvasBrowserDragAction::Extract => {
+            CanvasBrowserDragAction::Extract | CanvasBrowserDragAction::Context => {
                 canvas_input::drag(&view, &token, canvas_input::Drag::Extracted).await?;
             }
             _ => {}

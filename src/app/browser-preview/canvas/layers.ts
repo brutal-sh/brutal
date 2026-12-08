@@ -224,7 +224,7 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
     })
   }
 
-  async function drag(token: string, action: 'start' | 'stop' | 'read') {
+  async function drag(token: string, action: 'start' | 'stop' | 'read' | 'context') {
     if (disposed) throw new Error('The canvas browser closed.')
     if (localDocument) throw new Error('Element import is unavailable for local HTML previews.')
     const requestId = crypto.randomUUID()

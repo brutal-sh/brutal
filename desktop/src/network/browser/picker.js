@@ -120,9 +120,9 @@ function controlPicker(command) {
         .flatMap(child => isShadowSlot(child) ? pickerChildren(child) : [child])
         .filter(valid)
     }
-    function ancestors(parentOf = pickerParent) {
+    function ancestors(target = selected) {
       const path = []
-      for (let element = selected; element && path.length < 64; element = parentOf(element)) {
+      for (let element = target; element && path.length < 64; element = pickerParent(element)) {
         if (tag(element) === 'html') break
         path.unshift(element)
       }
@@ -142,11 +142,11 @@ function controlPicker(command) {
       const selector = [':root', ...segments].join(' > ')
       return selector.length <= 2048 ? selector : null
     }
-    function selectionContext() {
-      const selector = documentSelector(selected)
+    function selectionContext(target) {
+      const selector = documentSelector(target)
       if (!selector) return null
       const frameSelectors = []
-      for (let owner = selected.ownerDocument; owner !== document;) {
+      for (let owner = target.ownerDocument; owner !== document;) {
         const frame = owningFrame(owner)
         if (!frame) return null
         const frameSelector = documentSelector(frame)
@@ -374,7 +374,7 @@ function controlPicker(command) {
         return selected
       },
       stage(value) { suspended = value; hovered = null; draw() },
-      read(includeSelector) {
+      read(includeSelector, dragToken) {
         pruneDocuments()
         if (selected && !valid(selected)) {
           selected = null
@@ -382,14 +382,15 @@ function controlPicker(command) {
           draw()
         }
         let pick = null
-        const rect = selected && pickBounds(selected)
+        const target = includeSelector && dragToken ? this.draggedRoot(dragToken) : selected
+        const rect = target && pickBounds(target)
         if (rect) {
-          const styles = selected.ownerDocument.defaultView.getComputedStyle(selected)
-          const path = ancestors()
-          const context = includeSelector ? selectionContext() : null
+          const styles = target.ownerDocument.defaultView.getComputedStyle(target)
+          const path = ancestors(target)
+          const context = includeSelector ? selectionContext(target) : null
           pick = {
-            tag: tag(selected), id: selected.id.slice(0, 256),
-            classes: (selected.getAttribute('class') ?? '').slice(0, 2048),
+            tag: tag(target), id: target.id.slice(0, 256),
+            classes: (target.getAttribute('class') ?? '').slice(0, 2048),
             box: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
             styles: Object.fromEntries(properties.map(name => [name, styles.getPropertyValue(name).slice(0, 2048)])),
             path: path.map(element => ({ tag: tag(element), id: element.id.slice(0, 256) })),
@@ -425,5 +426,5 @@ function controlPicker(command) {
   else if (command.action === 'suspend') picker?.stage(true)
   else if (command.action === 'resume') picker?.stage(false)
   return { requestId: command.requestId, url: location.href,
-    ...(picker?.read(command.action === 'context') ?? { picking: false, pick: null, action: null }) }
+    ...(picker?.read(command.action === 'context', command.dragToken) ?? { picking: false, pick: null, action: null }) }
 }

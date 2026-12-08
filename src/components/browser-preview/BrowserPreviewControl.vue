@@ -21,6 +21,7 @@ import {
   createBrowserPreviewNative,
   openBrowserExportExternally
 } from '@/app/browser-preview/native'
+import { browserElementAttachment } from '@/app/browser-preview/picker/chat'
 import { browserCaptureTarget } from '@/app/browser-preview/placement'
 import { browserViewportPreferenceError } from '@/app/browser-preview/preferences'
 import {
@@ -273,25 +274,12 @@ async function attachElementToChat() {
   const result = await picker.readContext()
   if (!result || !canAttachElement.value || status.value?.url !== page) return
 
-  const pick = result.pick
-  if (!pick?.selector) {
+  const attachment = browserElementAttachment(result)
+  if (!attachment) {
     toast.error('The element is no longer available. Select it again.')
     return
   }
-  const address = new URL(result.url)
-  const name = `${pick.selector.split(' > ').at(-1) ?? pick.tag}.browser-element.json`
-  const text = JSON.stringify({
-    page:
-      address.protocol === 'http:' || address.protocol === 'https:'
-        ? address.origin + address.pathname
-        : undefined,
-    selector: pick.selector,
-    frameSelectors: pick.frameSelectors,
-    tag: pick.tag,
-    id: pick.id || undefined,
-    bounds: pick.box
-  })
-  store.chatDraft.setBrowserElement(new File([text], name, { type: 'application/json' }), text)
+  store.chatDraft.setBrowserElement(attachment.file, attachment.text)
   toast.info('Element added to chat.')
 }
 async function resetHeight() {

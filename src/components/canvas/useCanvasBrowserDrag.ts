@@ -3,7 +3,8 @@ import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 
 import type { createCanvasBrowserSession } from '@/app/browser-preview/canvas/layers'
 import { browserImportTarget } from '@/app/browser-preview/dom/placement'
-import type { EditorStore } from '@/app/editor/active-store'
+import { browserElementAttachment } from '@/app/browser-preview/picker/chat'
+import { useActiveEditorStoreRef, type EditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
 
 type Session = ReturnType<typeof createCanvasBrowserSession>
@@ -22,6 +23,8 @@ export function useCanvasBrowserDrag(
   browserIds: () => ReadonlySet<string>
 ) {
   const active = shallowRef<Drag | null>(null)
+  const activeStore = useActiveEditorStoreRef()
+  const chatDropSelector = '[data-browser-element-drop]'
   let reading = false
 
   function stop(id?: string) {
@@ -30,6 +33,12 @@ export function useCanvasBrowserDrag(
     active.value = null
     void drag.session.drag(drag.token, 'stop').catch(() => undefined)
     return true
+  }
+
+  function chatDropTarget(target: EventTarget | null) {
+    return target instanceof Element && activeStore.value === store && !store.state.readOnly
+      ? target.closest<HTMLElement>(chatDropSelector)
+      : null
   }
 
   function cancelled(id: string, token: string) {
@@ -73,7 +82,12 @@ export function useCanvasBrowserDrag(
       if (!bounds || !drop) return
       const x = bounds.left + (drop.x * bounds.width) / drop.viewportWidth
       const y = bounds.top + (drop.y * bounds.height) / drop.viewportHeight
-      if (document.elementFromPoint(x, y) === canvas) void place(drag, drag.url, x, y)
+      const target = document.elementFromPoint(x, y)
+      if (target === canvas) void place(drag, drag.url, x, y)
+      else {
+        const composer = chatDropTarget(target)
+        if (composer) void attach(drag, drag.url, composer)
+      }
     } catch {
       if (active.value === drag) stop(drag.id)
     } finally {
@@ -120,6 +134,61 @@ export function useCanvasBrowserDrag(
     event.preventDefault()
     void place(drag, drag.url, event.clientX, event.clientY)
   })
+
+  useEventListener(document, 'dragover', (event) => {
+    if (
+      !active.value?.url ||
+      active.value.importing ||
+      !event.isTrusted ||
+      !event.dataTransfer?.types.includes('text/plain') ||
+      !chatDropTarget(event.target)
+    )
+      return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+  })
+
+  useEventListener(
+    document,
+    'drop',
+    (event) => {
+      const drag = active.value
+      if (
+        !drag?.url ||
+        !event.isTrusted ||
+        event.dataTransfer?.getData('text/plain') !== `brutal-element:${drag.token}`
+      )
+        return
+      const composer = chatDropTarget(event.target)
+      if (!composer) return
+      // CodeMirror would otherwise insert the gesture token as plain draft text.
+      event.preventDefault()
+      event.stopPropagation()
+      if (!drag.importing) void attach(drag, drag.url, composer)
+    },
+    { capture: true }
+  )
+
+  async function attach(drag: Drag, url: string, composer: HTMLElement) {
+    const importing = { ...drag, importing: true }
+    active.value = importing
+    const isCurrent = () => active.value === importing
+    try {
+      const context = await drag.session.drag(drag.token, 'context')
+      if (!isCurrent() || !composer.isConnected || chatDropTarget(composer) !== composer) return
+      const attachment = context.url === url ? browserElementAttachment(context) : null
+      if (!attachment) {
+        toast.error('The element is no longer available. Select it again.')
+        return
+      }
+      store.chatDraft.setBrowserElement(attachment.file, attachment.text)
+      toast.info('Element added to chat.')
+    } catch (error) {
+      if (isCurrent()) report(error)
+    } finally {
+      if (isCurrent()) stop(drag.id)
+    }
+  }
 
   async function place(drag: Drag, url: string, clientX: number, clientY: number) {
     const rect = canvas.getBoundingClientRect()

@@ -745,6 +745,7 @@ function handleStop() {
         v-show="!composerTarget || !parallel"
         ref="composer"
         data-test-id="chat-composer-dock"
+        :data-browser-element-drop="chatInput ? '' : undefined"
         :data-in-drawer="inDrawer || undefined"
         :data-docked="docked || undefined"
         :data-canvas-obstacle="composerTarget ? '' : undefined"
