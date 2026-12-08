@@ -2,6 +2,8 @@ use std::ops::Range;
 
 use serde::Serialize;
 
+use super::literal::SourceSyntax;
+
 const MAX_MATCHES: usize = 64;
 const CONTEXT_CHARS: usize = 80;
 
@@ -14,11 +16,14 @@ pub struct SourceOccurrence {
     pub(super) after: String,
 }
 
+type LocatedOccurrence = (Range<usize>, SourceOccurrence);
+
 pub(super) fn find_occurrences(
     source: &str,
     before: &str,
     after: &str,
-) -> Result<Vec<(Range<usize>, SourceOccurrence)>, String> {
+    syntax: SourceSyntax,
+) -> Result<(String, Vec<LocatedOccurrence>), String> {
     if before.trim().is_empty()
         || before == after
         || [before, after]
@@ -29,32 +34,74 @@ pub(super) fn find_occurrences(
     }
     // Advance one scalar at a time after a match so overlapping matches can be reviewed too.
     let advance = before.chars().next().map_or(0, char::len_utf8);
+    let replacement = syntax.encode(after);
     let mut occurrences = Vec::new();
-    let mut search_from = 0;
-    while let Some(found) = source[search_from..].find(before) {
-        if occurrences.len() == MAX_MATCHES {
-            return Err(
-                "That file has more than 64 exact matches. Choose a more specific file.".into(),
-            );
+    let mut candidates = 0;
+    let mut changes_context = false;
+    for span in syntax.text_ranges(source)? {
+        let raw = &source[span.clone()];
+        let run = syntax.decode(raw);
+        let needs_context_check = syntax.needs_context_check(raw);
+        let mut search_from = 0;
+        while let Some(found) = run.text[search_from..].find(before) {
+            let start = search_from + found;
+            let end = start + before.len();
+            search_from = start + advance;
+            let (Some(first), Some(last)) = (run.source_offset(start), run.source_offset(end))
+            else {
+                // A reference can decode to multiple characters but has one source span.
+                continue;
+            };
+            if candidates == MAX_MATCHES {
+                return Err(
+                    "That file has more than 64 text matches. Choose a more specific file.".into(),
+                );
+            }
+            candidates += 1;
+            if needs_context_check {
+                let patched = [&raw[..first], &replacement, &raw[last..]].concat();
+                let expected = [&run.text[..start], after, &run.text[end..]].concat();
+                if syntax.decode(&patched).text != expected {
+                    // A join can form a new entity or change how JSX folds nearby whitespace.
+                    changes_context = true;
+                    continue;
+                }
+            }
+            let start = span.start + first;
+            let end = span.start + last;
+            let display = describe(source, start, end, &replacement, syntax);
+            occurrences.push((start..end, display));
         }
-        let start = search_from + found;
-        let end = start + before.len();
-        occurrences.push((start..end, describe(source, start, end, before, after)));
-        search_from = start + advance;
     }
     if occurrences.is_empty() {
-        return Err("The original text does not appear exactly in that file.".into());
+        if changes_context {
+            return Err(
+                "That edit would change nearby text. Edit the whole text region and review it again."
+                    .into(),
+            );
+        }
+        return Err(
+            "The original text does not appear in a literal text region of that file.".into(),
+        );
     }
-    Ok(occurrences)
+    Ok((replacement, occurrences))
 }
 
-fn describe(source: &str, start: usize, end: usize, before: &str, after: &str) -> SourceOccurrence {
+fn describe(
+    source: &str,
+    start: usize,
+    end: usize,
+    replacement: &str,
+    syntax: SourceSyntax,
+) -> SourceOccurrence {
     let line_start = source[..start]
-        .rfind('\n')
-        .map_or(0, |position| position + 1);
+        .char_indices()
+        .rev()
+        .find(|&(_, ch)| syntax.is_source_line_break(ch))
+        .map_or(0, |(position, ch)| position + ch.len_utf8());
     let prefix = &source[line_start..start];
     let suffix = source[end..]
-        .split('\n')
+        .split(|ch| syntax.is_source_line_break(ch))
         .next()
         .unwrap_or_default()
         .trim_end_matches('\r');
@@ -83,12 +130,15 @@ fn describe(source: &str, start: usize, end: usize, before: &str, after: &str) -
     };
     SourceOccurrence {
         line: source[..line_start]
-            .bytes()
-            .filter(|byte| *byte == b'\n')
+            .char_indices()
+            .filter(|&(position, ch)| {
+                syntax.is_source_line_break(ch)
+                    && (ch != '\r' || source.as_bytes().get(position + 1) != Some(&b'\n'))
+            })
             .count()
             + 1,
         column,
-        before: context(before),
-        after: context(after),
+        before: context(&source[start..end]),
+        after: context(replacement),
     }
 }

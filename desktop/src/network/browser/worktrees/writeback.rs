@@ -24,8 +24,10 @@ use crate::{
     },
 };
 
+mod literal;
 mod occurrences;
 
+use literal::SourceSyntax;
 use occurrences::{find_occurrences, SourceOccurrence};
 
 const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
@@ -233,10 +235,10 @@ impl Review {
         let relative = relative_target(root, &input.path)?;
         let git = git_state(root, relative)?;
         let original = Target::open(root, relative, OFlags::RDONLY)?.snapshot;
-        let (matches, occurrences) =
-            find_occurrences(&original.bytes, &input.before, &input.after)?
-                .into_iter()
-                .unzip();
+        let syntax = SourceSyntax::for_path(relative)?;
+        let (replacement, locations) =
+            find_occurrences(&original.bytes, &input.before, &input.after, syntax)?;
+        let (matches, occurrences) = locations.into_iter().unzip();
         let display = SourceChange {
             path: relative.to_owned(),
             branch: git.branch.trim_start_matches("refs/heads/").to_owned(),
@@ -250,7 +252,7 @@ impl Review {
                 git,
                 original,
                 matches,
-                replacement: input.after,
+                replacement,
             },
             display,
         ))
@@ -528,18 +530,165 @@ mod tests {
     }
 
     #[test]
+    fn reviews_rendered_punctuation_only_in_markup_text() {
+        let fixture = Fixture::new();
+        let other = fs::read(fixture.citrus.join("index.html")).unwrap();
+        let original = concat!(
+            "<!-- Orchid &amp; Citrus -->\n",
+            "<main title=\"Orchid &amp; Citrus\">\n",
+            "  <h1>Orchid &amp; Citrus</h1>\n",
+            "  <h2>Orchid &#38; Citrus</h2>\n",
+            "</main>\n",
+        );
+        fs::write(fixture.path(), original).unwrap();
+        let mut input = fixture.input(fixture.path());
+        input.before = "Orchid & Citrus".into();
+        input.after = "Design <West> & Notes".into();
+        let (review, display) = Review::prepare(&fixture.orchid, input).unwrap();
+        assert_eq!(display.occurrences.len(), 2);
+        let location = &display.occurrences[1];
+        assert_eq!(location.line, 4);
+        assert!(location.before.contains("Orchid &#38; Citrus"));
+        assert!(location.after.contains("Design &lt;West&gt; &amp; Notes"));
+        review.apply(&fixture.orchid, 1, || true).unwrap();
+        assert_eq!(
+            fs::read_to_string(fixture.path()).unwrap(),
+            original.replace("Orchid &#38; Citrus", "Design &lt;West&gt; &amp; Notes")
+        );
+        assert_eq!(fs::read(fixture.citrus.join("index.html")).unwrap(), other);
+    }
+
+    #[test]
     fn reviews_distinct_exact_locations_with_overlaps_and_unicode_columns() {
-        assert!(find_occurrences("other", "missing", "new").is_err());
-        let overlap = find_occurrences("aaaa", "aa", "new").unwrap();
+        assert!(find_occurrences("other", "missing", "new", SourceSyntax::Plain).is_err());
+        let (_, overlap) = find_occurrences("aaaa", "aa", "new", SourceSyntax::Plain).unwrap();
         assert_eq!(overlap.len(), 3);
         assert_eq!(overlap[1].0, 1..3);
         assert_eq!(overlap[1].1.column, 2);
-        let unicode = find_occurrences("é\r\n🌱 Orchid Orchid\r\n", "Orchid", "Iris").unwrap();
+        let (_, unicode) = find_occurrences(
+            "é\r\n🌱 Orchid Orchid\r\n",
+            "Orchid",
+            "Iris",
+            SourceSyntax::Plain,
+        )
+        .unwrap();
         assert_eq!(unicode.len(), 2);
         let location = &unicode[1].1;
         assert_eq!((location.line, location.column), (2, 10));
         assert_eq!(location.before, "🌱 Orchid Orchid");
         assert_eq!(location.after, "🌱 Orchid Iris");
+    }
+
+    #[test]
+    fn jsx_review_escapes_literal_text_and_matches_only_text_children() {
+        let source = concat!(
+            "const unused = 'Orchid & Citrus';\r\n",
+            "export const headings = <main title=\"Orchid &amp; Citrus\">\r\n",
+            "  {/* Orchid &amp; Citrus */}\r\n",
+            "  <h1>🌱 Orchid &amp; Citrus</h1>\r\n",
+            "  <h2>Orchid &#38; Citrus</h2>\r\n",
+            "  <p>{'Orchid & Citrus'}</p>\r\n",
+            "</main>;\r\n",
+        );
+        let before = "Orchid & Citrus";
+        let after = "Design <West> & Notes {Q}";
+        let expected = "Design &lt;West&gt; &amp; Notes &#123;Q&#125;";
+        for syntax in [SourceSyntax::Jsx, SourceSyntax::Tsx] {
+            let (replacement, matches) = find_occurrences(source, before, after, syntax).unwrap();
+            assert_eq!(replacement, expected);
+            assert_eq!(matches.len(), 2);
+            assert_eq!((matches[0].1.line, matches[0].1.column), (4, 9));
+            assert_eq!(matches[1].1.line, 5);
+            let mut edited = source.to_owned();
+            edited.replace_range(matches[1].0.clone(), &replacement);
+            let (_, matched_again) =
+                find_occurrences(&edited, after, "Review complete", syntax).unwrap();
+            assert_eq!(matched_again.len(), 1);
+            assert_eq!(matched_again[0].1.line, 5);
+        }
+    }
+
+    #[test]
+    fn jsx_review_preserves_named_entities_and_source_line_wraps() {
+        let source = concat!(
+            "export const headings = <main title=\"Orchid &mdash; Citrus\">\r\n",
+            "  {/* Orchid &mdash; Citrus */}\r\n",
+            "  <h1>Orchid &mdash; Citrus</h1>\r\n",
+            "  <h2>\r\n",
+            "    Orchid\r\n",
+            "    &mdash; Citrus\r\n",
+            "  </h2>\r\n",
+            "  <p>Keep &CounterClockwiseContourIntegral; literal & use &frac12;</p>\r\n",
+            "  <p>{first & second}</p>\r\n",
+            "</main>;\r\n",
+        );
+        for syntax in [SourceSyntax::Jsx, SourceSyntax::Tsx] {
+            let (replacement, matches) =
+                find_occurrences(source, "Orchid — Citrus", "Iris <West>", syntax).unwrap();
+            assert_eq!(matches.len(), 2);
+            assert_eq!(matches[0].1.line, 3);
+            let (range, preview) = &matches[1];
+            assert_eq!((preview.line, preview.column), (5, 5));
+            assert_eq!(&source[range.clone()], "Orchid\r\n    &mdash; Citrus");
+            let mut edited = source.to_owned();
+            edited.replace_range(range.clone(), &replacement);
+            assert_eq!(
+                edited,
+                source.replace("Orchid\r\n    &mdash; Citrus", "Iris &lt;West&gt;")
+            );
+            assert!(find_occurrences(source, "∳", "Review complete", syntax).is_err());
+            let (_, fraction) = find_occurrences(source, "½", "¼", syntax).unwrap();
+            assert_eq!(fraction.len(), 1);
+            assert_eq!(&source[fraction[0].0.clone()], "&frac12;");
+            let (_, literal) =
+                find_occurrences(source, "literal & use", "Review complete", syntax).unwrap();
+            assert_eq!(&source[literal[0].0.clone()], "literal & use");
+            assert!(find_occurrences(source, "first & second", "Review complete", syntax).is_err());
+        }
+    }
+
+    #[test]
+    fn jsx_line_folding_preserves_boundaries_and_rejects_context_changing_edits() {
+        let source = "const heading = <h2>first\n  Orchid &#32;\n  Citrus\n  last</h2>;";
+        let before = "Orchid   Citrus";
+        let (_, reviewed) = find_occurrences(source, before, "Iris", SourceSyntax::Tsx).unwrap();
+        let (range, preview) = &reviewed[0];
+        assert_eq!((preview.line, preview.column), (2, 3));
+        assert_eq!(&source[range.clone()], "Orchid &#32;\n  Citrus");
+        assert!(find_occurrences(source, before, "", SourceSyntax::Tsx).is_err());
+        let (_, word) = find_occurrences(source, "Citrus", "Iris", SourceSyntax::Tsx).unwrap();
+        assert_eq!(&source[word[0].0.clone()], "Citrus");
+    }
+
+    #[test]
+    fn markup_review_rejects_an_edit_that_forms_an_entity_at_its_boundary() {
+        let jsx = "const view = <><span>X</span><p>Read &Xcopy;</p></>;";
+        let (_, locations) = find_occurrences(jsx, "X", "", SourceSyntax::Tsx).unwrap();
+        assert_eq!(locations.len(), 1);
+        assert_eq!(
+            locations[0].1.after,
+            "const view = <><span></span><p>Read &Xcopy;</p></>;"
+        );
+        let html = "<p>Read &Xcopy;</p>";
+        assert!(find_occurrences(html, "X", "", SourceSyntax::Html).is_err());
+        let (replacement, _) =
+            find_occurrences(jsx, "X", "A\u{2028}B\u{2029}C", SourceSyntax::Tsx).unwrap();
+        assert_eq!(replacement, "A&#8232;B&#8233;C");
+    }
+
+    #[test]
+    fn markup_review_rejects_non_rendered_text_and_partial_character_references() {
+        let html = concat!(
+            "<main data-label=\"Orchid\"><!-- Orchid -->",
+            "<script>const item = 'Orchid';</script>",
+            "<template><p>Orchid</p></template>",
+            "<p>&NotEqualTilde; Citrus</p></main>",
+        );
+        for original in ["Orchid", "≂"] {
+            assert!(
+                find_occurrences(html, original, "Review complete", SourceSyntax::Html).is_err()
+            );
+        }
     }
 
     #[test]
