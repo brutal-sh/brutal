@@ -1,12 +1,17 @@
+import { invoke } from '@tauri-apps/api/core'
+
 import {
   documentNameFromFigPath,
   downloadNameFromPath,
   documentDownloadName,
+  WRITABLE_DOCUMENT_NAME,
   isWritableDocumentFormat
 } from '@/app/document/io/names'
 import { validateRecoveryFileSource } from '@/app/document/io/source/recovery'
 import type { SourceContext } from '@/app/document/io/source/types'
 import type { StorageDocumentBinding } from '@/app/integrations/storage/types'
+import { forgetRecentFile, rememberRecentFile } from '@/app/recent-files'
+import { isTauri } from '@/app/tauri/env'
 import { trackDocumentFormat } from '@/app/telemetry'
 
 interface FileSource {
@@ -117,9 +122,48 @@ export function restoreRecoverySource(context: SourceContext, input: unknown) {
   options.state.autosaveEnabled = false
 }
 
+function localRenamePath(context: SourceContext): string | null {
+  const { getFilePath, getSourceIdentity, state } = context.options
+  const path = getFilePath()
+  return isTauri() &&
+    path &&
+    path === getSourceIdentity().path &&
+    !state.readOnly &&
+    WRITABLE_DOCUMENT_NAME.test(path)
+    ? path
+    : null
+}
+
+function renameLocalDocument(context: SourceContext, path: string, name: string) {
+  return context.queue.serialize(async () => {
+    if (path !== localRenamePath(context)) throw new Error('The local document has changed.')
+    const { options, nativeSource } = context
+    options.stopWatchingFile()
+    try {
+      const renamed = await invoke<string>('rename_document_file', { path, name })
+      if (renamed !== path) {
+        const fileName = downloadNameFromPath(renamed)
+        nativeSource.move(path, renamed)
+        options.setFilePath(renamed)
+        options.setDownloadName(fileName)
+        options.setSourceIdentity({ handle: null, path: renamed })
+        options.state.documentName = documentNameFromFigPath(fileName)
+        forgetRecentFile(path)
+        rememberRecentFile(renamed)
+        if (context.changes.hasUnsavedChanges()) void context.recovery.persistNow()
+      }
+      return true
+    } finally {
+      void context.fileWatch.start()
+    }
+  })
+}
+
 export function createSourceIdentityActions(context: SourceContext) {
   return {
     renameDocument: (name: string) => renameDocument(context, name),
+    getLocalRenamePath: () => localRenamePath(context),
+    renameLocalDocument: (path: string, name: string) => renameLocalDocument(context, path, name),
     setDocumentSource: (
       fileName: string,
       sourceFormat: string,
