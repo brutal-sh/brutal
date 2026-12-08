@@ -126,7 +126,8 @@ export type PreviewStatus = v.InferOutput<typeof previewStatusSchema>
 export const canvasBrowserInputSchema = v.variant('kind', [
   v.object({ kind: v.literal('picker-cancelled'), token: v.pipe(v.string(), v.uuid()) }),
   v.object({ kind: v.literal('focus-returned') }),
-  v.object({ kind: v.literal('focused') })
+  v.object({ kind: v.literal('focused') }),
+  v.object({ kind: v.literal('clicked') })
 ])
 export type CanvasBrowserInput = v.InferOutput<typeof canvasBrowserInputSchema>
 

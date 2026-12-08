@@ -132,7 +132,7 @@ export async function openBrowserFixture(
   })
   await page.addInitScript(() => {
     let nextCallback = 1
-    type BrowserEvent = { payload: 'loading' | 'ready' | { kind: 'focused' } }
+    type BrowserEvent = { payload: 'loading' | 'ready' | { kind: 'focused' | 'clicked' } }
     const callbacks = new Map<number, (event: BrowserEvent) => void>()
     const eventCallbacks = new Map<string, number>()
     const sessions = new Map<string, string>()
@@ -141,6 +141,12 @@ export async function openBrowserFixture(
       const session = sessions.get(event.detail)
       const id = session && eventCallbacks.get(`canvas-browser-input:${session}`)
       if (typeof id === 'number') callbacks.get(id)?.({ payload: { kind: 'focused' } })
+    })
+    window.addEventListener('qa-click-canvas-browser', (event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+      const session = sessions.get(event.detail)
+      const id = session && eventCallbacks.get(`canvas-browser-input:${session}`)
+      if (typeof id === 'number') callbacks.get(id)?.({ payload: { kind: 'clicked' } })
     })
     window.addEventListener('qa-canvas-browser-navigation', (event) => {
       if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return

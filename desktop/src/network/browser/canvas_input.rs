@@ -19,6 +19,7 @@ const ESCAPE_KEY_CODE: u16 = 53;
 #[serde(tag = "kind", rename_all = "kebab-case")]
 enum Input {
     Focused,
+    Clicked,
     PickerCancelled { token: String },
     FocusReturned,
 }
@@ -35,6 +36,7 @@ struct CanvasInput {
     children: Vec<Child>,
     monitor: Option<Retained<AnyObject>>,
     swallowed_key: Option<Weak<NSWindow>>,
+    pressed_browser: Option<Weak<WKWebView>>,
 }
 
 thread_local! {
@@ -112,27 +114,85 @@ fn handle_escape(event: &NSEvent) -> bool {
     change.0
 }
 
+fn pointer_hit(window: &NSWindow, event: &NSEvent) -> Option<Retained<NSView>> {
+    let content = window.contentView()?;
+    // AppKit hitTest uses superview coordinates. Events report window coordinates.
+    let parent = unsafe { content.superview() }?;
+    content.hitTest(parent.convertPoint_fromView(event.locationInWindow(), None))
+}
+
+fn inside_browser(hit: &NSView, browser: &WKWebView) -> bool {
+    let browser: &NSView = browser;
+    ptr::eq(hit, browser) || hit.isDescendantOf(browser)
+}
+
+fn plain_pointer(event: &NSEvent) -> bool {
+    !event.modifierFlags().intersects(
+        NSEventModifierFlags::Shift
+            | NSEventModifierFlags::Control
+            | NSEventModifierFlags::Option
+            | NSEventModifierFlags::Command
+            | NSEventModifierFlags::Function,
+    )
+}
+
+fn remember_browser_press(event: &NSEvent) {
+    let target = MainThreadMarker::new()
+        .and_then(|mtm| event.window(mtm))
+        .filter(|window| window.attachedSheet().is_none())
+        .filter(|_| plain_pointer(event))
+        .and_then(|window| pointer_hit(&window, event));
+    INPUT.with_borrow_mut(|input| {
+        input.pressed_browser = target.and_then(|target| {
+            input.children.iter().find_map(|child| {
+                let view = child.view.load()?;
+                (child.drag.is_none() && inside_browser(&target, &view))
+                    .then(|| Weak::<WKWebView>::new(&view))
+            })
+        });
+    });
+}
+
 fn report_focused_browser(event: &NSEvent) {
+    let pressed =
+        INPUT.with_borrow_mut(|input| input.pressed_browser.take().and_then(|view| view.load()));
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
-    let Some(responder) = event
+    let Some(window) = event
         .window(mtm)
         .filter(|window| window.attachedSheet().is_none())
-        .and_then(|window| window.firstResponder())
-        .and_then(|responder| responder.downcast::<NSView>().ok())
     else {
         return;
     };
-    let report = INPUT.with_borrow(|input| {
-        input.children.iter().find_map(|child| {
+    let clicked = pressed
+        .filter(|_| plain_pointer(event))
+        .filter(|view| pointer_hit(&window, event).is_some_and(|hit| inside_browser(&hit, view)));
+    let responder = window
+        .firstResponder()
+        .and_then(|responder| responder.downcast::<NSView>().ok());
+    let (focused, activation) = INPUT.with_borrow(|input| {
+        let focused = input.children.iter().find_map(|child| {
             let view = child.view.load()?;
-            (!view.isHiddenOrHasHiddenAncestor() && responder.isDescendantOf(&view))
-                .then(|| child.report.clone())
-        })
+            (!view.isHiddenOrHasHiddenAncestor()
+                && responder
+                    .as_ref()
+                    .is_some_and(|responder| responder.isDescendantOf(&view)))
+            .then(|| child.report.clone())
+        });
+        let activation = clicked.as_ref().and_then(|clicked| {
+            input.children.iter().find_map(|child| {
+                let view = child.view.load()?;
+                (child.drag.is_none() && ptr::eq(&**clicked, &*view)).then(|| child.report.clone())
+            })
+        });
+        (focused, activation)
     });
-    if let Some(report) = report {
+    if let Some(report) = focused {
         report(Input::Focused);
+    }
+    if let Some(report) = activation {
+        report(Input::Clicked);
     }
 }
 
@@ -207,19 +267,24 @@ pub(super) async fn attach(view: &Webview, editor: &Webview, session: &str) -> R
                 let handler = RcBlock::new(move |event: ptr::NonNull<NSEvent>| {
                     // AppKit runs the block on the main thread with a live event.
                     let native = unsafe { event.as_ref() };
-                    if native.r#type() == NSEventType::LeftMouseUp {
-                        report_focused_browser(native);
-                        return event.as_ptr();
+                    match native.r#type() {
+                        NSEventType::LeftMouseDown => remember_browser_press(native),
+                        NSEventType::LeftMouseDragged => {
+                            INPUT.with_borrow_mut(|input| input.pressed_browser = None);
+                        }
+                        NSEventType::LeftMouseUp => report_focused_browser(native),
+                        _ if handle_escape(native) => return ptr::null_mut(),
+                        _ => {}
                     }
-                    if handle_escape(native) {
-                        ptr::null_mut()
-                    } else {
-                        event.as_ptr()
-                    }
+                    event.as_ptr()
                 });
                 input.monitor = unsafe {
                     NSEvent::addLocalMonitorForEventsMatchingMask_handler(
-                        NSEventMask::KeyDown | NSEventMask::KeyUp | NSEventMask::LeftMouseUp,
+                        NSEventMask::KeyDown
+                            | NSEventMask::KeyUp
+                            | NSEventMask::LeftMouseDown
+                            | NSEventMask::LeftMouseDragged
+                            | NSEventMask::LeftMouseUp,
                         &handler,
                     )
                 };
@@ -243,6 +308,14 @@ pub(super) async fn attach(view: &Webview, editor: &Webview, session: &str) -> R
 pub(super) async fn detach(view: &Webview) -> Result<(), String> {
     viewport::with_view(view, |view, _| {
         let monitor = INPUT.with_borrow_mut(|input| {
+            if input
+                .pressed_browser
+                .as_ref()
+                .and_then(Weak::load)
+                .is_some_and(|pressed| ptr::eq(&*pressed, view))
+            {
+                input.pressed_browser = None;
+            }
             input.children.retain(|child| {
                 child
                     .view
@@ -252,6 +325,7 @@ pub(super) async fn detach(view: &Webview) -> Result<(), String> {
             if input.children.is_empty() {
                 input.editor = None;
                 input.swallowed_key = None;
+                input.pressed_browser = None;
                 input.monitor.take()
             } else {
                 None
