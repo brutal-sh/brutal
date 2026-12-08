@@ -1,0 +1,1 @@
+- On macOS, the browser dock restores its page, scroll position, and history even after saving the design with the dock hidden.
