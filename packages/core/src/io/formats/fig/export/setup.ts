@@ -22,7 +22,7 @@ import {
   renameBehaviourProperties,
   withBehaviour
 } from '@open-pencil/scene-graph/behaviours'
-import { fractionalPosition } from '@open-pencil/scene-graph/order-keys'
+import { siblingOrderKeys } from '@open-pencil/scene-graph/order-keys'
 import type { GUID, Rect, Size } from '@open-pencil/scene-graph/primitives'
 import { ownsSlotContent } from '@open-pencil/scene-graph/slots'
 
@@ -269,6 +269,15 @@ function buildCanvasEntries(
   preserveUnsetPageBackgrounds: boolean
 ): { canvasEntries: CanvasExportEntry[]; internalCanvasGuid: GUID | null } {
   const canvasEntries: CanvasExportEntry[] = []
+  const needsInternalCanvas =
+    !pages.some((page) => page.internalOnly) &&
+    (graph.variableCollections.size > 0 ||
+      [...graph.nodes.values()].some(
+        (node) => node.sharedStyleType !== null || ownsSlotContent(graph, node)
+      ))
+  const sourceKeys = pages.map((page) => page.source.orderKey)
+  if (needsInternalCanvas) sourceKeys.push(null)
+  const positions = siblingOrderKeys(sourceKeys)
   let internalCanvasGuid: GUID | null = null
   for (let p = 0; p < pages.length; p++) {
     const page = pages[p]
@@ -301,7 +310,7 @@ function buildCanvasEntries(
     const canvasNc = makeCanvasNodeChange(
       canvasGuid,
       docGuid,
-      page.source.orderKey ?? fractionalPosition(p),
+      positions[p],
       page.name,
       preserveUnsetPageBackgrounds && !hasStoredBackground(page)
         ? undefined
@@ -316,12 +325,7 @@ function buildCanvasEntries(
     canvasEntries.push({ page, canvasGuid, canvasNc })
   }
 
-  const hasSharedStyles = [...graph.nodes.values()].some((node) => node.sharedStyleType !== null)
-  const hasSlotContent = [...graph.nodes.values()].some((node) => ownsSlotContent(graph, node))
-  if (
-    (graph.variableCollections.size > 0 || hasSharedStyles || hasSlotContent) &&
-    internalCanvasGuid === null
-  ) {
+  if (needsInternalCanvas) {
     internalCanvasGuid = { sessionID: 0, localID: localIdCounter.value++ }
     assignedGuidValues.add(`${internalCanvasGuid.sessionID}:${internalCanvasGuid.localID}`)
     canvasEntries.push({
@@ -330,7 +334,7 @@ function buildCanvasEntries(
       canvasNc: makeCanvasNodeChange(
         internalCanvasGuid,
         docGuid,
-        fractionalPosition(canvasEntries.length),
+        positions[pages.length],
         'Internal Only Canvas',
         { internalOnly: true }
       )
