@@ -1,0 +1,1 @@
+- Reuse shader programs and backdrop pixels on canvases with many shader fills or effects.

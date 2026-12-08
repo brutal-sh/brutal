@@ -2,7 +2,7 @@ import type { CanvasKit } from 'canvaskit-wasm'
 import { onScopeDispose } from 'vue'
 import type { Ref } from 'vue'
 
-import type { Editor } from '@open-pencil/core'
+import type { Editor, EditorState } from '@open-pencil/core'
 import { SkiaRenderer } from '@open-pencil/core/canvas'
 
 import {
@@ -20,9 +20,10 @@ import { createImagePreviewDecoder } from '#vue/canvas/surface/image-preview'
 import { useCanvasKitLoader } from '#vue/canvas/surface/kit-loader'
 import { createCanvasRenderLoop } from '#vue/canvas/surface/render-loop'
 import { useCanvasResizeObserver } from '#vue/canvas/surface/resize-observer'
+import { createBackdropMotion } from '#vue/canvas/surface/shader/backdrop-motion'
 import { createFragmentEffectRenderer } from '#vue/canvas/surface/shader/effect'
 import { createShaderRasterizer } from '#vue/canvas/surface/shader/rasterizer'
-import type { UseCanvasOptions } from '#vue/canvas/surface/types'
+import type { CanvasRenderLayer, UseCanvasOptions } from '#vue/canvas/surface/types'
 import { editorMessages } from '#vue/i18n/messages/editor'
 
 type SurfaceManagerState = {
@@ -61,6 +62,13 @@ export function createCanvasSurfaceManager({
   let sceneBackingRenderTimer: ReturnType<typeof setTimeout> | null = null
   let disposed = false
   const fragmentEffects = createFragmentEffectRenderer()
+  const backdropMotion =
+    options?.layer === 'overlays'
+      ? null
+      : createBackdropMotion(
+          () => renderLoop.markDirty(),
+          () => options?.shouldSuspendRender?.() === true
+        )
 
   // The scene of an editing canvas shows an empty sticky note's placeholder, and every layer an
   // empty connector label's while it is typed into, as the overlays draw the text being edited,
@@ -153,6 +161,7 @@ export function createCanvasSurfaceManager({
     if (state.renderer) editor.removeCanvasRenderer(state.renderer)
     state.renderer?.destroy()
     state.renderer = null
+    backdropMotion?.pause()
     releaseGLContext()
 
     sizeCanvas(canvas, editor, options?.onViewportResize)
@@ -167,7 +176,10 @@ export function createCanvasSurfaceManager({
 
     const glCtx = state.softwareCanvas ? null : canvas.getContext('webgl2')
     state.renderer = new SkiaRenderer(ck, surface, glCtx)
-    if (!state.softwareCanvas) state.renderer.fragmentEffectRenderer = fragmentEffects.draw
+    if (!state.softwareCanvas) {
+      state.renderer.fragmentEffectRenderer = fragmentEffects.draw
+      state.renderer.backdropMotion = backdropMotion?.sample ?? null
+    }
     configureRenderer(state.renderer)
     delete canvas.dataset.surfaceError
     canvas.dataset.ready = '1'
@@ -197,40 +209,63 @@ export function createCanvasSurfaceManager({
     return options?.getOverlayObstacles?.() ?? []
   }
 
+  function drawScene(
+    renderer: SkiaRenderer,
+    canvas: HTMLCanvasElement,
+    view: EditorState,
+    layer: CanvasRenderLayer,
+    width: number,
+    height: number
+  ) {
+    renderer.overlayObstacles = overlayObstacles()
+    const motion = renderer.backdropMotion && backdropMotion
+    motion?.begin(editor.graph, canvas, view, { width, height })
+    try {
+      renderer.renderFromEditorState(
+        view,
+        editor.graph,
+        editor.textEditor,
+        width,
+        height,
+        shouldShowRulers(),
+        layer,
+        editor.isInteractiveEditing()
+      )
+    } finally {
+      motion?.end()
+    }
+  }
+
+  function deferFrame() {
+    backdropMotion?.pause()
+    renderLoop.markDirty()
+  }
+
   function renderNow() {
     // The loader draws after fonts are ready. A resize or queued frame can arrive
     // earlier, when drawing the scene would build caches that font loading invalidates.
     const canvas = canvasRef.value
-    if (!state.renderer?.fontsLoaded || isDestroyed() || !canvas) return
+    const renderer = state.renderer
+    if (!renderer?.fontsLoaded || isDestroyed() || !canvas) return
     // Initialization and resize can draw outside the animation-frame loop.
     if (options?.shouldSuspendRender?.()) {
-      renderLoop.markDirty()
+      deferFrame()
       return
     }
     const width = canvas.clientWidth
     const height = canvas.clientHeight
     if (options?.prepareFrame?.(width, height) === false) {
-      renderLoop.markDirty()
+      deferFrame()
       return
     }
-    state.renderer.overlayObstacles = overlayObstacles()
     const view = options?.getRenderState?.() ?? editor.state
     const layer = options?.layer ?? 'full'
-    state.renderer.renderFromEditorState(
-      view,
-      editor.graph,
-      editor.textEditor,
-      width,
-      height,
-      shouldShowRulers(),
-      layer,
-      editor.isInteractiveEditing()
-    )
+    drawScene(renderer, canvas, view, layer, width, height)
     renderLoop.markRendered()
     options?.onFrame?.({ panX: view.panX, panY: view.panY, zoom: view.zoom })
     acknowledgePresentation()
     clearSceneBackingRenderTimer()
-    if (layer === 'scene') scheduleSceneContinuation(state.renderer)
+    if (layer === 'scene') scheduleSceneContinuation(renderer)
   }
 
   function scheduleSceneContinuation(renderer: SkiaRenderer) {
@@ -312,6 +347,7 @@ export function createCanvasSurfaceManager({
     stopPresentationRefresh()
     stopColorSpaceRefresh()
     clearSceneBackingRenderTimer()
+    backdropMotion?.destroy()
     renderLoop.pause()
     if (state.renderer) editor.removeCanvasRenderer(state.renderer)
     state.renderer?.destroy()

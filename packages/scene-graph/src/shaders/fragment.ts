@@ -125,14 +125,26 @@ export function fragmentUniforms(source: string): FragmentUniform[] {
   return uniforms
 }
 
-function fragmentSamplers(shader: Pick<FragmentShader, 'source' | 'uniforms'>) {
-  let uniforms: FragmentUniform[]
+function readableUniforms(source: string): FragmentUniform[] {
   try {
-    uniforms = fragmentUniforms(shader.source)
+    return fragmentUniforms(source)
   } catch {
     // Let shader validation report malformed sources without preventing a document from opening.
     return []
   }
+}
+
+/** Motion is requested by an annotated uniform, even if its GLSL name differs. */
+export function fragmentMotionInputs({ source }: Pick<FragmentShader, 'source'>) {
+  const uniforms = readableUniforms(source)
+  return {
+    time: uniforms.some(({ automatic }) => automatic === 'time'),
+    pointer: uniforms.some(({ automatic }) => automatic === 'mouse')
+  }
+}
+
+function fragmentSamplers(shader: Pick<FragmentShader, 'source' | 'uniforms'>) {
+  const uniforms = readableUniforms(shader.source)
   return uniforms.flatMap((uniform) => {
     if (uniform.type !== 'sampler2D' || uniform.automatic) return []
     const url = shader.uniforms[uniform.name] ?? uniform.value

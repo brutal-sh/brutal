@@ -23,13 +23,23 @@ export interface ShaderPixels extends ShaderTexturePixels {
   nodeSize: Size
 }
 
+export interface FragmentMotion {
+  /** Elapsed on-screen playback time in seconds. Raster export starts at zero. */
+  time?: number
+  /** Shader-local coordinates, measured from the bottom-left. */
+  pointer?: Vector
+}
+
 /** The host supplies a GLSL runner for tightly packed, unpremultiplied sRGB RGBA. */
 export type FragmentEffectRenderer = (
   shader: FragmentShader,
   input: ShaderPixels,
   logicalSize: Size,
   backdrop?: ShaderPixels,
-  paint?: { shape?: Uint8Array; textures?: ReadonlyMap<string, ShaderPaintTexture> }
+  paint?: FragmentMotion & {
+    shape?: Uint8Array
+    textures?: ReadonlyMap<string, ShaderPaintTexture>
+  }
 ) => Uint8Array
 
 export const MAX_TEXTURE_EDGE = 4096
@@ -77,7 +87,17 @@ export function renderBackdrop(
   const { r } = context
   const { info, origin, nodeSize, logicalSize } = raster
   const { width, height } = info
-  const key = JSON.stringify([node.id, width, height, logicalSize, origin])
+  const key = JSON.stringify([
+    'prefix',
+    node.id,
+    width,
+    height,
+    logicalSize,
+    origin,
+    top,
+    nodeSize.width,
+    nodeSize.height
+  ])
   let data = pixels.get(key)
   if (!data) {
     const canvas = surface.getCanvas()
