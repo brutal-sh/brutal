@@ -208,6 +208,7 @@ export function createCanvasBrowserPool(editor: Editor) {
   let cancelPicker: ((source?: 'editor-escape') => boolean) | undefined
   let frameBrowserSelection: (() => boolean) | undefined
   let documentSource: (() => string | null) | undefined
+  let hidingForTabClose = false
 
   function invalidateDocumentHTML() {
     for (const entry of entries.values()) entry.invalidateDocumentHTML()
@@ -266,6 +267,16 @@ export function createCanvasBrowserPool(editor: Editor) {
     for (const id of entries.keys()) close(id)
     textImports.clear()
     generation.value++
+  }
+
+  function setEntry(id: string, entry: ReturnType<typeof createEntry>) {
+    entries.set(id, entry)
+    if (hidingForTabClose) {
+      void entry.session
+        .hideForTabClose()
+        .catch((reason: unknown) => console.warn('[Canvas browser]', reason))
+    }
+    return entry
   }
 
   function canEditAddress(id: string) {
@@ -407,17 +418,29 @@ export function createCanvasBrowserPool(editor: Editor) {
     frameSelection() {
       return frameBrowserSelection?.() ?? false
     },
+    hideForTabClose() {
+      if (!entries.size) return undefined
+      hidingForTabClose = true
+      return Promise.all(Array.from(entries.values(), ({ session }) => session.hideForTabClose()))
+    },
+    resumeAfterTabCloseCancelled() {
+      if (!hidingForTabClose) return
+      hidingForTabClose = false
+      for (const { session } of entries.values()) {
+        void session
+          .resumeAfterTabCloseCancelled()
+          .catch((reason: unknown) => console.warn('[Canvas browser]', reason))
+      }
+    },
     adopt(id: string, url: string, session: CanvasBrowserSession) {
       close(id)
-      entries.set(id, createEntry(url, getDocumentSource, session))
+      setEntry(id, createEntry(url, getDocumentSource, session))
     },
     acquire(id: string, url: string) {
       const existing = entries.get(id)
       if (existing?.url === url) return existing.acquire()
       close(id)
-      const entry = createEntry(url, getDocumentSource)
-      entries.set(id, entry)
-      return entry.acquire()
+      return setEntry(id, createEntry(url, getDocumentSource)).acquire()
     },
     dispose() {
       cancelPicker = undefined

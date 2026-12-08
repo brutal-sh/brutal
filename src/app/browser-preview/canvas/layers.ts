@@ -155,6 +155,8 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
   let pendingDocumentNavigation: string | undefined
   let documentAuthorized = false
   let appliedPosition: CanvasBrowserPosition | undefined = null
+  let requestedPosition: CanvasBrowserPosition = null
+  let hidingForTabClose = false
   function enqueue<Result>(operation: () => Promise<Result>) {
     const next = queue.then(operation)
     queue = next.catch(() => undefined)
@@ -189,6 +191,37 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
   function close() {
     appliedPosition = undefined
     return call('canvas_browser_action', { action: 'close' satisfies CanvasBrowserAction })
+  }
+
+  async function applyPosition(position: CanvasBrowserPosition) {
+    const keepMediaPlaying = position === 'offscreen'
+    const placement = keepMediaPlaying ? null : position
+    const request = documentRequestId
+    if (placement && localDocument && (!documentAuthorized || !request)) return
+    if (isEqual(appliedPosition, position)) return
+    appliedPosition = undefined
+    try {
+      await call('canvas_browser_sync', {
+        url,
+        placement,
+        keepMediaPlaying,
+        documentRequestId: placement ? request : undefined
+      })
+      appliedPosition = position
+    } catch (reason) {
+      // A native call can fail after moving the view. Force the next sync to reconcile it.
+      await call('canvas_browser_sync', { url, placement: null }).catch(() => undefined)
+      throw reason
+    }
+  }
+
+  function sync(position: CanvasBrowserPosition) {
+    if (disposed) return Promise.resolve()
+    requestedPosition = position
+    if (hidingForTabClose) return Promise.resolve()
+    return enqueue(async () => {
+      if (!disposed && !hidingForTabClose) await applyPosition(position)
+    })
   }
 
   async function drag(token: string, action: 'start' | 'stop' | 'read') {
@@ -247,29 +280,20 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
     closeDocumentHTML() {
       return revokeDocumentHTML() ? enqueue(close) : Promise.resolve()
     },
-    sync(position: CanvasBrowserPosition) {
-      if (disposed) return Promise.resolve()
+    sync,
+    hideForTabClose() {
+      hidingForTabClose = true
+      // An absent or already hidden view needs no native call. A placement in flight
+      // clears appliedPosition while it changes the native view.
+      if (appliedPosition === null || appliedPosition === 'offscreen') return Promise.resolve()
       return enqueue(async () => {
-        const keepMediaPlaying = position === 'offscreen'
-        const placement = keepMediaPlaying ? null : position
-        const request = documentRequestId
-        if (placement && localDocument && (!documentAuthorized || !request)) return
-        if (isEqual(appliedPosition, position)) return
-        try {
-          await call('canvas_browser_sync', {
-            url,
-            placement,
-            keepMediaPlaying,
-            documentRequestId: placement ? request : undefined
-          })
-          appliedPosition = position
-        } catch (reason) {
-          // A native call can fail after moving the view. Force the next sync to reconcile it.
-          appliedPosition = undefined
-          await call('canvas_browser_sync', { url, placement: null }).catch(() => undefined)
-          throw reason
-        }
+        if (hidingForTabClose) await applyPosition(null)
       })
+    },
+    resumeAfterTabCloseCancelled() {
+      if (!hidingForTabClose) return Promise.resolve()
+      hidingForTabClose = false
+      return sync(requestedPosition)
     },
     action(action: Exclude<CanvasBrowserAction, 'close'>) {
       if (disposed) return Promise.resolve()

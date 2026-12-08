@@ -1,13 +1,17 @@
 import 'fake-indexeddb/auto'
 import { expect, test } from 'bun:test'
 
+import type { invoke } from '@tauri-apps/api/core'
 import { watch } from 'vue'
 
+import { createCanvasBrowserSession } from '@/app/browser-preview/canvas/layers'
 import { answerClosePrompt, closePrompt } from '@/app/document/close/prompt'
+import { createDeferred } from '@/app/runtime/deferred'
 import { openFileFromPath, reopenClosedTab } from '@/app/shell/menu/files'
 import {
   closeTab,
   createHomeTab,
+  createTab,
   getActiveStore,
   getActiveTabId,
   getTabsSnapshot
@@ -171,5 +175,57 @@ test('reopens the saved local document on its last page and viewport after a rea
     globalThis.requestAnimationFrame = previousFrame
     globalThis.cancelAnimationFrame = previousCancel
     await clearTauriMocks()
+  }
+})
+
+test('shows Home only after the open canvas browser confirms it is hidden', async () => {
+  const hideStarted = createDeferred<undefined>()
+  const hideConfirmed = createDeferred<undefined>()
+  const retired = createDeferred<undefined>()
+  const url = 'http://127.0.0.1:12000/'
+  const placement = {
+    bounds: { x: 25, y: 25, width: 430, height: 300 },
+    viewport: { width: 430, height: 300 }
+  }
+  const operations: string[] = []
+  const callNative: typeof invoke = async <T>(
+    command: string,
+    args?: Parameters<typeof invoke>[1]
+  ): Promise<T> => {
+    if (command === 'canvas_browser_sync') {
+      if (args && 'placement' in args && args.placement === null) {
+        operations.push('hide')
+        hideStarted.resolve(undefined)
+        await hideConfirmed.promise
+      } else {
+        operations.push('show')
+      }
+    } else if (command === 'canvas_browser_action') {
+      expect(args).toMatchObject({ action: 'close' })
+      operations.push('close')
+      retired.resolve(undefined)
+    }
+    return undefined as T
+  }
+  const home = createHomeTab()
+  const tab = createTab()
+  const session = createCanvasBrowserSession(url, callNative)
+  tab.store.canvasBrowsers.adopt('test-browser', url, session)
+  await session.sync(placement)
+  const closing = closeTab(tab.id, 'discard')
+  try {
+    await Promise.race([hideStarted.promise, closing])
+    expect(getActiveTabId()).toBe(tab.id)
+    expect(operations).toEqual(['show', 'hide'])
+    await session.sync({ ...placement, bounds: { ...placement.bounds, x: 50 } })
+    hideConfirmed.resolve(undefined)
+    await closing
+    expect(getActiveTabId()).toBe(home.id)
+    await retired.promise
+    expect(operations).toEqual(['show', 'hide', 'close'])
+  } finally {
+    hideConfirmed.resolve(undefined)
+    await closing
+    removeTab(tab)
   }
 })

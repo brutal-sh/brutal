@@ -1,0 +1,1 @@
+- Hide live browser previews before showing Home when closing a document.
