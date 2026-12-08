@@ -231,6 +231,9 @@ test('an ordinary macOS save carries a pending dock checkpoint to its own replac
   const otherKey = await dockRestartDocumentKey(otherPath)
   if (!originalKey || !otherKey) throw new Error('Missing fixture identities')
   saveDockRestart(otherKey, history)
+  const otherRetirement = createDeferred<undefined>()
+  trackDockRestartRetirement(otherPath, otherRetirement.promise)
+  disposals.push(() => otherRetirement.resolve(undefined))
   const write = createDocumentWriter({
     state: { documentName: 'Dock QA' },
     getFilePath: () => path,
@@ -240,7 +243,7 @@ test('an ordinary macOS save carries a pending dock checkpoint to its own replac
     setSavedVersion: () => undefined,
     setLastWriteTime: () => undefined
   })
-  void trackDockRestartRetirement(retirement.promise)
+  trackDockRestartRetirement(path, retirement.promise)
   const saving = write(new Uint8Array([1]), 1, 'pen')
   await replaced.promise
   saveDockRestart(originalKey, history)

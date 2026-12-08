@@ -109,7 +109,7 @@ export async function retainDockRestartAfterSave(path: string, replacement: unkn
   try {
     const [from, to] = await Promise.all([documentKey(path, previous), documentKey(path, current)])
     if (from === to) return
-    await pendingDockRetirement?.catch(() => undefined)
+    await pendingDockRetirements.get(path)?.catch(() => undefined)
     const saved = records()
     const source = saved.find((record) => record.document === from)
     if (!source) return
@@ -154,17 +154,16 @@ export function saveDockRestart(document: string, captured: DockRestartHistory |
   writeRecords([{ document, history }, ...retained.slice(0, maxRecords - 1)])
 }
 
-let pendingDockRetirement: Promise<unknown> | undefined
+const pendingDockRetirements = new Map<string, Promise<unknown>>()
 
 /** A hide can start capturing the old document just before its file is replaced. */
-export function trackDockRestartRetirement<T>(retirement: Promise<T>) {
+export function trackDockRestartRetirement(path: string, retirement: Promise<unknown>) {
   // Native retirements already run in order, so the latest also waits for earlier ones.
-  pendingDockRetirement = retirement
+  pendingDockRetirements.set(path, retirement)
   const release = () => {
-    if (pendingDockRetirement === retirement) pendingDockRetirement = undefined
+    if (pendingDockRetirements.get(path) === retirement) pendingDockRetirements.delete(path)
   }
   void retirement.then(release, release)
-  return retirement
 }
 
 let activeCheckpoint: (() => Promise<void>) | undefined

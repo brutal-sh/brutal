@@ -13,12 +13,7 @@ import { validateExtractedPage, type ExtractedPage } from './dom/schema'
 import { nativePreviewViewport } from './layout'
 import type { BrowserPickerNative } from './picker/controller'
 import { validateBrowserPicker } from './picker/schema'
-import {
-  captureDockRestart,
-  saveDockRestart,
-  trackDockRestartRetirement,
-  type DockRestartHistory
-} from './restart/storage'
+import { captureDockRestart, saveDockRestart, type DockRestartHistory } from './restart/storage'
 import { captureBytes, previewStatusSchema } from './schema'
 import type { PreviewAction, PreviewPreset, PreviewStatus } from './schema'
 
@@ -321,7 +316,7 @@ export function createBrowserPreviewNative(
         void callNative('browser_preview_action', { action: 'cancelcapture' }).catch(
           (reason: unknown) => console.warn('[Browser preview] Could not cancel capture', reason)
         )
-      const retirement = enqueue(async () => {
+      return enqueue(async () => {
         try {
           const key = await restartDocument
           if (key && dockSession?.()) {
@@ -336,7 +331,6 @@ export function createBrowserPreviewNative(
           await close(opened && !wasDocumentHTML)
         }
       })
-      return restartDocument ? trackDockRestartRetirement(retirement) : retirement
     }
   }
 }
