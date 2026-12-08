@@ -315,15 +315,15 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
       try {
         const selected = await chooseDocumentHTML(callNative, request, document, address, session)
         if (!selected || !pending()) return false
-        return await enqueue(async () => {
+        accepted = await enqueue(async () => {
           if (!pending()) return false
           pendingDocumentNavigation = undefined
-          accepted = v.parse(
+          return v.parse(
             v.boolean(),
             await call('canvas_browser_navigate', { url: address, documentRequestId: request })
           )
-          return accepted
         })
+        return accepted
       } finally {
         if (pendingDocumentNavigation === request) pendingDocumentNavigation = undefined
         if (!accepted) await discard(request)
