@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 
 import type { Page } from '@playwright/test'
+import { fromUint8Array } from 'js-base64'
 
 import { validateExtractedPage } from '@/app/browser-preview/dom/schema'
 import {
@@ -26,12 +27,60 @@ test.beforeEach(async ({ page }) => {
   await page.addScriptTag({ content: script })
 })
 
-function control(page: Page, action: BrowserPickerAction, index?: number, dragToken?: string) {
+function control(
+  page: Page,
+  action: BrowserPickerAction | 'suspend' | 'resume',
+  index?: number,
+  dragToken?: string
+) {
   const requestId = randomUUID()
   return page
     .evaluate<unknown>(`controlPicker(${JSON.stringify({ action, requestId, index, dragToken })})`)
     .then((result) => validateBrowserPicker(result, requestId, page.url()))
 }
+
+async function overlayPixels(page: Page, y: number) {
+  const screenshot = await page.screenshot({ scale: 'css' })
+  return page.evaluate(
+    async ({ pixels, y }) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${pixels}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width
+      canvas.height = image.height
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Missing canvas context')
+      context.drawImage(image, 0, 0)
+      return [25, 45, 54, 75].map((x) => Array.from(context.getImageData(x, y, 1, 1).data))
+    },
+    { pixels: fromUint8Array(screenshot), y }
+  )
+}
+
+test('marks each region of the selected box and keeps the original pixels available', async ({
+  page
+}) => {
+  await page.addStyleTag({
+    content: `body { height: 900px; background: white }
+      #first { box-sizing: border-box; position: absolute; top: 100px; left: 16px;
+        border: 8px solid white; margin: 0 0 0 24px; padding: 6px 12px 0 20px; color: white; }`
+  })
+  const y = 129
+  const clean = await overlayPixels(page, y)
+  await control(page, 'start')
+  await page.locator('#first').click()
+  const painted = await overlayPixels(page, y)
+  expect(new Set(painted.map((pixel) => pixel.join(','))).size).toBe(4)
+  expect(painted.every((pixel, index) => pixel.join(',') !== clean[index]?.join(','))).toBe(true)
+  expect((await control(page, 'suspend')).pick?.id).toBe('first')
+  expect(await overlayPixels(page, y)).toEqual(clean)
+  await control(page, 'resume')
+  await page.evaluate(() => scrollTo(0, 40))
+  await expect.poll(() => overlayPixels(page, y - 40)).toEqual(painted)
+  await page.keyboard.press('Escape')
+  expect(await overlayPixels(page, y - 40)).toEqual(clean)
+})
 
 test('cancels a picked canvas element with its current drag token', async ({ page }) => {
   const dragToken = randomUUID()

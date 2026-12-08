@@ -7,12 +7,25 @@ function controlPicker(command) {
     host.setAttribute('data-open-pen-picker', '')
     host.style.cssText = 'all:initial;position:fixed;inset:0;pointer-events:none;z-index:2147483647'
     const shadow = host.attachShadow({ mode: 'closed' })
+    const boxModel = document.createElement('div')
+    boxModel.setAttribute('aria-hidden', 'true')
+    boxModel.style.cssText = 'position:absolute;overflow:hidden;pointer-events:none;display:none'
+    const band = color => {
+      const element = document.createElement('div')
+      element.style.cssText = `position:absolute;box-sizing:border-box;border-style:solid;border-color:${color}`
+      boxModel.append(element)
+      return element
+    }
+    const marginBand = band('rgba(245,158,11,.34)')
+    const borderBand = band('rgba(167,139,250,.48)')
+    const paddingBand = band('rgba(45,212,191,.35)')
+    paddingBand.style.background = 'rgba(61,153,255,.16) padding-box'
     const outline = document.createElement('div')
     outline.style.cssText = 'position:absolute;display:none;box-sizing:border-box;pointer-events:none;background:rgba(61,153,255,.1);outline:1px solid #3D99FF;outline-offset:-1px'
     const label = document.createElement('span')
     label.style.cssText = 'position:absolute;left:0;bottom:100%;max-width:60vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:4px;padding:2px 4px;background:#3D99FF;color:white;font:12px/1 Inter,system-ui,sans-serif'
     outline.append(label)
-    shadow.append(outline)
+    shadow.append(boxModel, outline)
     document.documentElement.append(host)
     const documents = new Map()
     let picking = true
@@ -59,6 +72,13 @@ function controlPicker(command) {
       const bottom = Math.min(a.y + a.height, b.y + b.height)
       return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) }
     }
+    function hasUnscaledGeometry(style) {
+      return ['', '1', 'normal'].includes(style.getPropertyValue('zoom')) &&
+        ['transform', 'translate', 'rotate', 'scale', 'perspective'].every(property => {
+          const value = style.getPropertyValue(property)
+          return !value || value === 'none'
+        })
+    }
     function viewport(owner, depth = 0) {
       if (owner === document) return { x: 0, y: 0, clip: null }
       if (depth >= 64) return null
@@ -68,12 +88,7 @@ function controlPicker(command) {
       if (!parent) return null
       const view = frame.ownerDocument.defaultView
       for (let ancestor = frame; ancestor; ancestor = composedParent(ancestor)) {
-        const style = view.getComputedStyle(ancestor)
-        if (!['', '1', 'normal'].includes(style.getPropertyValue('zoom')) ||
-          ['transform', 'translate', 'rotate', 'scale', 'perspective'].some(property => {
-            const value = style.getPropertyValue(property)
-            return value && value !== 'none'
-          })) return null
+        if (!hasUnscaledGeometry(view.getComputedStyle(ancestor))) return null
       }
       const rect = frame.getBoundingClientRect()
       const style = view.getComputedStyle(frame)
@@ -82,12 +97,15 @@ function controlPicker(command) {
       const bounds = { x, y, width: owner.defaultView.innerWidth, height: owner.defaultView.innerHeight }
       return { x, y, clip: parent.clip ? intersect(bounds, parent.clip) : bounds }
     }
-    function pickBounds(element) {
+    function projectedBox(element) {
       const view = viewport(element.ownerDocument)
       if (!view) return null
       const { x, y, width, height } = element.getBoundingClientRect()
       const bounds = { x: x + view.x, y: y + view.y, width, height }
-      return view.clip ? intersect(bounds, view.clip) : bounds
+      return { bounds, clip: view.clip, visible: view.clip ? intersect(bounds, view.clip) : bounds }
+    }
+    function pickBounds(element) {
+      return projectedBox(element)?.visible ?? null
     }
     const valid = element => element?.nodeType === Node.ELEMENT_NODE && element.isConnected &&
       element !== host && !host.contains(element) &&
@@ -156,6 +174,49 @@ function controlPicker(command) {
       }
       return frameSelectors.length ? { selector, frameSelectors } : { selector }
     }
+    function boxSides(style, property, suffix = '') {
+      return ['top', 'right', 'bottom', 'left'].map(side => {
+        const value = style.getPropertyValue(`${property}-${side}${suffix}`)
+        return value.endsWith('px') ? Math.max(0, parseFloat(value) || 0) : 0
+      })
+    }
+    function insetBox(box, [top, right, bottom, left]) {
+      return {
+        x: box.x + left, y: box.y + top,
+        width: Math.max(0, box.width - left - right),
+        height: Math.max(0, box.height - top - bottom)
+      }
+    }
+    function paintBand(element, box, sides, clip) {
+      Object.assign(element.style, {
+        left: `${box.x - clip.x}px`, top: `${box.y - clip.y}px`,
+        width: `${box.width}px`, height: `${box.height}px`,
+        borderWidth: sides.map(size => `${size}px`).join(' ')
+      })
+    }
+    function drawBoxModel(target, bounds, clip) {
+      boxModel.style.display = 'none'
+      if (!(target instanceof target.ownerDocument.defaultView.HTMLElement) ||
+        target.getClientRects().length !== 1) return null
+      const view = target.ownerDocument.defaultView
+      const style = view.getComputedStyle(target)
+      if (style.display === 'inline') return null
+      for (let ancestor = target; ancestor; ancestor = composedParent(ancestor)) {
+        if (!hasUnscaledGeometry(ancestor === target ? style : view.getComputedStyle(ancestor))) return null
+      }
+      const margin = boxSides(style, 'margin')
+      const border = boxSides(style, 'border', '-width')
+      const padding = boxSides(style, 'padding')
+      const viewportBounds = clip ?? { x: 0, y: 0, width: innerWidth, height: innerHeight }
+      paintBand(marginBand, insetBox(bounds, margin.map(size => -size)), margin, viewportBounds)
+      paintBand(borderBand, bounds, border, viewportBounds)
+      paintBand(paddingBand, insetBox(bounds, border), padding, viewportBounds)
+      Object.assign(boxModel.style, {
+        left: `${viewportBounds.x}px`, top: `${viewportBounds.y}px`,
+        width: `${viewportBounds.width}px`, height: `${viewportBounds.height}px`, display: 'block'
+      })
+      return padding
+    }
     function draw() {
       const picked = dragScope ? pickedForDrag : selected
       const target = hovered?.isConnected ? hovered : picked?.isConnected ? picked : null
@@ -165,19 +226,25 @@ function controlPicker(command) {
         if (cursor.textContent !== cursorStyle) cursor.textContent = cursorStyle
       }
       host.style.display = suspended ? 'none' : 'block'
-      const rect = target && pickBounds(target)
+      const geometry = target && projectedBox(target)
+      const rect = geometry?.visible
       if (!rect?.width || !rect.height) {
+        boxModel.style.display = 'none'
         outline.style.display = 'none'
         return
       }
+      const padding = drawBoxModel(target, geometry.bounds, geometry.clip)
       Object.assign(outline.style, {
         display: 'block', left: `${rect.x}px`, top: `${rect.y}px`,
         width: `${rect.width}px`, height: `${rect.height}px`,
+        backgroundColor: padding ? 'transparent' : 'rgba(61,153,255,.1)',
         outlineWidth: target === picked ? '1px' : '2px'
       })
-      label.textContent = tag(target)
-      label.style.bottom = rect.top < 18 ? 'auto' : '100%'
-      label.style.top = rect.top < 18 ? '0' : 'auto'
+      const dimensions = `${Math.round(geometry.bounds.width)} × ${Math.round(geometry.bounds.height)}`
+      const paddingLabel = padding?.some(Boolean) ? ` · padding ${padding.join(' / ')} px` : ''
+      label.textContent = `${tag(target)} · ${dimensions}${paddingLabel}`
+      label.style.bottom = rect.y < 18 ? 'auto' : '100%'
+      label.style.top = rect.y < 18 ? '0' : 'auto'
     }
     function select(element) {
       if (!valid(element)) return
