@@ -11,4 +11,6 @@ pub mod pdf;
 pub mod photoshop;
 pub mod recent;
 #[cfg(target_os = "macos")]
+pub mod rename;
+#[cfg(target_os = "macos")]
 pub mod save;

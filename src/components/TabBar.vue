@@ -1,5 +1,14 @@
 <script setup lang="ts">
-import { TabsList, TabsRoot, TabsTrigger } from 'reka-ui'
+import {
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuPortal,
+  ContextMenuRoot,
+  ContextMenuTrigger,
+  TabsList,
+  TabsRoot,
+  TabsTrigger
+} from 'reka-ui'
 import { tv } from 'tailwind-variants'
 import {
   computed,
@@ -20,8 +29,10 @@ import { animationsEnabled } from '@/app/shell/motion'
 import { useTabsStore, createTab } from '@/app/tabs'
 import WorkspaceMenu from '@/components/editor/WorkspaceMenu.vue'
 import PreparationIndicator from '@/components/preparation/tab/PreparationIndicator.vue'
+import DocumentTabRenameDialog from '@/components/tab-bar/DocumentTabRenameDialog.vue'
 import { useTabReorder } from '@/components/tab-bar/useTabReorder'
 import { useScrollOverflow } from '@/components/ui/list/useScrollOverflow'
+import { useMenuUI } from '@/components/ui/menu/menu'
 import Tip from '@/components/ui/overlay/Tip.vue'
 import tabBarTheme, { DOCUMENT_TAB_MIN_WIDTH } from '@/theme/tab-bar'
 
@@ -29,7 +40,10 @@ const { files } = useI18n()
 const { isMobile } = useViewportKind()
 const { class: className } = defineProps<{ class?: HTMLAttributes['class'] }>()
 
-const { tabs, activeTabId, switchTab, moveDocumentTab, closeTab } = useTabsStore()
+const { tabs, activeTabId, getTabById, switchTab, moveDocumentTab, closeTab } = useTabsStore()
+const macDesktop = IS_TAURI && shortcutPlatform() === 'mac'
+const renameDialog = useTemplateRef('renameDialog')
+const menuUI = useMenuUI({ content: 'min-w-40' })
 const home = computed(() => tabs.value.find((tab) => tab.isHome))
 const documents = computed(() => tabs.value.filter((tab) => !tab.isHome))
 const tabBarStyles = tv(tabBarTheme)
@@ -121,6 +135,14 @@ function onMiddleClick(e: MouseEvent, tabId: string) {
   }
 }
 
+async function openRenameTab(id: string) {
+  const tab = getTabById(id)
+  if (tab) {
+    await nextTick()
+    renameDialog.value?.show(tab.store)
+  }
+}
+
 function onClose(e: MouseEvent, tabId: string) {
   e.stopPropagation()
   void closeTab(tabId)
@@ -133,7 +155,7 @@ function onClose(e: MouseEvent, tabId: string) {
     v-model="modelValue"
     data-slot="tab-bar"
     data-tauri-drag-region
-    :data-macos="(IS_TAURI && shortcutPlatform() === 'mac') || undefined"
+    :data-macos="macDesktop || undefined"
     activation-mode="manual"
     :class="baseStyles.root({ class: normalizeClass(className) })"
   >
@@ -166,54 +188,70 @@ function onClose(e: MouseEvent, tabId: string) {
         @lostpointercapture="reorder.cancelPointer"
       >
         <div :class="baseStyles.list()">
-          <div
-            v-for="tab in documents"
-            :key="tab.id"
-            data-slot="tab-item"
-            :data-document-tab-id="tab.id"
-            :data-tab-dragging="draggingId === tab.id || undefined"
-            :data-tab-drop="dropTarget?.tabId === tab.id ? dropTarget.position : undefined"
-            :data-active="tab.isActive || undefined"
-            :data-compact="(tab.isActive && compactActiveTab) || undefined"
-            :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).item()"
-            @mousedown="onMiddleClick($event, tab.id)"
-          >
-            <Tip :label="tab.name" side="bottom" as-child>
-              <TabsTrigger
-                :value="tab.id"
-                :data-tab-id="tab.id"
-                data-test-id="tabbar-tab"
-                :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).trigger()"
+          <ContextMenuRoot v-for="tab in documents" :key="tab.id" :modal="false">
+            <ContextMenuTrigger as-child :disabled="!macDesktop">
+              <div
+                data-slot="tab-item"
+                :data-document-tab-id="tab.id"
+                :data-tab-dragging="draggingId === tab.id || undefined"
+                :data-tab-drop="dropTarget?.tabId === tab.id ? dropTarget.position : undefined"
                 :data-active="tab.isActive || undefined"
-                :data-dirty="tab.isDirty || undefined"
-                @pointerdown="reorder.start($event, tab.id)"
+                :data-compact="(tab.isActive && compactActiveTab) || undefined"
+                :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).item()"
+                @mousedown="onMiddleClick($event, tab.id)"
               >
-                <PreparationIndicator v-if="tab.isPreparing" :progress="tab.preparationProgress" />
-                <icon-lucide-file v-else :class="baseStyles.icon()" />
-                <span :class="baseStyles.label()">{{ tab.name }}</span>
-                <Tip v-if="tab.isDirty" :label="files.unsavedChanges" side="bottom">
-                  <span
-                    role="img"
-                    :aria-label="files.unsavedChanges"
-                    :class="baseStyles.dirtyDot()"
-                  />
+                <Tip :label="tab.name" side="bottom" as-child>
+                  <TabsTrigger
+                    :value="tab.id"
+                    :data-tab-id="tab.id"
+                    data-test-id="tabbar-tab"
+                    :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).trigger()"
+                    :data-active="tab.isActive || undefined"
+                    :data-dirty="tab.isDirty || undefined"
+                    @pointerdown="reorder.start($event, tab.id)"
+                  >
+                    <PreparationIndicator
+                      v-if="tab.isPreparing"
+                      :progress="tab.preparationProgress"
+                    />
+                    <icon-lucide-file v-else :class="baseStyles.icon()" />
+                    <span :class="baseStyles.label()">{{ tab.name }}</span>
+                    <Tip v-if="tab.isDirty" :label="files.unsavedChanges" side="bottom">
+                      <span
+                        role="img"
+                        :aria-label="files.unsavedChanges"
+                        :class="baseStyles.dirtyDot()"
+                      />
+                    </Tip>
+                  </TabsTrigger>
                 </Tip>
-              </TabsTrigger>
-            </Tip>
-            <Tip :label="files.closeTab({ name: tab.name })" side="bottom">
-              <button
-                type="button"
-                data-test-id="tabbar-close"
-                :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).close()"
-                :data-active="tab.isActive || undefined"
-                :aria-label="files.closeTab({ name: tab.name })"
-                tabindex="-1"
-                @click="onClose($event, tab.id)"
-              >
-                <icon-lucide-x :class="baseStyles.closeIcon()" />
-              </button>
-            </Tip>
-          </div>
+                <Tip :label="files.closeTab({ name: tab.name })" side="bottom">
+                  <button
+                    type="button"
+                    data-test-id="tabbar-close"
+                    :class="tabBarStyles({ active: tab.isActive, mobile: isMobile }).close()"
+                    :data-active="tab.isActive || undefined"
+                    :aria-label="files.closeTab({ name: tab.name })"
+                    tabindex="-1"
+                    @click="onClose($event, tab.id)"
+                  >
+                    <icon-lucide-x :class="baseStyles.closeIcon()" />
+                  </button>
+                </Tip>
+              </div>
+            </ContextMenuTrigger>
+            <ContextMenuPortal v-if="macDesktop">
+              <ContextMenuContent :class="menuUI.content">
+                <ContextMenuItem
+                  :class="menuUI.item"
+                  :disabled="tab.isPreparing || !getTabById(tab.id)?.store.getLocalRenamePath()"
+                  @select="openRenameTab(tab.id)"
+                >
+                  {{ files.renameTab }}
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenuPortal>
+          </ContextMenuRoot>
         </div>
       </div>
     </TabsList>
@@ -243,5 +281,6 @@ function onClose(e: MouseEvent, tabId: string) {
         <icon-lucide-plus :class="baseStyles.newIcon()" />
       </button>
     </Tip>
+    <DocumentTabRenameDialog v-if="macDesktop" ref="renameDialog" />
   </TabsRoot>
 </template>

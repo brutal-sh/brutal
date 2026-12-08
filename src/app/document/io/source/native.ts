@@ -64,6 +64,9 @@ export function createNativeSource(read = readHash, identify = readIdentity) {
     restore: (path: string | null, hash: string | undefined) => {
       version = path === null ? null : { path, hash, recovered: true }
     },
+    move: (from: string, to: string) => {
+      if (version?.path === from) version = { ...version, path: to }
+    },
     getHash: (path: string) => (version?.path === path ? version.hash : undefined),
     isUnchanged: async (path: string) => {
       const original = version

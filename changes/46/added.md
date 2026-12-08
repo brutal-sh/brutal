@@ -1,0 +1,1 @@
+- Rename a saved local document from its tab on macOS and continue saving to the renamed file.
