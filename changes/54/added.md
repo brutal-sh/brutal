@@ -1,0 +1,1 @@
+- GLSL fills that use pointer input respond independently as you move across the canvas, and PNG export uses a consistent still frame.
