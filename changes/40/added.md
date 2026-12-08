@@ -1,0 +1,1 @@
+- Open local HTML from another approved folder in the browser sidebar and move between pages with Back and Forward.
