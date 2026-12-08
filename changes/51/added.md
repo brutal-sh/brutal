@@ -1,0 +1,1 @@
+- Copy a chat or its document from Chat history and paste it into the composer as a reference.
