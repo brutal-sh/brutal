@@ -1,0 +1,1 @@
+- The browser dock updates its address and Back and Forward controls when the page finishes loading.
