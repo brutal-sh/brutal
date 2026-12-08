@@ -2,7 +2,7 @@ import type { Canvas } from 'canvaskit-wasm'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { computeDescendantVisualBounds } from '@open-pencil/scene-graph/geometry'
-import { fragmentUsesBackground } from '@open-pencil/scene-graph/shaders'
+import { fragmentUsesBackground, paintBackdropFragment } from '@open-pencil/scene-graph/shaders'
 
 import { needsImagePreviews } from '#core/canvas/images/previews'
 import type { RenderOverlays, SkiaRenderer } from '#core/canvas/renderer'
@@ -188,11 +188,11 @@ function canUseScenePicture(
   )
 }
 
-const backdropEffectNodes = new WeakMap<SceneGraph, ReadonlySet<string>>()
+const backdropNodes = new WeakMap<SceneGraph, ReadonlySet<string>>()
 
-/** Index only nodes with backdrop effects so navigation does not traverse ordinary artwork. */
-function getBackdropEffectNodes(graph: SceneGraph): ReadonlySet<string> {
-  const cached = backdropEffectNodes.get(graph)
+/** Index only nodes with backdrop shaders so navigation does not traverse ordinary artwork. */
+function getBackdropNodes(graph: SceneGraph): ReadonlySet<string> {
+  const cached = backdropNodes.get(graph)
   if (cached) return cached
 
   const ids = new Set<string>()
@@ -204,11 +204,21 @@ function getBackdropEffectNodes(graph: SceneGraph): ReadonlySet<string> {
         effect.shader &&
         fragmentUsesBackground(effect.shader)
     )
-    if (usesBackdrop) ids.add(node.id)
+    const backdropPaint =
+      node.pluginData.length > 0 &&
+      [...node.fills, ...node.strokes].some(
+        (paint) => paint.visible && paint.opacity > 0 && paintBackdropFragment(node, paint) !== null
+      )
+    if (usesBackdrop || backdropPaint) ids.add(node.id)
     else ids.delete(node.id)
   }
-  const refreshEffect = (id: string, changes: Partial<SceneNode>) => {
-    if ('effects' in changes) {
+  const refreshShader = (id: string, changes: Partial<SceneNode>) => {
+    if (
+      'effects' in changes ||
+      'fills' in changes ||
+      'strokes' in changes ||
+      'pluginData' in changes
+    ) {
       const node = graph.getNode(id)
       if (node) refresh(node)
     }
@@ -217,11 +227,11 @@ function getBackdropEffectNodes(graph: SceneGraph): ReadonlySet<string> {
   for (const node of graph.getAllNodes()) refresh(node)
   graph.onNodeEvents({
     created: refresh,
-    updated: refreshEffect,
-    previewUpdated: refreshEffect,
+    updated: refreshShader,
+    previewUpdated: refreshShader,
     deleted: (id) => ids.delete(id)
   })
-  backdropEffectNodes.set(graph, ids)
+  backdropNodes.set(graph, ids)
   return ids
 }
 
@@ -231,7 +241,7 @@ function isBackdropRootVisible(node: SceneNode): boolean {
 
 function backdropRoots(r: SkiaRenderer, graph: SceneGraph): ReadonlySet<string> | null {
   if (!r.fragmentEffectRenderer) return null
-  const ids = getBackdropEffectNodes(graph)
+  const ids = getBackdropNodes(graph)
   if (!ids.size) return null
 
   const roots = new Set<string>()

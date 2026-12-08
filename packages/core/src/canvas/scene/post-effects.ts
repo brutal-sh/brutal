@@ -1,34 +1,22 @@
-import type { Canvas, Image, ImageInfo, Surface } from 'canvaskit-wasm'
+import type { Canvas, Image, Surface } from 'canvaskit-wasm'
 
 import type { Effect, SceneNode } from '@open-pencil/scene-graph'
 import { blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 import Matrix from '@open-pencil/scene-graph/matrix'
-import type { Size, Vector } from '@open-pencil/scene-graph/primitives'
-import { fragmentUsesBackground, type FragmentShader } from '@open-pencil/scene-graph/shaders'
+import { fragmentUsesBackground } from '@open-pencil/scene-graph/shaders'
 
 import type { RenderOverlays } from '#core/canvas/renderer'
 import { subtreeVisualBounds } from '#core/canvas/renderer/visual-bounds'
 
-import { backdropPixelCache, drawPainterPrefix } from './backdrop'
+import {
+  captureArtwork,
+  MAX_TEXTURE_EDGE,
+  MAX_TEXTURE_PIXELS,
+  renderBackdrop,
+  type ShaderPixels,
+  type ShaderRaster
+} from './shader-pixels'
 import type { SceneCanvas } from './types'
-
-interface EffectPixels extends Size {
-  data: Uint8Array
-  /** Bottom-left corner of the captured artwork, in the node's local shader coordinates. */
-  origin: Vector
-  nodeSize: Size
-}
-
-/** The host supplies a GLSL runner for tightly packed, unpremultiplied sRGB RGBA. */
-export type FragmentEffectRenderer = (
-  shader: FragmentShader,
-  input: EffectPixels,
-  logicalSize: Size,
-  backdrop?: EffectPixels
-) => Uint8Array
-
-const MAX_TEXTURE_EDGE = 4096
-const MAX_TEXTURE_PIXELS = 4_194_304
 
 export function isActiveShaderEffect({ type, visible, shader }: Effect): boolean {
   return (
@@ -40,13 +28,6 @@ export function isActiveShaderEffect({ type, visible, shader }: Effect): boolean
 
 function isLayerBlur(effect: Effect): boolean {
   return effect.type === 'LAYER_BLUR' || effect.type === 'FOREGROUND_BLUR'
-}
-
-interface EffectRaster {
-  info: ImageInfo
-  logicalSize: Size
-  origin: Vector
-  nodeSize: Size
 }
 
 function applyBlur(context: SceneCanvas, surface: Surface, image: Image, sigma: number): Image {
@@ -68,8 +49,8 @@ function applyShader(
   context: SceneCanvas,
   effect: Effect,
   image: Image,
-  { info, logicalSize, origin, nodeSize }: EffectRaster,
-  backdrop?: EffectPixels
+  { info, logicalSize, origin, nodeSize }: ShaderRaster,
+  backdrop?: ShaderPixels
 ): Image {
   const { r } = context
   if (!effect.shader || !r.fragmentEffectRenderer) {
@@ -90,73 +71,9 @@ function applyShader(
   return result
 }
 
-function captureArtwork(
-  context: SceneCanvas,
-  surface: Surface,
-  draw: (canvas: Canvas) => void
-): Image {
-  const { r } = context
-  const viewport = r.worldViewport
-  const boundedLayers = r.boundEffectLayersToViewport
-  const capturing = r.capturingPostEffectArtwork
-  r.worldViewport = { x: -1e9, y: -1e9, w: 2e9, h: 2e9 }
-  r.boundEffectLayersToViewport = false
-  r.capturingPostEffectArtwork = true
-  try {
-    draw(surface.getCanvas())
-    surface.flush()
-    return surface.makeImageSnapshot()
-  } finally {
-    r.worldViewport = viewport
-    r.boundEffectLayersToViewport = boundedLayers
-    r.capturingPostEffectArtwork = capturing
-  }
-}
-
 interface PostEffectImage {
   image: Image
   rect: Float32Array
-}
-
-function renderBackdrop(
-  context: SceneCanvas,
-  node: SceneNode,
-  overlays: RenderOverlays,
-  surface: Surface,
-  raster: EffectRaster,
-  top: number
-): EffectPixels {
-  const { r } = context
-  const { info, origin, nodeSize, logicalSize } = raster
-  const { width, height } = info
-  const pixels = backdropPixelCache(overlays)
-  const key = JSON.stringify([node.id, width, height, logicalSize, origin])
-  let data = pixels.get(key)
-  if (!data) {
-    const canvas = surface.getCanvas()
-    const nodeCount = r._nodeCount
-    const culledCount = r._culledCount
-    canvas.clear(r.ck.TRANSPARENT)
-    canvas.save()
-    let captured: Image | undefined
-    try {
-      canvas.scale(width / logicalSize.width, height / logicalSize.height)
-      canvas.translate(-origin.x, -top)
-      captured = captureArtwork(context, surface, (destination) =>
-        drawPainterPrefix(context, destination, node, overlays, pixels)
-      )
-      const read = captured.readPixels(0, 0, info)
-      if (!(read instanceof Uint8Array)) throw new Error('Could not read the shader backdrop.')
-      pixels.set(key, read)
-      data = read
-    } finally {
-      captured?.delete()
-      canvas.restore()
-      r._nodeCount = nodeCount
-      r._culledCount = culledCount
-    }
-  }
-  return { width, height, data, origin, nodeSize }
 }
 
 /**
@@ -230,6 +147,6 @@ export function renderPostEffects(
     return result
   } finally {
     image?.delete()
-    surface.delete()
+    surface.dispose()
   }
 }

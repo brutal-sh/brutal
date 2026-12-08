@@ -442,9 +442,13 @@ function setImageShader(
   return true
 }
 
-function liveShaderFrame(r: SkiaRenderer, hash: string, nodeId: string) {
+function liveShaderFrame(r: SkiaRenderer, hash: string, nodeId: string): Image | undefined {
+  const slot = r.backdropPaints
+  const backdrop = slot?.nodeId === nodeId ? slot.frames.get(hash) : undefined
+  if (backdrop) return backdrop
   if (!r.liveImages.size) return undefined
-  return r.liveImages.get(nodeShaderFrameKey(hash, nodeId)) ?? r.liveImages.get(hash)
+  const live = r.liveImages.get(nodeShaderFrameKey(hash, nodeId)) ?? r.liveImages.get(hash)
+  return live?.surface === r.surface ? live.image : undefined
 }
 
 export function applyImageFill(
@@ -458,7 +462,7 @@ export function applyImageFill(
   if (!hash)
     return fill.imageSource?.unavailable === 'invalid' && applyInvalidImagePattern(r, paint)
   const live = liveShaderFrame(r, hash, node.id)
-  if (live?.surface === r.surface) return setImageShader(r, fill, node, live.image, paint)
+  if (live) return setImageShader(r, fill, node, live, paint)
   const preview = r.viewportImageRendering
     ? // eslint-disable-next-line open-pencil/no-zoom-in-scene-drawing -- picks the preview resolution, not a size; preview mode draws the scene uncached on every frame.
       r.imagePreviews.get(graph, hash, previewEdge(node, r.zoom, r.dpr))

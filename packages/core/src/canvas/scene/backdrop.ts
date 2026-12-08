@@ -38,10 +38,13 @@ export function drawPainterPrefix(
   overlays: RenderOverlays,
   pixels: BackdropReplay['pixels']
 ) {
-  const { graph, r } = context
-  const prefix = painterPrefix(graph, node)
+  const { r } = context
+  const graph = r.backdropSource ?? context.graph
+  const original = graph === context.graph ? node : graph.getNode(node.id)
+  if (!original) return
+  const prefix = painterPrefix(graph, original)
   const fromWorld = Matrix.invert(
-    createSceneGeometry(graph, overlays.rotationPreview).worldMatrix(node)
+    createSceneGeometry(graph, overlays.rotationPreview).worldMatrix(original)
   )
   if (!prefix || !fromWorld) return
   const { page, childLimits } = prefix

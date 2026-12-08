@@ -165,7 +165,7 @@ export function renderShape(
   graph: SceneGraph
 ): void {
   const hasEffects = shapeEffects(node).length > 0
-  if (r.viewportImageRendering || !hasEffects) {
+  if (r.viewportImageRendering || !hasEffects || r.backdropPaints?.nodeId === node.id) {
     r.renderShapeUncached(canvas, node, graph)
     return
   }

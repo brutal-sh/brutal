@@ -11,6 +11,7 @@ import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import type { Rect, Size, Vector } from '@open-pencil/scene-graph/primitives'
 import {
   readShaderPaints,
+  paintBackdropFragment,
   shaderOfPaint,
   nodeShaderFrameKey,
   fragmentShaderOf,
@@ -89,7 +90,7 @@ function shadersOnPage(editor: Editor, pageId: string, preview: boolean) {
     let shape: PageShader['shape']
     for (const paint of [...node.fills, ...node.strokes]) {
       const shader = shaderOfPaint(node, paint)
-      if (!shader || !paint.visible) continue
+      if (!shader || !paint.visible || paintBackdropFragment(node, paint)) continue
       const inputs = playbackInputs(fragmentShaderOf(shader.preset), preview)
       if (!inputs) continue
       const { pointer, usesShape } = inputs
@@ -519,7 +520,6 @@ export function useShaderPlayback(options: {
     for (let index = 0; index < drawing.length; index++) {
       const [hash, player] = drawing[(turn + index) % drawing.length]
       if (!(await drawPlayerFrame(player, world, now, renderer.liveImages.has(hash)))) continue
-      // Preview's islands draw their shader layers from this frame, in this same task.
       frames.publish(hash, player.canvas)
       if (!copyFrames && uploads(renderer, hash, player)) drew = true
       else {

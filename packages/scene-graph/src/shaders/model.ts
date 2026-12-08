@@ -8,8 +8,8 @@ import { readAllPluginData, withAllPluginData } from '../plugin-data/field'
 import { OPEN_PENCIL_PLUGIN_DATA } from '../plugin-data/fields'
 import { randomHex } from '../random'
 import type { Fill, SceneNode } from '../types'
-import { fragmentShaderOf } from './fragment'
-import type { ShaderPaint, ShaderPreset } from './schema'
+import { fragmentShaderOf, fragmentUsesBackground } from './fragment'
+import type { FragmentShader, ShaderPaint, ShaderPreset } from './schema'
 import { shaderShapeKey, shaderUsesShapeDistance } from './shape'
 
 /** What shader paints read of a node. */
@@ -31,6 +31,15 @@ export function shaderOfPaint(
 ): ShaderPaint | null {
   if (paint.type !== 'IMAGE' || !paint.imageHash) return null
   return readShaderPaints(node).find((shader) => shader.image === paint.imageHash) ?? null
+}
+
+export function paintBackdropFragment(
+  node: Pick<SceneNode, 'pluginData'>,
+  paint: Fill
+): FragmentShader | null {
+  const shader = shaderOfPaint(node, paint)
+  const fragment = shader && fragmentShaderOf(shader.preset)
+  return fragment && !fragment.error && fragmentUsesBackground(fragment) ? fragment : null
 }
 
 /** Whether any paint of `node` draws a shader. */
@@ -141,9 +150,15 @@ export function assertFragmentPaintFrame(
     )
 }
 
-export function assertFragmentFrames(graph: SceneGraph, nodeIds: readonly string[]) {
+export function assertFragmentFrames(
+  graph: SceneGraph,
+  nodeIds: readonly string[],
+  rendersBackdropPaints = false
+) {
   for (const node of visibleSubtree(graph, nodeIds)) {
-    for (const paint of [...node.fills, ...node.strokes])
-      assertFragmentPaintFrame(graph, node, paint)
+    for (const paint of [...node.fills, ...node.strokes]) {
+      if (!rendersBackdropPaints || !paintBackdropFragment(node, paint))
+        assertFragmentPaintFrame(graph, node, paint)
+    }
   }
 }

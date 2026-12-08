@@ -16,7 +16,7 @@ export {
 export { computeGuideRedline } from './guides/redlines'
 export { hitTestGuides, type GuideHit } from './guides/hit-test'
 export type { GuideOverlayState, GuidePreview, GuideSelection } from './guides/types'
-export type { FragmentEffectRenderer } from './scene/post-effects'
+export type { FragmentEffectRenderer } from './scene/shader-pixels'
 export { shapeDistanceField } from './shader-distance'
 export { rasterizeShaderShape } from './shader-shape'
 export { makeImageFillLocalMatrix } from './fills'
