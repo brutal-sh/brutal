@@ -1,0 +1,1 @@
+- Static shader fills can sample the layers behind them and keep the result in raster exports.
