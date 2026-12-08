@@ -2,12 +2,11 @@ import type { FragmentEffectRenderer } from '@open-pencil/core/canvas'
 
 import { createFragmentRenderer, openFragmentContext } from './fragment'
 
-function createBuffers(width: number, height: number) {
+function createBuffers(width: number, height: number, textureSize: boolean) {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
-  const gl = openFragmentContext(canvas, false)
-  if (!gl) throw new Error('WebGL is unavailable.')
+  const gl = openFragmentContext(canvas, false, textureSize)
   const readback = document.createElement('canvas')
   const context = readback.getContext('2d')
   if (!context) {
@@ -17,14 +16,21 @@ function createBuffers(width: number, height: number) {
   return { canvas, gl, readback, context }
 }
 
-/** Reuse one WebGL context for the effects drawn by this canvas surface. */
+/** Reuse a context per GLSL dialect for the effects drawn by this canvas surface. */
 export function createFragmentEffectRenderer() {
-  let buffers: ReturnType<typeof createBuffers> | undefined
+  const contexts = new Map<boolean, ReturnType<typeof createBuffers>>()
 
   const draw: FragmentEffectRenderer = (shader, input, logicalSize) => {
     if (shader.error) throw new Error(shader.error)
     const { width, height, data } = input
-    if (!buffers || buffers.gl.isContextLost()) buffers = createBuffers(width, height)
+    const pixels = new ImageData(new Uint8ClampedArray(data), width, height)
+    const renderer = createFragmentRenderer(shader, logicalSize, pixels)
+    const { textureSize } = renderer
+    let buffers = contexts.get(textureSize)
+    if (!buffers || buffers.gl.isContextLost()) {
+      buffers = createBuffers(width, height, textureSize)
+      contexts.set(textureSize, buffers)
+    }
     const { canvas, gl, readback, context } = buffers
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width
@@ -34,8 +40,6 @@ export function createFragmentEffectRenderer() {
       readback.width = width
       readback.height = height
     }
-    const pixels = new ImageData(new Uint8ClampedArray(data), width, height)
-    const renderer = createFragmentRenderer(shader, logicalSize, pixels)
     try {
       renderer.drawStill(canvas, gl)
       context.clearRect(0, 0, width, height)
@@ -47,9 +51,10 @@ export function createFragmentEffectRenderer() {
   }
 
   function destroy() {
-    const gl = buffers?.gl
-    if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
-    buffers = undefined
+    for (const { gl } of contexts.values()) {
+      if (!gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext()
+    }
+    contexts.clear()
   }
 
   return { draw, destroy }

@@ -65,6 +65,40 @@ test('add a shader effect, edit a uniform, and keep the last valid source after 
   editor.canvas.assertNoErrors()
 })
 
+test('a shader effect queries the actual rasterized texture dimensions', async () => {
+  await viewport.resetViewport()
+  const page = editor.page
+  const effects = propertySection(page, 'Effects')
+  const popup = page.locator('[data-effect-popup]')
+  const source = `
+#version 100
+uniform sampler2D artwork;
+void main() {
+  vec2 pixels = vec2(textureSize(artwork, 0));
+  float alpha = texture2D(artwork, vec2(0.5)).a;
+  gl_FragColor = vec4(pixels / 510., 0., alpha);
+}
+`
+  for (const [x, width, height] of [
+    [300, 160, 100],
+    [520, 90, 60]
+  ]) {
+    await editor.canvas.drawRect(x, 300, width, height)
+    await effects.getByRole('combobox', { name: 'Add effect', exact: true }).click()
+    await page.getByRole('option', { name: 'Shader', exact: true }).click()
+    await chooseShader('texture-size.glsl', source)
+    await expect(popup.getByRole('alert')).toHaveCount(0)
+    await expect
+      .poll(() => readScenePixels(page, [{ x: x + 24, y: 324 }]))
+      .toEqual([[width, height, 0, 255]])
+    await page.keyboard.press('Escape')
+  }
+  expect(await editor.canvas.screenshotCanvasRegion(660, 440)).toMatchSnapshot(
+    'shader-texture-dimensions.png'
+  )
+  editor.canvas.assertNoErrors()
+})
+
 test('a shared shader previews and cancels at its position in each stack', async () => {
   await viewport.resetViewport()
   await editor.canvas.drawRect(300, 300, 135, 85)
