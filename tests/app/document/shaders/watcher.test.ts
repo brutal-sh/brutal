@@ -236,6 +236,26 @@ test('a changed uniform type validates every paint override before replacing any
   }
 })
 
+test('opening a watched shader validates its authored texture binding', async () => {
+  const session = setup(async (shader) => {
+    if (shader.source === 'sampler' && shader.uniforms.textureImage !== './assets/texture.png')
+      throw new Error('Texture unavailable')
+  })
+  const { editor, node, current, watcher } = session
+  const paint = { ...original, uniforms: { textureImage: './assets/texture.png' } }
+  try {
+    editor.setShaderPaint([node.id], 'fills', 0, fragmentShaderPreset(paint))
+    session.write('sampler')
+    await settled()
+    expect(current()?.source).toBe('sampler')
+    expect(current()?.uniforms).toEqual(paint.uniforms)
+    expect(current()?.error).toBeUndefined()
+    expect(watcher.shaderSourceErrors.size).toBe(0)
+  } finally {
+    session.dispose()
+  }
+})
+
 test('a rejected validation cannot mark corrected uniforms as an error', async () => {
   const gate = createDeferred<undefined>()
   let waiting = false

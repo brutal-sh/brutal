@@ -126,7 +126,7 @@ export function createShaderSourceWatcher(
         cached === undefined
           ? await ports.loadSource(url, ports.getDocumentPath(), request.signal)
           : { url, source: cached, uniforms: {} }
-      await ports.validateSource(shader)
+      // Required sampler inputs can come from the paint instead of the GLSL declaration.
       const validated = new Set<string>()
       for (const { fragment } of candidates) {
         const overrides = JSON.stringify(fragment.uniforms)
