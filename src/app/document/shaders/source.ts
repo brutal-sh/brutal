@@ -1,5 +1,6 @@
 import {
   fragmentTextureSources,
+  fragmentUsesBackground,
   MAX_FRAGMENT_SOURCE_LENGTH,
   shaderUsesShapeDistance,
   type FragmentShader
@@ -28,7 +29,7 @@ export async function validateFragmentSource(shader: FragmentShader, objectInput
     undefined,
     shape,
     textures,
-    objectInput ? new ImageData(8, 8) : undefined
+    fragmentUsesBackground(shader) ? new ImageData(8, 8) : undefined
   )
   try {
     const canvas = document.createElement('canvas')

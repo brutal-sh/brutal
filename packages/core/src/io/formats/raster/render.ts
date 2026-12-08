@@ -112,7 +112,7 @@ export function renderNodesToImage(
     throw new Error('Raster export selection must stay on a single page')
   }
   assertScriptOutputs(graph, nodeIds)
-  assertFragmentFrames(graph, nodeIds)
+  assertFragmentFrames(graph, nodeIds, renderer.fragmentEffectRenderer !== null)
 
   const bounds = computeContentBounds(graph, nodeIds)
   if (!bounds) return null
@@ -129,20 +129,26 @@ export function renderNodesToImage(
   if (!target) return null
 
   const quality = options.quality ?? (options.format === 'PNG' ? 100 : 90)
-  return renderToSurface(ck, renderer, {
-    graph: target.graph,
-    pageId: target.pageId,
-    width: pixelW,
-    height: pixelH,
-    format: options.format,
-    quality,
-    setup(canvas) {
-      canvas.clear(ck.TRANSPARENT)
-      canvas.scale(options.scale, options.scale)
-      canvas.translate(-bounds.minX, -bounds.minY)
-    },
-    trimTransparent: options.trimTransparent
-  })
+  const backdropSource = renderer.backdropSource
+  renderer.backdropSource = graph
+  try {
+    return renderToSurface(ck, renderer, {
+      graph: target.graph,
+      pageId: target.pageId,
+      width: pixelW,
+      height: pixelH,
+      format: options.format,
+      quality,
+      setup(canvas) {
+        canvas.clear(ck.TRANSPARENT)
+        canvas.scale(options.scale, options.scale)
+        canvas.translate(-bounds.minX, -bounds.minY)
+      },
+      trimTransparent: options.trimTransparent
+    })
+  } finally {
+    renderer.backdropSource = backdropSource
+  }
 }
 
 export interface ThumbnailFrame {

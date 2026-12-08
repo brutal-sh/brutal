@@ -20,10 +20,10 @@ function createBuffers(width: number, height: number, needsWebGL2: boolean) {
 export function createFragmentEffectRenderer() {
   const contexts = new Map<boolean, ReturnType<typeof createBuffers>>()
 
-  const draw: FragmentEffectRenderer = (shader, input, logicalSize, backdrop) => {
+  const draw: FragmentEffectRenderer = (shader, input, logicalSize, backdrop, paint) => {
     if (shader.error) throw new Error(shader.error)
     const { width, height, data, origin, nodeSize } = input
-    const pixels = new ImageData(new Uint8ClampedArray(data), width, height)
+    const pixels = paint ? undefined : new ImageData(new Uint8ClampedArray(data), width, height)
     const backdropPixels = backdrop
       ? new ImageData(new Uint8ClampedArray(backdrop.data), backdrop.width, backdrop.height)
       : undefined
@@ -31,9 +31,15 @@ export function createFragmentEffectRenderer() {
       shader,
       logicalSize,
       pixels,
-      { origin, nodeSize },
-      undefined,
-      undefined,
+      paint ? undefined : { origin, nodeSize },
+      paint?.shape && { width, height, alpha: paint.shape },
+      paint?.textures &&
+        new Map(
+          [...paint.textures].map(([key, { width, height, data }]) => [
+            key,
+            new ImageData(data, width, height)
+          ])
+        ),
       backdropPixels
     )
     const { needsWebGL2 } = renderer
@@ -76,11 +82,12 @@ export const drawFragmentEffect: FragmentEffectRenderer = (
   shader,
   input,
   logicalSize,
-  backdrop
+  backdrop,
+  paint
 ) => {
   const renderer = createFragmentEffectRenderer()
   try {
-    return renderer.draw(shader, input, logicalSize, backdrop)
+    return renderer.draw(shader, input, logicalSize, backdrop, paint)
   } finally {
     renderer.destroy()
   }

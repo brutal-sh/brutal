@@ -4,6 +4,7 @@ import {
   changesShaderShape,
   fragmentShaderOf,
   isShaderFrameCurrent,
+  paintBackdropFragment,
   createShaderPaint,
   readShaderPaints,
   shaderFramePixels,
@@ -45,7 +46,7 @@ function usesShape(shader: ShaderPaint): boolean {
 function shownShaders(node: SceneNode): ShaderPaint[] {
   return [...node.fills, ...node.strokes].flatMap((paint) => {
     const shader = shaderOfPaint(node, paint)
-    return shader ? [shader] : []
+    return shader && !paintBackdropFragment(node, paint) ? [shader] : []
   })
 }
 

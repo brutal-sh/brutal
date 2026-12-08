@@ -1,0 +1,72 @@
+{
+  "version": "2.26",
+  "children": [
+    {
+      "id": "page",
+      "type": "page",
+      "name": "Backdrop fill QA",
+      "children": [
+        {
+          "id": "base",
+          "name": "Cyan base",
+          "type": "rectangle",
+          "x": 300,
+          "y": 300,
+          "width": 127,
+          "height": 63,
+          "fill": "#00FFFF"
+        },
+        {
+          "id": "left-band",
+          "name": "Blue backdrop band",
+          "type": "rectangle",
+          "x": 300,
+          "y": 300,
+          "width": 63,
+          "height": 63,
+          "fill": "#0000FF"
+        },
+        {
+          "id": "right-band",
+          "name": "Yellow backdrop band",
+          "type": "rectangle",
+          "x": 363,
+          "y": 300,
+          "width": 64,
+          "height": 63,
+          "fill": "#FFFF00"
+        },
+        {
+          "id": "target",
+          "name": "Backdrop fill target",
+          "type": "rectangle",
+          "x": 300,
+          "y": 300,
+          "width": 127,
+          "height": 63,
+          "fill": "#FF0000",
+          "effect": {
+            "type": "shadow",
+            "shadowType": "inner",
+            "color": "#00000066",
+            "offset": {
+              "x": 0,
+              "y": 1
+            },
+            "blur": 2
+          }
+        },
+        {
+          "id": "foreground",
+          "name": "Magenta foreground",
+          "type": "rectangle",
+          "x": 397,
+          "y": 315,
+          "width": 10,
+          "height": 36,
+          "fill": "#FF00FF"
+        }
+      ]
+    }
+  ]
+}

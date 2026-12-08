@@ -1,10 +1,15 @@
+import type { Image } from 'canvaskit-wasm'
+
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { blurEffectSigma } from '@open-pencil/scene-graph/geometry'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
+import { paintBackdropFragment } from '@open-pencil/scene-graph/shaders'
 
 import { renderBooleanOperation } from '#core/canvas/boolean'
 import { renderMaskedChildIds } from '#core/canvas/masks'
 import type { RenderOverlays } from '#core/canvas/renderer'
+import { backdropPixelCache, type BackdropReplay } from '#core/canvas/scene/backdrop'
+import { renderBackdropPaint } from '#core/canvas/scene/backdrop-paints'
 import { applyNodeTransforms } from '#core/canvas/scene/geometry'
 import type { SceneCanvas } from '#core/canvas/scene/types'
 
@@ -18,6 +23,37 @@ export function renderNodeContent(
   node: SceneNode,
   overlays: RenderOverlays
 ): void {
+  const { r } = context
+  if (!r.fragmentEffectRenderer || !node.pluginData.length) {
+    drawContent(context, node, overlays)
+    return
+  }
+  const previous = r.backdropPaints
+  let frames: Map<string, Image> | undefined
+  let cache: BackdropReplay['pixels'] | undefined
+  try {
+    for (const paint of [...node.fills, ...node.strokes]) {
+      const hash = paint.imageHash
+      if (!hash || !paint.visible || paint.opacity <= 0 || frames?.has(hash)) continue
+      const shader = paintBackdropFragment(node, paint)
+      if (!shader) continue
+      try {
+        cache ??= backdropPixelCache(overlays)
+        const image = renderBackdropPaint(context, node, overlays, shader, cache)
+        if (image) (frames ??= new Map()).set(hash, image)
+      } catch (error) {
+        if (r.renderingIsolatedScene) throw error
+      }
+    }
+    if (frames) r.backdropPaints = { nodeId: node.id, frames }
+    drawContent(context, node, overlays)
+  } finally {
+    r.backdropPaints = previous
+    if (frames) for (const image of frames.values()) image.delete()
+  }
+}
+
+function drawContent(context: SceneCanvas, node: SceneNode, overlays: RenderOverlays): void {
   const { r, canvas, graph } = context
   if (node.type === 'SECTION') {
     r.renderSection(canvas, node, graph)
@@ -58,7 +94,10 @@ function renderMaskNodeContent(
     r.opacityPaint.setImageFilter(null)
   }
   applyNodeTransforms(canvas, node, overlays)
-  renderNodeContent(context, node.maskType === 'VECTOR' ? opaqueFills(node) : node, {})
+  renderNodeContent(context, node.maskType === 'VECTOR' ? opaqueFills(node) : node, {
+    backdropReplay: overlays.backdropReplay,
+    rotationPreview: overlays.rotationPreview
+  })
   // A group or frame used as a mask masks with what its layers draw, as in Figma.
   renderChildren(context, node, overlays, {
     position: { x: position.x + node.x, y: position.y + node.y },

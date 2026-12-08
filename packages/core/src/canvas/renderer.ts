@@ -22,7 +22,7 @@ import { installRendererDomainMethods, type RendererDomainMethods } from './rend
 import { initializeRendererPaints } from './renderer/paints'
 import { rendererResourcesMethods } from './renderer/resources'
 import type { SceneBacking, SceneBackingBuild } from './renderer/retained-backing/types'
-import type { FragmentEffectRenderer } from './scene/post-effects'
+import type { FragmentEffectRenderer } from './scene/shader-pixels'
 import type { SavedDecorationCache } from './text/decorations'
 import { createDerivedGlyphPathCache, createGlyphSilhouetteCache } from './text/derived'
 import { createEmojiImageCache } from './text/emoji'
@@ -102,6 +102,8 @@ export class SkiaRenderer {
   >()
   viewportImageRendering = false
   fragmentEffectRenderer: FragmentEffectRenderer | null = null
+  backdropPaints: { nodeId: string; frames: ReadonlyMap<string, Skia.Image> } | null = null
+  backdropSource: SceneGraph | null = null
   renderingIsolatedScene = false
   capturingPostEffectArtwork = false
   imageMemoryGraph: SceneGraph | null = null
