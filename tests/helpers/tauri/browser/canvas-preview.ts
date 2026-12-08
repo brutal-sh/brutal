@@ -149,12 +149,11 @@ export async function openBrowserFixture(
       if (typeof id === 'number') callbacks.get(id)?.({ payload: { kind: 'clicked' } })
     })
     window.addEventListener('qa-canvas-browser-navigation', (event) => {
-      if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return
-      const session = sessions.get(event.detail)
+      if (!(event instanceof CustomEvent)) return
+      const { address, status } = event.detail as { address: string; status: 'loading' | 'ready' }
+      const session = sessions.get(address)
       const id = session && eventCallbacks.get(`canvas-browser-status:${session}`)
-      if (typeof id !== 'number') return
-      callbacks.get(id)?.({ payload: 'loading' })
-      callbacks.get(id)?.({ payload: 'ready' })
+      if (typeof id === 'number') callbacks.get(id)?.({ payload: status })
     })
     const record = Reflect.get(window, 'ownedNativeBrowserCall') as (
       command: string,
@@ -227,11 +226,11 @@ export async function openBrowserFixture(
         resolve(undefined)
       }
     },
-    completeNavigation(address: string) {
+    setNavigationStatus(address: string, status: 'loading' | 'ready') {
       return page.evaluate(
-        (url) =>
-          window.dispatchEvent(new CustomEvent('qa-canvas-browser-navigation', { detail: url })),
-        address
+        (detail) =>
+          window.dispatchEvent(new CustomEvent('qa-canvas-browser-navigation', { detail })),
+        { address, status }
       )
     },
     allowBackdropCapture() {

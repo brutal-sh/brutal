@@ -1,0 +1,1 @@
+- A canvas browser keeps its previous image while a sidebar navigation loads and removes the old image when the new page is ready.
