@@ -315,7 +315,11 @@ describe('parsePenFile — instances', () => {
     expect(graph.getChildren('swappedBadge').map((node) => node.text)).toEqual(['New'])
   })
 
-  test('swaps a nested instance a replacement makes an instance of another component', () => {
+  test.each([
+    { target: 'button', label: 'label' },
+    { target: 'badge', label: 'badgeLabel' },
+    { target: 'derived-badge', label: 'badgeLabel' }
+  ])('round-trips an authored nested ref replacement with $target', ({ target, label }) => {
     const badge: PenNode = {
       id: 'badge',
       type: 'frame',
@@ -324,43 +328,70 @@ describe('parsePenFile — instances', () => {
     }
     const graph = parseDocument([
       button,
-      card,
+      {
+        ...card,
+        children: [
+          { id: 'title', type: 'text', content: 'Card title' },
+          {
+            id: 'cardButton',
+            type: 'ref',
+            ref: 'button',
+            descendants: { label: { enabled: false } }
+          }
+        ]
+      },
       badge,
+      { id: 'derived-badge', type: 'ref', ref: 'badge', reusable: true },
       {
         id: 'withBadge',
         type: 'ref',
         ref: 'card',
         descendants: {
           cardButton: {
+            id: 'authored-badge',
             type: 'ref',
-            ref: 'badge',
+            ref: target,
             name: 'Status',
-            descendants: { badgeLabel: { content: 'Sale' } }
-          }
+            descendants: { [label]: { content: 'Sale' } }
+          },
+          [`authored-badge/${label}`]: { content: 'Sale offer' }
         }
       }
     ])
-    // As Figma's instance swap: the card stays an instance and its button shows the badge.
-    expect(getNodeOrThrow(graph, 'withBadge').type).toBe('INSTANCE')
-    const swapped = expectDefined(graph.getChildren('withBadge')[1], 'swapped button')
-    expect(swapped).toMatchObject({ type: 'INSTANCE', componentId: 'badge', name: 'Status' })
-    expect(graph.getChildren(swapped.id).map((node) => node.text)).toEqual(['Sale'])
-    const reopened = parsePenFile(writePenFile(graph))
-    const [title, badgeCopy] = reopened.getChildren('withBadge')
-    expect(reopened.getNode('withBadge')?.componentId).toBe('card')
-    expect(badgeCopy).toMatchObject({ type: 'INSTANCE', componentId: 'badge', name: 'Status' })
+    const badgeIdentity = {
+      id: 'authored-badge',
+      type: 'INSTANCE',
+      componentId: target,
+      name: 'Status'
+    }
 
+    expect(getNodeOrThrow(graph, 'withBadge').type).toBe('INSTANCE')
+    expect(graph.getChildren('withBadge')[1]).toMatchObject(badgeIdentity)
+    expect(copyOf(graph, 'authored-badge', label)).toMatchObject({
+      text: 'Sale offer',
+      visible: true
+    })
+
+    const reopened = parsePenFile(writePenFile(graph))
+    expect(reopened.getNode('withBadge')?.componentId).toBe('card')
+    expect(reopened.getChildren('withBadge')[1]).toMatchObject(badgeIdentity)
     reopened.updateNode('title', { text: 'Updated card title' })
-    reopened.updateNode('badgeLabel', { text: 'Updated badge label' })
+    reopened.updateNode(label, { text: 'Updated badge label', fontSize: 24 })
+    syncInstance(reopened, 'derived-badge')
+    syncInstance(reopened, 'authored-badge')
     syncInstance(reopened, 'withBadge')
-    expect(title.text).toBe('Updated card title')
-    expect(reopened.getNode(badgeCopy.id)?.componentId).toBe('badge')
-    expect(reopened.getChildren(badgeCopy.id).map((node) => node.text)).toEqual(['Sale'])
+
+    expect(copyOf(reopened, 'withBadge', 'title').text).toBe('Updated card title')
+    expect(reopened.getChildren('withBadge')[1]).toMatchObject(badgeIdentity)
+    expect(copyOf(reopened, 'authored-badge', label)).toMatchObject({
+      text: 'Sale offer',
+      fontSize: 24,
+      visible: true
+    })
 
     const savedAgain = parsePenFile(writePenFile(reopened))
-    const secondBadge = expectDefined(savedAgain.getChildren('withBadge')[1], 'resaved badge')
-    expect(secondBadge.componentId).toBe('badge')
-    expect(savedAgain.getChildren(secondBadge.id).map((node) => node.text)).toEqual(['Sale'])
+    expect(savedAgain.getChildren('withBadge')[1]).toMatchObject(badgeIdentity)
+    expect(copyOf(savedAgain, 'authored-badge', label).text).toBe('Sale offer')
   })
 
   test('hides a descendant through its enabled field', () => {

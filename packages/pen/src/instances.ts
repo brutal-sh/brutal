@@ -11,8 +11,7 @@ import {
   isReusableInstance,
   ownsInstanceChildren,
   populateInstanceChildren,
-  recordInstanceOverride,
-  swapInstanceComponent
+  recordInstanceOverride
 } from '@open-pencil/scene-graph/instances'
 import {
   bindingOverrideField,
@@ -48,8 +47,7 @@ type Populate = (id: string) => void
 function findCopy(graph: SceneGraph, root: SceneNode, sourceId: string): SceneNode | undefined {
   const queue = graph.getChildren(root.id)
   for (const node of queue) {
-    const source = instanceLayerOrigin(graph, node, (layer) => layer.id === sourceId)
-    if (source && source.id !== node.id) return node
+    if (instanceLayerOrigin(graph, node, (layer) => layer.id === sourceId)) return node
     queue.push(...graph.getChildren(node.id))
   }
   return undefined
@@ -91,7 +89,6 @@ function replaceLayer(
   const { graph } = build
   const parentId = target.parentId
   if (!parentId) return
-  if (swapLayer(build, target, replacement, populate)) return
   const index = graph.getNode(parentId)?.childIds.indexOf(target.id) ?? -1
   const pen: PenNode = {
     ...replacement,
@@ -108,61 +105,27 @@ function replaceLayer(
         isReusableInstance(node) ||
         (node.type === 'INSTANCE' && isReusableInstance(instanceSourceDefinition(graph, node)))
     )
+  const component = pen.type === 'ref' && pen.ref ? build.components.get(pen.ref) : undefined
+  const linkedSwap =
+    target.type === 'INSTANCE' &&
+    component !== undefined &&
+    isLinkedComponent(reusableRefFields(component, build.components)) &&
+    canCreateInstance(graph, component.id, parentId)
+
+  // A typed replacement owns its authored ID and subtree, including when it points at a component.
   inAncestorThemes(build, target, () => {
     graph.deleteNode(target.id)
     const id = createSceneNode(pen, parentId, build)
     if (id && index >= 0) graph.insertChildAt(id, parentId, index)
     if (!id) return
-    if (owner && linked && sourceId) {
+    if (owner && sourceId && (linked || linkedSwap)) {
       const instanceOverrides = cloneInstanceOverrideState(owner.instanceOverrides)
       setInstanceOverride(instanceOverrides, owner.id, id, 'sourceComponentId', sourceId)
       setInstanceOverride(instanceOverrides, owner.id, id, INSTANCE_SUBTREE_REPLACEMENT, true)
       graph.updateNode(owner.id, { instanceOverrides })
+      if (pen.type === 'ref') populate(id)
     } else build.replaced.add(parentId)
   })
-}
-
-/**
- * Swaps a nested instance an override replaces with an instance of another component for that
- * component, as Figma's instance swap does, so the instances holding it stay instances. The
- * replacement's own fields and overrides then apply to the swapped layer. Returns whether it
- * swapped; any other replacement changes the layers of the instance holding it.
- */
-function swapLayer(
-  build: Build,
-  target: SceneNode,
-  replacement: PenOverride,
-  populate: Populate
-): boolean {
-  const { graph, effective, instances } = build
-  const component =
-    typeof replacement.ref === 'string' ? build.components.get(replacement.ref) : undefined
-  const inherited = reusableRefFields(component, build.components)
-  if (
-    target.type !== 'INSTANCE' ||
-    replacement.type !== 'ref' ||
-    !component ||
-    !isLinkedComponent(inherited)
-  )
-    return false
-  populate(component.id)
-  for (const nested of instances.keys()) {
-    if (graph.isDescendant(nested, component.id)) populate(nested)
-  }
-  swapInstanceComponent(graph, target.id, component.id)
-  if (graph.getNode(target.id)?.componentId !== component.id) return false
-  const {
-    children: _children,
-    reusable: _reusable,
-    descendants: _descendants,
-    ...fields
-  } = inherited
-  effective.set(target.id, { ...fields, id: target.id })
-  inheritCopyFields(build, target)
-  const { ref: _ref, type: _type, id: _id, descendants, ...own } = replacement
-  overrideLayer(build, target, own)
-  applyDescendants(build, target, descendants, populate)
-  return true
 }
 
 /**
