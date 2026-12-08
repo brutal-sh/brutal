@@ -136,7 +136,8 @@ export function createFragmentRenderer(
     const limit: unknown = context.getParameter(context.MAX_TEXTURE_IMAGE_UNITS)
     if (typeof limit !== 'number' || unit >= limit)
       throw new Error('This shader uses more textures than WebGL supports.')
-    const texture = context.createTexture()
+    // WebGL permits null when allocation fails.
+    const texture = context.createTexture() as WebGLTexture | null
     if (!texture) throw new Error(uploadError)
     textures.set(input, { texture, unit })
     context.activeTexture(context.TEXTURE0 + unit)
