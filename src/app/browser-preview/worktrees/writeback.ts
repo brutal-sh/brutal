@@ -12,7 +12,12 @@ interface SourceChangeRequest {
 export interface WorktreeSourceChange {
   path: string
   branch: string
+  occurrences: SourceOccurrence[]
+}
+
+interface SourceOccurrence {
   line: number
+  column: number
   before: string
   after: string
 }
@@ -30,7 +35,8 @@ export function reviewWorktreeSource(input: SourceChangeRequest) {
 export async function finishWorktreeSource(
   session: string,
   token: string,
-  approve: boolean
+  approve: boolean,
+  occurrence?: number
 ): Promise<void> {
-  await invoke('finish_worktree_source_change', { session, token, approve })
+  await invoke('finish_worktree_source_change', { session, token, approve, occurrence })
 }
