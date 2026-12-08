@@ -1,0 +1,1 @@
+- Choose whether a web link in desktop Chat opens on the canvas, in the browser sidebar, or in the system browser.
