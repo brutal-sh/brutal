@@ -930,7 +930,10 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
           [...imageState.posters.values()].some(({ image }) => !image.complete)
       }
     }
-    if (document.readyState !== 'complete' || document.fonts.status !== 'loaded' || !root) throw new Error('Wait for the page to finish loading.')
+    const owner = root?.ownerDocument
+    if (document.readyState !== 'complete' || document.fonts.status !== 'loaded' ||
+      owner?.readyState !== 'complete' || owner.fonts.status !== 'loaded')
+      throw new Error('Wait for the page to finish loading.')
     const rect = root.getBoundingClientRect()
     if (selection) origin = { x: rect.x + scrollX, y: rect.y + scrollY }
     const width = selection ? Math.ceil(rect.width) : Math.max(innerWidth, document.documentElement.scrollWidth, document.body.scrollWidth)

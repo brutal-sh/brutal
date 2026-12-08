@@ -1,0 +1,1 @@
+- Select and drag editable elements from readable same-origin frames in live browsers.
