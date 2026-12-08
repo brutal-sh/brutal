@@ -87,6 +87,61 @@ describe('.pen variable export', () => {
     ).toBe(true)
   })
 
+  test('roundtrips edited instance bindings without claiming unrelated paints', () => {
+    const graph = parseDocument(
+      [
+        {
+          id: 'master',
+          type: 'frame',
+          reusable: true,
+          children: [
+            {
+              id: 'badge',
+              type: 'rectangle',
+              fill: '$base',
+              stroke: { fill: '$border', thickness: 2 }
+            }
+          ]
+        },
+        { id: 'sample', type: 'ref', ref: 'master' }
+      ],
+      {
+        variables: {
+          base: { type: 'color', value: '#265AC4' },
+          accent: { type: 'color', value: '#D54A37' },
+          border: { type: 'color', value: '#1B2B3D' }
+        }
+      }
+    )
+    const child = graph.getChildren('sample')[0]
+    graph.bindVariable(child.id, 'fills/0/color', variable(graph, 'accent').id)
+
+    const written = writePenDocument(graph)
+    expect(written.children[1].descendants?.badge).toEqual({
+      fill: [{ type: 'color', enabled: true, color: '$accent', blendMode: undefined }]
+    })
+    const reopened = parsePenFile(writePenFile(graph))
+    const edited = reopened.getChildren('sample')[0]
+    expect(edited.boundVariables['fills/0/color']).toBe(variable(reopened, 'accent').id)
+    expect(reopened.getNode('badge')?.boundVariables['fills/0/color']).toBe(
+      variable(reopened, 'base').id
+    )
+    reopened.bindVariable('badge', 'strokes/0/color', variable(reopened, 'accent').id)
+    reopened.syncInstances('master')
+    expect(edited.boundVariables['strokes/0/color']).toBe(variable(reopened, 'accent').id)
+
+    graph.unbindVariable(child.id, 'fills/0/color')
+    const unbound = parsePenFile(writePenFile(graph))
+    expect(unbound.getChildren('sample')[0].boundVariables['fills/0/color']).toBeUndefined()
+    expect(unbound.getNode('badge')?.boundVariables['fills/0/color']).toBe(
+      variable(unbound, 'base').id
+    )
+
+    const instance = graph.getNode('sample')
+    instance?.instanceOverrides.descendants.get(child.id)?.delete('boundVariables/fills/0/color')
+    expect(() => writePenFile(graph)).toThrow('Instance override boundVariables')
+  })
+
   test('preserves the active mode as explicit themes on exported roots', () => {
     const graph = parseDocument([{ id: 'r', type: 'rectangle', fill: '$color' }], {
       themes: { Mode: ['Light', 'Dark'] },
