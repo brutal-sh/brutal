@@ -174,12 +174,12 @@ fn is_html(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
 }
 
-pub(super) fn report_blocked_navigation(editor: &Webview, url: &Url) {
+pub(super) fn report_blocked_navigation(editor: &Webview, url: &Url, session: Option<&str>) {
     if url.scheme() == SCHEME && is_html(Path::new(url.path())) {
         let _ = editor.emit_to(
             EventTarget::webview(editor.label().to_owned()),
             "browser-preview:local-navigation-blocked",
-            (),
+            session,
         );
     }
 }

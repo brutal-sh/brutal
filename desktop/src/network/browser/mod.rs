@@ -267,7 +267,7 @@ async fn open_target(
                         let local = local_editor.state::<document_html::DocumentHtml>();
                         let allowed = local.navigation_owner(url).as_ref() == Some(owner);
                         if !allowed && local.has_active() {
-                            document_html::report_blocked_navigation(&local_editor, url);
+                            document_html::report_blocked_navigation(&local_editor, url, None);
                         }
                         allowed
                     }

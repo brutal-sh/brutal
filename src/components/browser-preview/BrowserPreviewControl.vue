@@ -15,6 +15,7 @@ import { confirmBrowserSiteClear } from '@/app/browser-preview/clear'
 import type { BrowserPreviewSession } from '@/app/browser-preview/context'
 import { createBrowserPreviewController } from '@/app/browser-preview/controller'
 import { hasDockPreviewOverlay } from '@/app/browser-preview/dock'
+import { useBlockedLocalHTMLNavigation } from '@/app/browser-preview/document-html'
 import { browserImportTarget } from '@/app/browser-preview/dom/placement'
 import { browserHistoryError } from '@/app/browser-preview/history/storage'
 import {
@@ -238,6 +239,19 @@ async function focusPickerControls(preferStyles: boolean) {
   if (preferStyles && pickerStyles.value?.focusSpacing()) return
   toolbar.value?.focusPicker()
 }
+const blockedLocalLink = ref(false)
+if (supportsCanvasBrowsers) {
+  useBlockedLocalHTMLNavigation((sessionId) => {
+    if (open.value && sessionId === (canvasBrowser?.session.id ?? null))
+      blockedLocalLink.value = true
+  })
+}
+watch(
+  () => status.value?.url,
+  () => {
+    blockedLocalLink.value = false
+  }
+)
 const browserError = computed(
   () =>
     error.value ||
@@ -544,6 +558,19 @@ onScopeDispose(() => {
             </IconButton>
           </template>
         </AppCollapsible>
+      </template>
+    </AppAlert>
+    <AppAlert
+      v-else-if="blockedLocalLink"
+      heading="This link is outside the approved folder."
+      tone="warning"
+      :ui="{ root: ui.feedback(), heading: ui.feedbackText() }"
+    >
+      <template #details>Enter its path in the address bar to request access.</template>
+      <template #actions>
+        <IconButton label="Dismiss" size="sm" @click="blockedLocalLink = false">
+          <icon-lucide-x class="size-3.5" />
+        </IconButton>
       </template>
     </AppAlert>
     <AppAlert

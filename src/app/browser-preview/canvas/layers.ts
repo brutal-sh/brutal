@@ -238,6 +238,7 @@ export function createCanvasBrowserSession(url: string, callNative: typeof invok
   }
 
   return {
+    id: session,
     get worktree() {
       return !disposed && worktreeRoot ? { root: worktreeRoot, session } : undefined
     },

@@ -2,7 +2,7 @@ import type { invoke } from '@tauri-apps/api/core'
 import { tryOnScopeDispose } from '@vueuse/core'
 import * as v from 'valibot'
 
-export function useBlockedLocalHTMLNavigation(onBlocked: () => void) {
+export function useBlockedLocalHTMLNavigation(onBlocked: (sessionId: string | null) => void) {
   let disposed = false
   let stop: (() => void) | undefined
   tryOnScopeDispose(() => {
@@ -11,8 +11,8 @@ export function useBlockedLocalHTMLNavigation(onBlocked: () => void) {
   })
   void import('@tauri-apps/api/event')
     .then(({ listen }) =>
-      listen('browser-preview:local-navigation-blocked', () => {
-        if (!disposed) onBlocked()
+      listen<unknown>('browser-preview:local-navigation-blocked', ({ payload }) => {
+        if (!disposed && (payload === null || typeof payload === 'string')) onBlocked(payload)
       })
     )
     .then((unlisten) => {

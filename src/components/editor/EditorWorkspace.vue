@@ -19,6 +19,7 @@ import {
   toggleBrowserPreviewKey,
   type BrowserPreviewSession
 } from '@/app/browser-preview/context'
+import { useBlockedLocalHTMLNavigation } from '@/app/browser-preview/document-html'
 import { authorizeBrowserExport, forgetBrowserPreview } from '@/app/browser-preview/native'
 import { browserViewportPreferences } from '@/app/browser-preview/preferences'
 import { isVersionHistoryOpen } from '@/app/cloud/integration'
@@ -28,6 +29,7 @@ import { consumeHomeBrowserRequest } from '@/app/home/creation'
 import { appRuntimeConfig } from '@/app/runtime/config'
 import { loadSidebarWidth, saveSidebarWidth, SIDEBAR_WIDTH } from '@/app/shell/layout-storage'
 import { appMenuShortcut } from '@/app/shell/menu/shortcut'
+import { toast } from '@/app/shell/ui'
 import type { Tab } from '@/app/tabs'
 import BrowserPreviewControl from '@/components/browser-preview/BrowserPreviewControl.vue'
 import BrowserPreviewPopupDialog from '@/components/browser-preview/BrowserPreviewPopupDialog.vue'
@@ -79,6 +81,12 @@ const inspectorVisibilityOverride = ref<boolean>()
 const inspectorCollapsed = ref(false)
 const standaloneBrowserOpen = ref(consumeHomeBrowserRequest(store))
 const { sidebar: canvasBrowserSidebar } = store.canvasBrowsers
+if (IS_TAURI) {
+  useBlockedLocalHTMLNavigation((sessionId) => {
+    if (sessionId && sessionId !== canvasBrowserSidebar.value?.session.id)
+      toast.warning('This link is outside the approved folder.')
+  })
+}
 const browserOpen = computed({
   get: () => standaloneBrowserOpen.value || !!canvasBrowserSidebar.value,
   set: (visible) => {
