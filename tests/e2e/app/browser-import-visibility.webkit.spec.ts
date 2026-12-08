@@ -165,6 +165,35 @@ test('imports what browsers paint when disclosure content and accessibility text
   expect(textLayers.map((node) => node.text?.trim())).toEqual(visibleText)
 })
 
+test('imports editable text and paint from the composed open shadow tree', async ({ page }) => {
+  const snapshot = await readFixture(
+    page,
+    `
+      <style>body{margin:0}qa-card{display:block;width:360px;background:#193453;color:white}</style>
+      <qa-card>Assigned plain text<span slot="subheading">Assigned heading</span>
+        <span slot="absent">Unassigned content</span>
+      </qa-card>
+      <script>
+        const card = document.querySelector('qa-card').attachShadow({mode:'open'});
+        card.innerHTML = '<header style="margin:0;padding:16px"><h1 style="margin:0">Shadow headline</h1>' +
+          '<slot name="subheading">Unused fallback</slot><div><slot></slot></div>' +
+          '<div><slot name="missing">Rendered fallback</slot></div></header>' +
+          '<div style="display:none">Hidden shadow content</div>';
+      </script>
+    `
+  )
+  const host = snapshot.nodes.find(({ tag }) => tag === 'qa-card')
+  expect(host).toMatchObject({
+    box: { x: 0, width: 360 },
+    style: { 'background-color': 'rgb(25, 52, 83)' }
+  })
+  expect(snapshot.nodes.find(({ tag }) => tag === 'header')?.parentId).toBe(host?.id)
+  const { graph } = extractedPageToGraph(snapshot)
+  expect(
+    [...graph.getAllNodes()].filter(({ type }) => type === 'TEXT').map(({ text }) => text.trim())
+  ).toEqual(['Shadow headline', 'Assigned heading', 'Assigned plain text', 'Rendered fallback'])
+})
+
 test('retains the macOS WebKit default face and explicit font family names', async ({ page }) => {
   const result = await readFixture(
     page,
@@ -199,11 +228,13 @@ test('keeps diagnostics for visible clips and currently opened disclosure conten
       `
     <div style="clip-path:inset(0px 49% 0px 49%)">Partially clipped image comparison</div>
     <details open><summary>Open menu</summary><iframe src="about:blank"></iframe></details>
+    <qa-opaque style="display:block;width:60px;height:30px"></qa-opaque>
+    <script>document.querySelector('qa-opaque').attachShadow({mode:'closed'}).textContent='Opaque';</script>
     <img src="data:image/png;base64,broken" width="80" height="40">
   `
     )
   ).rejects.toThrow(
-    /Unsupported clip-path.*\n.*Unsupported visible content: iframe.*\n.*The image is not loaded/
+    /Unsupported clip-path.*\n.*Unsupported visible content: iframe.*\n.*Unsupported visible content: qa-opaque.*\n.*The image is not loaded/
   )
 })
 
@@ -595,6 +626,9 @@ test('loads deferred images without scrolling or requesting images in a closed m
         <source media="(min-width: 1px)" srcset="/lazy-import-responsive.svg">
         <img id="lazy-asset" loading="LAZY" src="/lazy-import-fallback.svg" width="80" height="60">
       </picture>
+      <qa-media style="display:block;width:80px"></qa-media>
+      <script>document.querySelector('qa-media').attachShadow({mode:'open'}).innerHTML =
+        '<img loading="lazy" src="/lazy-import-shadow.svg" width="80" height="60">';</script>
       <details><summary>Closed menu</summary>
         <img loading="lazy" src="/lazy-import-hidden.svg" width="80" height="60">
       </details>`
@@ -612,9 +646,10 @@ test('loads deferred images without scrolling or requesting images in a closed m
   expect(await run('status', randomUUID())).toMatchObject({ error: expect.any(String) })
   await expect.poll(() => run('status')).toMatchObject({ pendingImages: false })
   const result = validateExtractedPage(await run('finish'), requestId, page.url())
-  expect(result.nodes.filter((node) => node.tag === 'img')).toHaveLength(1)
-  expect(result.nodes.find((node) => node.tag === 'img')?.image).toMatch(/^data:image\/png;base64,/)
-  expect(requests).toEqual(['/lazy-import-responsive.svg'])
+  const importedImages = result.nodes.filter(({ tag }) => tag === 'img')
+  expect(importedImages).toHaveLength(2)
+  for (const { image } of importedImages) expect(image).toMatch(/^data:image\/png;base64,/)
+  expect(requests.toSorted()).toEqual(['/lazy-import-responsive.svg', '/lazy-import-shadow.svg'])
   await expect(page.locator('#lazy-asset')).toHaveAttribute('loading', 'LAZY')
   expect(await page.evaluate(() => scrollY)).toBe(0)
 })

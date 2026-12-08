@@ -225,8 +225,34 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     if (!CSS.supports('selector(::details-content)')) return !element.open
     return getComputedStyle(element, '::details-content').getPropertyValue('content-visibility') === 'hidden'
   }
+  function isShadowSlot(node) {
+    return node instanceof HTMLSlotElement && node.getRootNode() instanceof ShadowRoot
+  }
+
+  function composedChildren(element) {
+    const assigned = isShadowSlot(element) ? element.assignedNodes() : []
+    return assigned.length ? assigned : (element.shadowRoot ?? element).childNodes
+  }
+
+  function composedParent(node) {
+    if (node.assignedSlot) return node.assignedSlot
+    if (node.parentNode instanceof ShadowRoot) return node.parentNode.host
+    const parent = node.parentElement
+    // Unassigned light children and fallback beneath an occupied slot are not rendered.
+    if (parent?.shadowRoot || (isShadowSlot(parent) && parent.assignedNodes().length)) return null
+    return parent
+  }
+
+  function containsComposedNode(root, node) {
+    for (let current = node; current; current = composedParent(current)) {
+      if (current === root) return true
+    }
+    return false
+  }
+
   function walkChildren(element, parentId, path, depth, includeText = true) {
-    const children = Array.from(includeText ? element.childNodes : element.children)
+    const composed = Array.from(composedChildren(element))
+    const children = includeText ? composed : composed.filter((child) => child.nodeType === Node.ELEMENT_NODE)
     const walkChild = (child, index, background) => walk(child, parentId,
       `${path}/${child.nodeType === Node.TEXT_NODE ? 'text()' : child.nodeName.toLowerCase()}[${index}]`, depth + 1, background)
     if (hidesDisclosureBody(element)) {
@@ -643,7 +669,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     const level = Number(style.zIndex)
     if ((style.position !== 'sticky' && style.position !== 'absolute') ||
       !Number.isInteger(level) || level <= 0 ||
-      node.parentElement !== document.body || !rect.width || !rect.height ||
+      composedParent(node) !== document.body || !rect.width || !rect.height ||
       document.scrollingElement !== document.documentElement ||
       document.body.getClientRects().length !== 1) return 0
     if (document.fullscreenElement || [':modal', ':popover-open'].some((selector) =>
@@ -688,7 +714,7 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     if (node.nodeType === Node.TEXT_NODE) {
       const text = node.textContent ?? ''
       if (!text.trim()) return
-      const parent = node.parentElement
+      const parent = composedParent(node)
       if (!parent) return
       const parentStyle = getComputedStyle(parent)
       const range = document.createRange()
@@ -732,8 +758,13 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
       addRasterRegion(node, 'image-comparison', boxOf(rect), parentId, path, depth)
       return
     }
-    if (unsupported.has(tag) || node.shadowRoot || tag.includes('-')) {
-      if (rect.width && rect.height) issue(path, `Unsupported visible content: ${tag}.`)
+    if (unsupported.has(tag) || (tag.includes('-') && !node.shadowRoot)) {
+      if (rect.width && rect.height) {
+        const captureHint = tag === 'iframe' || tag.includes('-')
+          ? ' Use Screenshot to capture its appearance.'
+          : ''
+        issue(path, `Unsupported visible content: ${tag}.${captureHint}`)
+      }
       return
     }
     const svg = tag === 'svg' && !contentsHidden ? inlineSVG(node, style, rect) : null
@@ -814,8 +845,9 @@ function extractPage(requestId, selected = false, phase = 'extract', expectedURL
     if (phase === 'status' || phase === 'finish') {
       if (imageState?.requestId !== requestId) throw new Error('The image preparation expired. Import again.')
       if (phase === 'finish') delete window[imageStateKey]
-      if (imageState.root !== root || !root?.isConnected || imageState.images.some((image) => !root.contains(image)) ||
-        [...imageState.posters.keys()].some((video) => !root.contains(video)))
+      if (imageState.root !== root || !root?.isConnected ||
+        imageState.images.some((image) => !containsComposedNode(root, image)) ||
+        [...imageState.posters.keys()].some((video) => !containsComposedNode(root, video)))
         throw new Error('The page or selection changed during image preparation. Import again.')
       if (phase === 'status') return {
         requestId, url: location.href, pendingImages: imageState.images.some((image) => !image.complete) ||

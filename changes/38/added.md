@@ -1,0 +1,1 @@
+- Editable browser import preserves styled content and visible slots inside open shadow roots.
