@@ -252,7 +252,6 @@ export function createCanvasBrowserPool(editor: Editor) {
   function close(id: string) {
     if (focusedId.value === id) focusedId.value = undefined
     if (sidebar.value?.id === id) closeSidebar()
-    textImports.delete(id)
     const entry = entries.get(id)
     if (!entry) return
     entries.delete(id)
@@ -385,7 +384,15 @@ export function createCanvasBrowserPool(editor: Editor) {
       }
     },
     textSource(id: string) {
-      return textImports.get(id)
+      // Deletion can be undone with the same node ID. Keep its origin until the browser closes.
+      const source = textImports.get(id)
+      if (
+        source &&
+        entries.get(source.browserId)?.session === source.session &&
+        editor.graph.getNode(id)?.type === 'TEXT'
+      )
+        return source
+      return undefined
     },
     acceptTextChange(id: string, source: TextImport, after: string) {
       if (textImports.get(id) === source) textImports.set(id, { ...source, before: after })
