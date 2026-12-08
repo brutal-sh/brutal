@@ -25,6 +25,7 @@ import { canDrawShaders } from '#vue/canvas/surface/shader/rasterizer'
 
 import { createFragmentRenderer } from './fragment'
 import { needsShaderFrame, type ShaderPointerState } from './pointer'
+import { decodeFragmentTextures } from './textures'
 
 /** The longest side a playing shader is drawn at, however large it is on screen. */
 const MAX_PLAY_EDGE = 1024
@@ -260,8 +261,10 @@ export function useShaderPlayback(options: {
       mask = { ...resolution, alpha }
     }
 
+    const textures = fragment ? await decodeFragmentTextures(fragment, graph) : undefined
+    if (discardStale()) return null
     const renderer = fragment
-      ? createFragmentRenderer(fragment, logicalSize, undefined, undefined, mask)
+      ? createFragmentRenderer(fragment, logicalSize, undefined, undefined, mask, textures)
       : (await import('shaders/core')).createRendererFromJSON(structuredClone(preset))
     try {
       if (!discardStale()) {

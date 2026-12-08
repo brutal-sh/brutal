@@ -132,9 +132,7 @@ export function createShaderFrames(
     const size = { width: node.width, height: node.height }
     const shape = shapeKey(shaderToDraw, node)
     const key = frameKey(shaderToDraw, size, shape)
-    const source = shape
-      ? { graph, node, shape, renderer: ctx.getRenderer() ?? undefined }
-      : undefined
+    const source = { graph, node, shape, renderer: ctx.getRenderer() ?? undefined }
     const bytes = await active.render(shaderToDraw.preset, shaderFramePixels(size), size, source)
     const now = graph === ctx.graph ? graph.getNode(id) : undefined
     const current = now && shownShaders(now).find((item) => item.image === requested.image)

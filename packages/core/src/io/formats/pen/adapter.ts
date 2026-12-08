@@ -10,12 +10,18 @@ import {
   withPenLibraries,
   type PenDocument,
   type PenOverride,
-  type PenReadOptions
+  type PenReadOptions,
+  type PenShaderPaint
 } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
-import { computeImageHash, type ImageMimeType } from '@open-pencil/scene-graph/images'
+import { computeImageHash, imageHeader, type ImageMimeType } from '@open-pencil/scene-graph/images'
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
-import { MAX_FRAGMENT_SOURCE_LENGTH } from '@open-pencil/scene-graph/shaders'
+import {
+  fragmentTextureSources,
+  MAX_FRAGMENT_SOURCE_LENGTH,
+  MAX_FRAGMENT_TEXTURE_BYTES,
+  MAX_FRAGMENT_TEXTURE_EDGE
+} from '@open-pencil/scene-graph/shaders'
 
 import { withTextShaper } from '#core/canvas/text/shape'
 import { getCanvasKit } from '#core/canvaskit'
@@ -104,12 +110,42 @@ export async function readPenDocumentGraph(
   signal?.throwIfAborted()
   const combined = libraries ? withPenLibraries(linkedDesign, libraries) : linkedDesign
   assertPenCompatible(combined, libraries?.definitions.length)
-  const assets = penAssets(combined)
+  const samplerSources: PenShaderPaint[] = []
+  const assets = penAssets(combined, undefined, (paint) => samplerSources.push(paint))
   const [images, icons, shaders] = await Promise.all([
     loadPenImages(assets.images, input),
     loadPenIcons(assets.icons, context?.icons ?? defaultIcons),
     loadPenShaders(assets.shaders, input)
   ])
+  const textureURLs = new Set(
+    samplerSources.flatMap((paint) =>
+      fragmentTextureSources({
+        source: shaders.get(paint.url) ?? paint.openPenSource ?? '',
+        uniforms: paint.uniforms ?? {}
+      }).map(({ url }) => url)
+    )
+  )
+  const read = input.readAsset
+  for (const url of textureURLs) {
+    signal?.throwIfAborted()
+    const bytes =
+      images.get(url) ??
+      (read &&
+        (await readPenImageFile(
+          (path) => read(path, { maxBytes: MAX_FRAGMENT_TEXTURE_BYTES }),
+          url
+        )))
+    const size = bytes && imageHeader(bytes)
+    if (
+      bytes &&
+      bytes.byteLength <= MAX_FRAGMENT_TEXTURE_BYTES &&
+      size &&
+      size.width > 0 &&
+      size.height > 0 &&
+      Math.max(size.width, size.height) <= MAX_FRAGMENT_TEXTURE_EDGE
+    )
+      images.set(url, bytes)
+  }
   // A .pen file stores its layout intent, not the sizes and positions it implies.
   signal?.throwIfAborted()
   const options: PenReadOptions = {

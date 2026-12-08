@@ -6,6 +6,7 @@ import { colorToHex8, parseColor } from '@open-pencil/scene-graph/color'
 import {
   fragmentShaderPreset,
   fragmentShaderOf,
+  fragmentTextureSources,
   fragmentUniforms,
   shaderOfPaint,
   MAX_FRAGMENT_SOURCE_LENGTH,
@@ -96,11 +97,20 @@ const metadata = computed(() => {
     return { controls: [], error: failure instanceof Error ? failure.message : String(failure) }
   }
 })
+const textureDiagnostic = computed(() => {
+  if (effect) return ''
+  const missing = fragmentTextureSources(shader).find(({ url }) => {
+    const hash = shader.textureImages?.[url]
+    return !hash || !store.graph.images.has(hash)
+  })
+  return missing ? `Shader texture could not be read: ${missing.url}` : ''
+})
 const sourceDiagnostic = computed(
   () =>
     shader.error ||
     metadata.value.error ||
     sourceError.value ||
+    textureDiagnostic.value ||
     (shader.url.trim() && !shader.source.trim() ? panels.value.shaderLoadFailed : '')
 )
 const displayError = computed(() => error.value || sourceDiagnostic.value)

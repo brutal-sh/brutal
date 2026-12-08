@@ -33,7 +33,8 @@ export {
   type PenDocument,
   type PenNode,
   type PenOverride,
-  type PenPaint
+  type PenPaint,
+  type PenShaderPaint
 } from './schema'
 
 export { writePenDocument, writePenFile, PenExportError, type PenExportDiagnostic } from './write'

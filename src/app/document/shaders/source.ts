@@ -1,4 +1,5 @@
 import {
+  fragmentTextureSources,
   MAX_FRAGMENT_SOURCE_LENGTH,
   shaderUsesShapeDistance,
   type FragmentShader
@@ -17,12 +18,16 @@ export async function validateFragmentSource(shader: FragmentShader, objectInput
     shaderUsesShapeDistance(shader) && !objectInput
       ? { width: 8, height: 8, alpha: new Uint8Array(64).fill(255, 0, 32) }
       : undefined
+  // Source validation compiles the program independently of document image loading.
+  const sampler = new ImageData(1, 1)
+  const textures = new Map(fragmentTextureSources(shader).map(({ url }) => [url, sampler]))
   const renderer = createFragmentRenderer(
     shader,
     undefined,
     objectInput ? new ImageData(8, 8) : undefined,
     undefined,
-    shape
+    shape,
+    textures
   )
   try {
     const canvas = document.createElement('canvas')

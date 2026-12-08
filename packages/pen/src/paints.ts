@@ -13,10 +13,12 @@ import { createMeshGradient } from '@open-pencil/scene-graph/gradient/mesh'
 import {
   createShaderPaint,
   fragmentShaderPreset,
+  fragmentTextureSources,
+  MAX_FRAGMENT_TEXTURE_EDGE,
   withShaderPaints
 } from '@open-pencil/scene-graph/shaders'
 
-import { imagePaint, type PenImages } from './images'
+import { imagePaint, isDocumentAssetPath, type PenImages } from './images'
 import { GRADIENT_TYPES, gradientStops, gradientTransform } from './paints/gradient'
 import { projectMeshPoint } from './paints/mesh-point'
 import { penMeshPaintSchema, penShaderPaintSchema } from './schema'
@@ -115,11 +117,23 @@ function convertShaderPaint(
   const parsed = v.safeParse(penShaderPaintSchema, paint)
   if (!parsed.success || !node) return null
   const raw = parsed.output
+  const source = images?.shader(raw.url) ?? raw.openPenSource ?? ''
+  const uniforms = raw.uniforms ?? {}
+  const textureImages = Object.fromEntries(
+    fragmentTextureSources({ source, uniforms }).flatMap(({ url }) => {
+      if (!isDocumentAssetPath(url)) return []
+      const image = images?.get(url)
+      return image && Math.max(image.size.width, image.size.height) <= MAX_FRAGMENT_TEXTURE_EDGE
+        ? [[url, image.hash]]
+        : []
+    })
+  )
   const { paint: fill, shader } = createShaderPaint(
     fragmentShaderPreset({
       url: raw.url,
-      source: images?.shader(raw.url) ?? raw.openPenSource ?? '',
-      uniforms: raw.uniforms ?? {},
+      source,
+      uniforms,
+      ...(Object.keys(textureImages).length > 0 && { textureImages }),
       error: raw.openPenShaderError
     })
   )

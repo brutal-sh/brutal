@@ -11,6 +11,7 @@ import {
 
 import { createFragmentRenderer } from './fragment'
 import { renderEmptyShader, renderShaderError } from './placeholder'
+import { decodeFragmentTextures } from './textures'
 
 /** Whether this browser supports the inherited WebGPU preset renderer. */
 export function canDrawShaders(): boolean {
@@ -52,7 +53,7 @@ async function currentShapeMask(
   canvas: HTMLCanvasElement,
   isDestroyed: () => boolean
 ): Promise<Parameters<typeof createFragmentRenderer>[4]> {
-  if (!source) return undefined
+  if (!source?.shape) return undefined
   const { graph, renderer, shape } = source
   const ck = renderer?.ck ?? (await getCanvasKit())
   if (isDestroyed()) return undefined
@@ -92,8 +93,22 @@ export function createShaderRasterizer(): ShaderRasterizer | null {
         mask = await currentShapeMask(source, canvas, isDestroyed)
         if (!mask || isDestroyed()) return null
       }
+      const textures =
+        fragment && (await decodeFragmentTextures(fragment, source?.graph).catch(() => null))
+      if (fragment && textures === null) {
+        const bytes = await renderShaderError(size, logicalSize)
+        return isDestroyed() ? null : bytes
+      }
+      if (isDestroyed()) return null
       const renderer = fragment
-        ? createFragmentRenderer(fragment, logicalSize, undefined, undefined, mask)
+        ? createFragmentRenderer(
+            fragment,
+            logicalSize,
+            undefined,
+            undefined,
+            mask,
+            textures ?? undefined
+          )
         : (await import('shaders/core')).createRendererFromJSON(structuredClone(preset))
       try {
         await renderer.initialize(canvas)
