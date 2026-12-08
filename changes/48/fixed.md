@@ -1,0 +1,1 @@
+- Attach an exact element reference from a same-origin browser frame to a chat draft.

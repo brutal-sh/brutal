@@ -286,6 +286,7 @@ async function attachElementToChat() {
         ? address.origin + address.pathname
         : undefined,
     selector: pick.selector,
+    frameSelectors: pick.frameSelectors,
     tag: pick.tag,
     id: pick.id || undefined,
     bounds: pick.box

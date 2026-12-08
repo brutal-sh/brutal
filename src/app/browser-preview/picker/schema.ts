@@ -6,11 +6,13 @@ const tagSchema = v.pipe(v.string(), v.maxLength(64), v.regex(/^[a-z][a-z\d:-]*$
 const idSchema = v.pipe(v.string(), v.maxLength(256))
 const coordinateSchema = v.pipe(v.number(), v.finite(), v.minValue(-65536), v.maxValue(65536))
 const dimensionSchema = v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(32768))
+const selectorSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(2048))
 const selectionSchema = v.strictObject({
   tag: tagSchema,
   id: idSchema,
   classes: v.pipe(v.string(), v.maxLength(2048)),
-  selector: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2048))),
+  selector: v.optional(selectorSchema),
+  frameSelectors: v.optional(v.pipe(v.array(selectorSchema), v.maxLength(64))),
   box: v.strictObject({
     x: coordinateSchema,
     y: coordinateSchema,

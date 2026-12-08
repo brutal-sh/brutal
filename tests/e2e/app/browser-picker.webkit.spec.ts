@@ -343,7 +343,13 @@ test('picks an editable child in nested same-origin frames and clears it on navi
   expect(picked?.path.map(({ tag }) => tag)).toEqual([
     'body', 'section', 'iframe', 'body', 'iframe', 'body', 'h2'
   ])
-  expect(picked?.selector).toBeUndefined()
+  const [outerSelector, innerSelector] = picked?.frameSelectors ?? []
+  if (!outerSelector || !innerSelector || !picked?.selector)
+    throw new Error('The framed selection has no usable reference')
+  expect(picked.frameSelectors).toHaveLength(2)
+  await expect(
+    page.frameLocator(outerSelector).frameLocator(innerSelector).locator(picked.selector)
+  ).toHaveText('Frame heading')
   await page.keyboard.press('ArrowRight')
   expect((await control(page, 'read')).pick?.tag).toBe('p')
   await page.keyboard.press('ArrowLeft')
