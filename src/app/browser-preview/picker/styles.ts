@@ -8,17 +8,7 @@ interface StyleValue {
   text: string
 }
 export interface BrowserStyleGroup {
-  id:
-    | 'layout'
-    | 'position'
-    | 'fill'
-    | 'border'
-    | 'radius'
-    | 'padding'
-    | 'margin'
-    | 'typography'
-    | 'opacity'
-    | 'shadow'
+  id: 'layout' | 'position' | 'fill' | 'border' | 'radius' | 'typography' | 'opacity' | 'shadow'
   label: string
   values: StyleValue[]
 }
@@ -38,27 +28,20 @@ function styleValue(styles: BrowserSelection['styles'], key: string, label: stri
 function pixelValue(number: number, label: string): StyleValue {
   return { label, display: String(Math.round(number)), text: `${Math.round(number)}px` }
 }
-function spacingGroups(styles: BrowserSelection['styles']): BrowserStyleGroup[] {
-  const groups: BrowserStyleGroup[] = []
-  for (const spacing of ['padding', 'margin'] as const) {
-    const top = styles[`${spacing}-top`] ?? '0px'
-    const fields = SIDES.map((side) =>
-      styleValue(styles, `${spacing}-${side}`, `${spacing} ${side}`)
-    )
-    if (!fields.some((field) => field.text && Number.parseFloat(field.text) !== 0)) continue
-    const uniform = fields.every((field) => field.text === top)
-    groups.push({
-      id: spacing,
-      label: spacing === 'padding' ? 'Padding' : 'Margin',
-      values: uniform
-        ? [{ label: spacing, text: top, display: top }]
-        : fields.map((field, index) => ({
-            ...field,
-            display: `${SIDES[index]?.[0]?.toUpperCase()} ${field.display}`
-          }))
-    })
-  }
-  return groups
+export function browserSelectionSpacing(styles: BrowserSelection['styles']) {
+  return ['padding', 'margin'].flatMap((spacing) => {
+    const label = spacing === 'padding' ? 'Padding' : 'Margin'
+    const values = SIDES.map((side) => ({
+      ...styleValue(styles, `${spacing}-${side}`, `${spacing} ${side}`),
+      side
+    })).filter((value) => value.text)
+    const first = values.at(0)
+    if (!first) return []
+    const shorthand = values.every((value) => value.text === first.text)
+      ? first.text
+      : values.map((value) => value.text).join(' ')
+    return [{ label, values, shorthand: values.length === SIDES.length ? shorthand : '' }]
+  })
 }
 function typographyValues(styles: BrowserSelection['styles']): StyleValue[] {
   const fields = [
@@ -124,7 +107,6 @@ export function browserSelectionStyles(pick: BrowserSelection): BrowserStyleGrou
         : corners.map((corner) => styleValue(styles, `border-${corner}-radius`, `${corner} radius`))
     )
   }
-  groups.push(...spacingGroups(styles))
   add('typography', 'Typography', typographyValues(styles))
   if (styles.opacity && styles.opacity !== '1')
     add('opacity', 'Opacity', [

@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test'
 
 import type { BrowserSelection } from '@/app/browser-preview/picker/schema'
-import { browserSelectionCSS, browserSelectionStyles } from '@/app/browser-preview/picker/styles'
+import {
+  browserSelectionCSS,
+  browserSelectionSpacing,
+  browserSelectionStyles
+} from '@/app/browser-preview/picker/styles'
 
 const pick: BrowserSelection = {
   tag: 'p',
@@ -35,28 +39,31 @@ test('selected paragraph projects dimensions, position and type without empty pa
   expect(browserSelectionCSS(pick)).toContain('width: 200px;')
 })
 
-test('uniform margin collapses and independent padding retains sides and copied values', () => {
-  const selected = {
-    ...pick,
-    styles: {
-      ...pick.styles,
-      'margin-top': '16px',
-      'margin-right': '16px',
-      'margin-bottom': '16px',
-      'margin-left': '16px',
-      'padding-top': '2px',
-      'padding-right': '4px',
-      'padding-bottom': '6px',
-      'padding-left': '8px'
-    }
-  }
-  const groups = browserSelectionStyles(selected)
-  expect(groups.find((group) => group.id === 'margin')?.values.map((value) => value.text)).toEqual([
-    '16px'
+test('each reported edge has a copy value, including uniform, zero, fractional and negative spacing', () => {
+  const [padding, margin] = browserSelectionSpacing({
+    'padding-top': '0px',
+    'padding-right': '0px',
+    'padding-bottom': '0px',
+    'padding-left': '0px',
+    'margin-top': '0px',
+    'margin-right': '12.125px',
+    'margin-bottom': '-4.5px',
+    'margin-left': '0px'
+  })
+  expect(padding?.values.map((value) => [value.label, value.text])).toEqual([
+    ['padding top', '0px'],
+    ['padding right', '0px'],
+    ['padding bottom', '0px'],
+    ['padding left', '0px']
   ])
-  const padding = groups.find((group) => group.id === 'padding')?.values
-  expect(padding?.map((value) => value.display)).toEqual(['T 2px', 'R 4px', 'B 6px', 'L 8px'])
-  expect(padding?.map((value) => value.text)).toEqual(['2px', '4px', '6px', '8px'])
+  expect(padding?.shorthand).toBe('0px')
+  expect(margin?.values.map((value) => value.text)).toEqual(['0px', '12.125px', '-4.5px', '0px'])
+  expect(margin?.shorthand).toBe('0px 12.125px -4.5px 0px')
+  expect(browserSelectionSpacing({ 'margin-left': '16px' })[0]).toEqual({
+    label: 'Margin',
+    shorthand: '',
+    values: [{ label: 'margin left', side: 'left', display: '16px', text: '16px' }]
+  })
 })
 
 test('opaque fill, opacity and shadows preserve the copied CSS values', () => {
