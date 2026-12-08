@@ -36,10 +36,12 @@ struct Selections {
     closed: bool,
     pending: Option<Arc<Selection>>,
     active: Option<Arc<Selection>>,
+    additional_folders: Vec<Arc<Selection>>,
 }
 
 struct Selection {
     id: String,
+    document: PathBuf,
     entry: String,
     address_prefix: String,
     route: Url,
@@ -86,10 +88,7 @@ impl Selection {
         // Validate segments before URL parsing can normalize parent components away.
         let path = relative.split(['?', '#']).next().unwrap_or_default();
         let relative_path = decode_path(path)?;
-        if !relative_path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
-        {
+        if !is_html(&relative_path) {
             return Err("Choose an .html page.".into());
         }
         let relative_folder = relative_path.parent().ok_or(UNAVAILABLE)?.to_owned();
@@ -101,6 +100,7 @@ impl Selection {
             .map_err(|_| "The local HTML address is invalid.")?;
         Ok(Self {
             id,
+            document: document.to_owned(),
             entry: address.to_owned(),
             address_prefix: address[..address.len() - relative.len()].to_owned(),
             route,
@@ -144,6 +144,34 @@ impl Selection {
         }
         Ok(resource.to_owned())
     }
+
+    fn target(&self, address: &str) -> Result<Option<Url>, String> {
+        let Some(relative) = address.trim().strip_prefix(self.address_prefix.as_str()) else {
+            return Ok(None);
+        };
+        if relative.len() > 4096 {
+            return Err("The local HTML address is too long.".into());
+        }
+        let path = decode_path(relative.split(['?', '#']).next().unwrap_or_default())?;
+        if !is_html(&path) {
+            return Err("Choose an .html page.".into());
+        }
+        if !path.starts_with(&self.relative_folder) {
+            return Ok(None);
+        }
+        let target = Url::parse(&format!(
+            "{SCHEME}://localhost/{}/document/{relative}",
+            self.id
+        ))
+        .map_err(|_| "The local HTML address is invalid.")?;
+        self.resource(&target)?;
+        Ok(Some(target))
+    }
+}
+
+fn is_html(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
 }
 
 fn decode_path(address: &str) -> Result<PathBuf, String> {
@@ -166,6 +194,7 @@ impl DocumentHtml {
     pub(crate) fn shutdown(&self) {
         if let Ok(mut state) = self.0.lock() {
             state.closed = true;
+            let _ = Self::revoke_additional_folders(&mut state);
             for selection in [state.pending.take(), state.active.take()]
                 .into_iter()
                 .flatten()
@@ -173,6 +202,18 @@ impl DocumentHtml {
                 let _ = selection.grant.revoke();
             }
         }
+    }
+
+    fn revoke_additional_folders(state: &mut Selections) -> Result<(), String> {
+        let mut result = Ok(());
+        for folder in state.additional_folders.drain(..) {
+            result = folder
+                .grant
+                .revoke()
+                .map_err(|_| UNAVAILABLE.into())
+                .and(result);
+        }
+        result
     }
 
     fn begin(&self, selection: Arc<Selection>) -> Result<(), String> {
@@ -238,6 +279,7 @@ impl DocumentHtml {
 
     pub(super) fn retire_active(&self) -> Result<(), String> {
         let mut state = self.0.lock().map_err(|_| UNAVAILABLE)?;
+        Self::revoke_additional_folders(&mut state)?;
         if let Some(selection) = state.active.take() {
             selection.grant.revoke().map_err(|_| UNAVAILABLE)?;
         }
@@ -256,24 +298,41 @@ impl DocumentHtml {
             }
         }
         if state.active.as_ref().is_some_and(|active| active.id == id) {
+            Self::revoke_additional_folders(&mut state)?;
             if let Some(selection) = state.active.take() {
                 selection.grant.revoke().map_err(|_| UNAVAILABLE)?;
             }
         }
+        if let Some(index) = state
+            .additional_folders
+            .iter()
+            .position(|folder| folder.id == id)
+        {
+            state
+                .additional_folders
+                .remove(index)
+                .grant
+                .revoke()
+                .map_err(|_| UNAVAILABLE)?;
+        }
         Ok(())
     }
 
+    fn resolve(&self, url: &Url) -> Option<(Arc<Selection>, PathBuf)> {
+        let state = self.0.lock().ok()?;
+        let initial = state.active.as_ref()?;
+        std::iter::once(initial)
+            .chain(&state.additional_folders)
+            .find_map(|folder| Some((folder.clone(), folder.resource(url).ok()?)))
+    }
+
     pub(super) fn navigation_owner(&self, url: &Url) -> Option<String> {
-        let selection = self.active()?;
-        let path = selection.resource(url).ok()?;
-        path.extension()
-            .filter(|ext| ext.eq_ignore_ascii_case("html"))?;
-        Some(selection.id.clone())
+        let (selection, path) = self.resolve(url)?;
+        is_html(&path).then(|| selection.id.clone())
     }
 
     pub(super) fn address(&self, url: &Url) -> Option<String> {
-        let active = self.active()?;
-        active.resource(url).ok()?;
+        let (active, _) = self.resolve(url)?;
         let prefix = format!("/{}/document/", active.id);
         Some(format!(
             "{}{}",
@@ -282,27 +341,31 @@ impl DocumentHtml {
         ))
     }
 
-    pub(super) fn approved_target(&self, address: &str) -> Result<Url, String> {
-        let selection = self.active().ok_or(UNAVAILABLE)?;
-        let error = "Local HTML previews use the approved document folder.";
-        let relative = address
-            .trim()
-            .strip_prefix(selection.address_prefix.as_str())
-            .filter(|value| !value.is_empty() && value.len() <= 4096)
-            .ok_or(error)?;
-        decode_path(relative.split(['?', '#']).next().unwrap_or_default())?;
-        let target = Url::parse(&format!(
-            "{SCHEME}://localhost/{}/document/{relative}",
-            selection.id
-        ))
-        .map_err(|_| error)?;
-        let resource = selection.resource(&target).map_err(|_| error)?;
-        if !resource
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
-        {
-            return Err("Choose an .html page.".into());
+    pub(super) fn approved_target(&self, address: &str) -> Result<Option<Url>, String> {
+        let state = self.0.lock().map_err(|_| UNAVAILABLE)?;
+        let initial = state.active.as_ref().ok_or(UNAVAILABLE)?;
+        for folder in std::iter::once(initial).chain(&state.additional_folders) {
+            if let Some(target) = folder.target(address)? {
+                return Ok(Some(target));
+            }
         }
+        Ok(None)
+    }
+
+    pub(super) fn approve_navigation(&self, request: &str, address: &str) -> Result<Url, String> {
+        let mut state = self.0.lock().map_err(|_| UNAVAILABLE)?;
+        let initial = state.active.as_ref().ok_or(UNAVAILABLE)?;
+        let pending = state.pending.as_ref().ok_or(UNAVAILABLE)?;
+        if !Self::pending_is_ready(&state, request)
+            || pending.document != initial.document
+            || pending.entry != address
+        {
+            return Err(UNAVAILABLE.into());
+        }
+        let selection = state.pending.take().ok_or(UNAVAILABLE)?;
+        let target = selection.route.clone();
+        // Keep explicitly approved folders for this same tile's Back/Forward history.
+        state.additional_folders.push(selection);
         Ok(target)
     }
 }
@@ -311,6 +374,12 @@ impl CanvasDocumentHtml {
     fn begin(&self, label: String, selection: Arc<Selection>) -> Result<Arc<DocumentHtml>, String> {
         let mut owners = self.0.lock().map_err(|_| UNAVAILABLE)?;
         let owner = owners.entry(label).or_default();
+        if owner
+            .active()
+            .is_some_and(|initial| initial.document != selection.document)
+        {
+            return Err(UNAVAILABLE.into());
+        }
         owner.begin(selection)?;
         Ok(owner.clone())
     }
@@ -319,7 +388,7 @@ impl CanvasDocumentHtml {
         self.0.lock().ok()?.get(label).cloned()
     }
 
-    fn discard(&self, label: &str, request_id: &str) -> Result<(), String> {
+    pub(super) fn discard(&self, label: &str, request_id: &str) -> Result<(), String> {
         let mut owners = self.0.lock().map_err(|_| UNAVAILABLE)?;
         if let Some(owner) = owners.get(label) {
             owner.discard(request_id)?;
@@ -546,23 +615,21 @@ pub(crate) fn serve(
     responder: UriSchemeResponder,
 ) {
     let app = context.app_handle().clone();
-    let active = if request.method() != "GET" {
-        None
-    } else if context.webview_label() == PREVIEW_LABEL {
-        app.state::<DocumentHtml>().active()
+    let url = match Url::parse(&request.uri().to_string()) {
+        Ok(url) if request.method() == "GET" => url,
+        _ => {
+            responder.respond(error_response(StatusCode::FORBIDDEN));
+            return;
+        }
+    };
+    let resolved = if context.webview_label() == PREVIEW_LABEL {
+        app.state::<DocumentHtml>().resolve(&url)
     } else {
         app.state::<CanvasDocumentHtml>()
             .get(context.webview_label())
-            .and_then(|owner| owner.active())
+            .and_then(|owner| owner.resolve(&url))
     };
-    let Some(selection) = active else {
-        responder.respond(error_response(StatusCode::FORBIDDEN));
-        return;
-    };
-    let resource = Url::parse(&request.uri().to_string())
-        .ok()
-        .and_then(|url| selection.resource(&url).ok());
-    let Some(resource) = resource else {
+    let Some((selection, resource)) = resolved else {
         responder.respond(error_response(StatusCode::FORBIDDEN));
         return;
     };

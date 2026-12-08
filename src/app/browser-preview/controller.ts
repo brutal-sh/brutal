@@ -144,8 +144,9 @@ async function navigate(state: ControllerState, engine?: PreviewSearchEngine) {
   const local = address.startsWith('./') || address.startsWith('../')
   const previous = state.status.value
   const authorizedExport = state.exportURL?.(input)
+  let result: PreviewStatus | null | undefined
   try {
-    const result = local
+    result = local
       ? await state.native.openDocumentHTML?.(address)
       : await state.native.open(
           engine
@@ -155,17 +156,17 @@ async function navigate(state: ControllerState, engine?: PreviewSearchEngine) {
         )
     if (result === undefined) throw new Error('Local HTML preview is unavailable.')
     if (isActive(state) && result) state.status.value = result
-  } catch (reason) {
+  } finally {
     if (
+      !result &&
       local &&
       previous?.documentRelative &&
       isActive(state) &&
-      state.status.value === previous &&
+      state.status.value?.url === previous.url &&
       state.address.value === input
     ) {
       state.address.value = previous.url
     }
-    throw reason
   }
 }
 

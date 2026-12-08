@@ -33,7 +33,7 @@ enum GrantState {
     Revoked,
 }
 
-/// One native grant per document preview. Create it before starting the picker and
+/// One native grant for a selected content root. Create it before starting the picker and
 /// revoke it when the owner goes away, including while the picker or a read is pending.
 #[derive(Default)]
 pub(super) struct DocumentReadGrant(Mutex<GrantState>);

@@ -55,7 +55,7 @@ fn canvas_owners_keep_relative_links_inside_each_approved_folder() {
     let detail = first.route.join("nested/detail.html").unwrap();
     let owner = canvas.get("canvas-a").unwrap();
     let detail_address = "./site/nested/detail.html?q=preview#marker";
-    let target = owner.approved_target(detail_address).unwrap();
+    let target = owner.approved_target(detail_address).unwrap().unwrap();
     assert_eq!(owner.address(&target).as_deref(), Some(detail_address));
     assert_eq!(owner.navigation_owner(&target).as_deref(), Some(FIRST));
     for outside in [
@@ -64,7 +64,7 @@ fn canvas_owners_keep_relative_links_inside_each_approved_folder() {
         "./site/asset.svg",
         "http://127.0.0.1:63083/detail.html",
     ] {
-        assert!(owner.approved_target(outside).is_err());
+        assert!(owner.approved_target(outside).ok().flatten().is_none());
     }
     let within_grant = detail.join("../local.html").unwrap();
     assert_eq!(
@@ -272,15 +272,17 @@ fn parent_canvas_tile_grant_is_independent_of_the_dock_grant() {
     assert_ne!(first.route, second.route);
     let attached = canvas.get("canvas-a").unwrap();
     let same_folder = "../Shared%20Site/parent.html?fixture=2#heading";
-    let target = attached.approved_target(same_folder).unwrap();
+    let target = attached.approved_target(same_folder).unwrap().unwrap();
     assert_eq!(attached.address(&target).as_deref(), Some(same_folder));
     assert_eq!(second.resource(&target).unwrap(), Path::new("parent.html"));
     assert!(attached
         .approved_target("./Shared%20Site/parent.html")
-        .is_err());
+        .unwrap()
+        .is_none());
     assert!(attached
         .approved_target("../Unselected/parent.html")
-        .is_err());
+        .unwrap()
+        .is_none());
     canvas.close("canvas-a");
 
     let file = Path::new("parent.html");
@@ -291,6 +293,78 @@ fn parent_canvas_tile_grant_is_independent_of_the_dock_grant() {
         first.grant.read(file, |_| true, |bytes| bytes).unwrap(),
         b"Citrus"
     );
+}
+
+#[test]
+fn attached_canvas_folder_approval_keeps_both_routes_scoped_to_the_same_tile() {
+    let fixture = Builder::new()
+        .prefix("brutal-sidebar-html-")
+        .tempdir()
+        .unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let project = root.join("Project");
+    let site = project.join("site");
+    let sibling = root.join("Citrus");
+    fs::create_dir_all(&site).unwrap();
+    fs::create_dir(&sibling).unwrap();
+    let document = project.join("fixture.pen");
+    let other_document = project.join("other.pen");
+    fs::write(&document, "{}").unwrap();
+    fs::write(&other_document, "{}").unwrap();
+    fs::write(site.join("local.html"), "Orchid").unwrap();
+    fs::write(sibling.join("parent.html"), "Citrus").unwrap();
+    let secondary = "../Citrus/parent.html?fixture=1#heading";
+    let canvas = CanvasDocumentHtml::default();
+    let first = Arc::new(Selection::new(FIRST.into(), &document, ADDRESS).unwrap());
+    let owner = canvas.begin("canvas-a".into(), first.clone()).unwrap();
+    first.approve(&site, |_| true).unwrap();
+    first.ready.store(true, Ordering::Release);
+    assert_eq!(
+        canvas.target("canvas-a", FIRST, ADDRESS).unwrap(),
+        first.route
+    );
+
+    let unrelated = Arc::new(Selection::new(THIRD.into(), &other_document, secondary).unwrap());
+    assert!(canvas.begin("canvas-a".into(), unrelated).is_err());
+    let next = Arc::new(Selection::new(SECOND.into(), &document, secondary).unwrap());
+    canvas.begin("canvas-a".into(), next.clone()).unwrap();
+    assert!(owner.approved_target(secondary).unwrap().is_none());
+    assert!(owner.resolve(&next.route).is_none());
+    assert!(owner.approve_navigation(SECOND, secondary).is_err());
+    assert!(next.approve(&site, |_| true).is_err());
+
+    next.approve(&sibling, |_| true).unwrap();
+    next.ready.store(true, Ordering::Release);
+    assert!(owner.approve_navigation(SECOND, ADDRESS).is_err());
+    assert_eq!(
+        owner.approve_navigation(SECOND, secondary).unwrap(),
+        next.route
+    );
+    assert!(owner.approve_navigation(SECOND, secondary).is_err());
+    assert_eq!(owner.address(&next.route).as_deref(), Some(secondary));
+    assert_eq!(owner.address(&first.route).as_deref(), Some(ADDRESS));
+    assert_eq!(owner.navigation_owner(&first.route).as_deref(), Some(FIRST));
+    assert_eq!(owner.navigation_owner(&next.route).as_deref(), Some(SECOND));
+    assert!(DocumentHtml::default()
+        .navigation_owner(&next.route)
+        .is_none());
+    assert!(owner
+        .approved_target("../Unselected/no.html")
+        .unwrap()
+        .is_none());
+    let (active, file) = owner.resolve(&next.route).unwrap();
+    assert_eq!(
+        active.grant.read(&file, |_| true, |bytes| bytes).unwrap(),
+        b"Citrus"
+    );
+    assert_eq!(
+        canvas.target("canvas-a", FIRST, ADDRESS).unwrap(),
+        first.route
+    );
+    canvas.close("canvas-a");
+    assert!(owner.resolve(&first.route).is_none());
+    assert!(owner.resolve(&next.route).is_none());
+    assert!(active.grant.read(&file, |_| true, |_| ()).is_err());
 }
 
 #[test]

@@ -169,6 +169,28 @@ describe('browser preview', () => {
     expect(preview.status.value?.url).toBe(activeURL)
   })
 
+  test('canceling folder approval returns to the address of the still-visible local page', async () => {
+    const activeURL = './site/local.html?fixture=1#heading'
+    const { preview } = fixture({
+      openDocumentHTML: async () => null,
+      status: async () => ({
+        url: activeURL,
+        title: 'Local page',
+        width: 1280,
+        height: 800,
+        captureAvailable: false,
+        loading: false,
+        documentRelative: true
+      })
+    })
+    await preview.refresh()
+    preview.address.value = '../citrus/parent.html'
+    await preview.navigate()
+    expect(preview.address.value).toBe(activeURL)
+    expect(preview.status.value?.url).toBe(activeURL)
+    expect(preview.error.value).toBe('')
+  })
+
   test('address labels omit only the default scheme and an empty trailing slash', () => {
     expect(previewAddressLabel('https://example.com/')).toBe('example.com')
     expect(previewAddressLabel('https://example.com/path?q=1#section')).toBe(

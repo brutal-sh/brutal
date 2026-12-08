@@ -77,7 +77,8 @@ pub async fn canvas_browser_navigate(
     webview: Webview,
     session: String,
     url: String,
-) -> Result<(), String> {
+    document_request_id: Option<String>,
+) -> Result<bool, String> {
     require_editor(webview.label())?;
     let label = session_label(&session)?;
     let view = app
@@ -89,9 +90,25 @@ pub async fn canvas_browser_navigate(
         .get(&label)
         .filter(|owner| owner.has_active())
     {
-        return view
-            .navigate(owner.approved_target(&url)?)
-            .map_err(|error| error.to_string());
+        let target = match document_request_id.as_deref() {
+            Some(request) => owner.approve_navigation(request, &url)?,
+            None => match owner.approved_target(&url)? {
+                Some(target) => target,
+                None if url.starts_with("./") || url.starts_with("../") => return Ok(false),
+                None => return Err("Local HTML previews use explicitly approved folders.".into()),
+            },
+        };
+        if let Err(error) = view.navigate(target) {
+            if let Some(request) = document_request_id {
+                app.state::<document_html::CanvasDocumentHtml>()
+                    .discard(&label, &request)?;
+            }
+            return Err(error.to_string());
+        }
+        return Ok(true);
+    }
+    if document_request_id.is_some() {
+        return Err("The local HTML preview is no longer available.".into());
     }
     let approved_origin = worktree_origin(&app, &session)?;
     let target = canvas_browser_target(
@@ -99,7 +116,8 @@ pub async fn canvas_browser_navigate(
         app.config().build.dev_url.as_ref(),
         approved_origin.as_ref(),
     )?;
-    view.navigate(target).map_err(|error| error.to_string())
+    view.navigate(target).map_err(|error| error.to_string())?;
+    Ok(true)
 }
 
 pub(super) fn worktree_origin(
@@ -291,13 +309,12 @@ pub async fn canvas_browser_sync(
             .disable_drag_drop_handler()
             .on_navigation(move |url| {
                 #[cfg(target_os = "macos")]
-                if let Some(request) = document_request_id.as_deref() {
+                if local {
                     return local_app
                         .state::<document_html::CanvasDocumentHtml>()
                         .get(&local_label)
                         .and_then(|owner| owner.navigation_owner(url))
-                        .as_deref()
-                        == Some(request);
+                        .is_some();
                 }
                 canvas_browser_target(url.as_str(), dev_url.as_ref(), policy_origin.as_ref())
                     .is_ok()

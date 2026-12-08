@@ -149,6 +149,77 @@ test('a restored local canvas tile requires explicit consent on each open', asyn
   pool.dispose()
 })
 
+test('attached local navigation waits for explicit folder approval and drops a late choice', async () => {
+  const document = '/owned/Project/Design.pen'
+  const second = '../Citrus/parent.html'
+  const events: { command: string; args: unknown }[] = []
+  const pickerOpened = createDeferred<undefined>()
+  const lateChoice = createDeferred<boolean>()
+  let pickerResult = true
+  let hold = false
+  const callNative: typeof invoke = async <T>(
+    command: string,
+    args?: Parameters<typeof invoke>[1]
+  ): Promise<T> => {
+    events.push({ command, args })
+    if (command === 'browser_preview_choose_document_html') {
+      if (hold) {
+        pickerOpened.resolve(undefined)
+        return (await lateChoice.promise) as T
+      }
+      return pickerResult as T
+    }
+    if (command === 'canvas_browser_navigate' && args && 'url' in args) {
+      return (args.url === address ||
+        ('documentRequestId' in args && typeof args.documentRequestId === 'string')) as T
+    }
+    return undefined as T
+  }
+  const session = createCanvasBrowserSession(address, callNative)
+  expect(await session.authorizeDocumentHTML(document, () => true)).toBe(true)
+  await session.sync(placement)
+  events.length = 0
+
+  expect(await session.navigateDocumentHTML(document, address, () => true)).toBe(true)
+  expect(events.map(({ command }) => command)).toEqual(['canvas_browser_navigate'])
+
+  events.length = 0
+  pickerResult = false
+  expect(await session.navigateDocumentHTML(document, second, () => true)).toBe(false)
+  expect(events.map(({ command }) => command)).toEqual([
+    'canvas_browser_navigate',
+    'browser_preview_choose_document_html',
+    'browser_preview_discard_document_html'
+  ])
+
+  events.length = 0
+  pickerResult = true
+  expect(await session.navigateDocumentHTML(document, second, () => true)).toBe(true)
+  expect(events).toEqual([
+    { command: 'canvas_browser_navigate', args: expect.objectContaining({ url: second }) },
+    {
+      command: 'browser_preview_choose_document_html',
+      args: expect.objectContaining({ address: second, document, requestId: expect.any(String) })
+    },
+    {
+      command: 'canvas_browser_navigate',
+      args: expect.objectContaining({ url: second, documentRequestId: expect.any(String) })
+    }
+  ])
+
+  events.length = 0
+  hold = true
+  let current = true
+  const late = session.navigateDocumentHTML(document, '../Third/other.html', () => current)
+  await pickerOpened.promise
+  current = false
+  await session.cancelDocumentHTMLNavigation()
+  lateChoice.resolve(true)
+  expect(await late).toBe(false)
+  expect(events.filter(({ command }) => command === 'canvas_browser_navigate')).toHaveLength(1)
+  await session.dispose()
+})
+
 test('a rejected local document confirmation leaves the tile ready for a fresh attempt', async () => {
   const choices: string[] = []
   const opened: string[] = []
