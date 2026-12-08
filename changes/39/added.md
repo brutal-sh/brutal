@@ -1,0 +1,1 @@
+- Select and drag individual elements inside open web components from a live browser.
