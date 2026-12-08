@@ -1,0 +1,1 @@
+- Shader effects can sample the artwork behind their layer, with mirrored repeat at the texture edges.
