@@ -14,13 +14,11 @@ import {
   type PenShaderPaint
 } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
-import { computeImageHash, imageHeader, type ImageMimeType } from '@open-pencil/scene-graph/images'
+import { computeImageHash, type ImageMimeType } from '@open-pencil/scene-graph/images'
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 import {
   fragmentTextureSources,
-  MAX_FRAGMENT_SOURCE_LENGTH,
-  MAX_FRAGMENT_TEXTURE_BYTES,
-  MAX_FRAGMENT_TEXTURE_EDGE
+  MAX_FRAGMENT_SOURCE_LENGTH
 } from '@open-pencil/scene-graph/shaders'
 
 import { withTextShaper } from '#core/canvas/text/shape'
@@ -42,7 +40,7 @@ import { loadDocumentFonts } from '#core/text/font/document/load'
 import { prepareGraphFonts } from '#core/text/prepare'
 
 import { loadPenIcons } from './icons'
-import { keepExistingPenImageLinks, readPenImageFile } from './image-files'
+import { keepExistingPenImageLinks, readPenImageFile, readPenShaderTexture } from './image-files'
 import { readPenLibraries, type PenLibraryReadInput } from './libraries'
 
 /**
@@ -114,23 +112,9 @@ async function loadPenShaderTextures(
   )
   for (const url of textureURLs) {
     signal?.throwIfAborted()
-    const bytes =
-      images.get(url) ??
-      (read &&
-        (await readPenImageFile(
-          (path) => read(path, { maxBytes: MAX_FRAGMENT_TEXTURE_BYTES }),
-          url
-        )))
-    const size = bytes && imageHeader(bytes)
-    if (
-      bytes &&
-      bytes.byteLength <= MAX_FRAGMENT_TEXTURE_BYTES &&
-      size &&
-      size.width > 0 &&
-      size.height > 0 &&
-      Math.max(size.width, size.height) <= MAX_FRAGMENT_TEXTURE_EDGE
-    )
-      images.set(url, bytes)
+    if (images.has(url)) continue
+    const bytes = await readPenShaderTexture(read, url)
+    if (bytes) images.set(url, bytes)
   }
 }
 

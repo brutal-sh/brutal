@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { readFile } from 'node:fs/promises'
 
 import { createEditor } from '@open-pencil/core'
 import { colorToFill } from '@open-pencil/scene-graph/color'
@@ -9,9 +10,12 @@ import {
   type FragmentShader
 } from '@open-pencil/scene-graph/shaders'
 
+import type { documentAssetReader } from '@/app/document/io/assets'
 import { createDocumentChanges } from '@/app/document/io/changes'
 import { createShaderSourceWatcher } from '@/app/document/shaders/watcher'
 import { createDeferred } from '@/app/runtime/deferred'
+
+import { testPath } from '#tests/helpers/paths'
 
 const settled = () =>
   new Promise<void>((resolve) => {
@@ -23,7 +27,8 @@ const original: FragmentShader = { url: 'checks.glsl', source: 'blue', uniforms:
 function setup(
   validateSource = async (shader: FragmentShader) => {
     if (shader.source === 'invalid') throw new Error('compile error')
-  }
+  },
+  readAssets: typeof documentAssetReader = () => undefined
 ) {
   const editor = createEditor()
   const node = editor.graph.createNode('RECTANGLE', editor.state.currentPageId, {
@@ -48,7 +53,8 @@ function setup(
       }
     },
     loadSource: async (url) => ({ url, source, uniforms: {} }),
-    validateSource
+    validateSource,
+    readAssets
   })
   const current = () => {
     const now = editor.graph.getNode(node.id)
@@ -237,20 +243,93 @@ test('a changed uniform type validates every paint override before replacing any
 })
 
 test('opening a watched shader validates its authored texture binding', async () => {
-  const session = setup(async (shader) => {
-    if (shader.source === 'sampler' && shader.uniforms.textureImage !== './assets/texture.png')
-      throw new Error('Texture unavailable')
-  })
+  const png = await readFile(testPath('fixtures/shaders/image-sampler/assets/two-color-alpha.png'))
+  const session = setup(
+    async (shader) => {
+      if (
+        shader.source.includes('sampler2D') &&
+        shader.uniforms.textureImage !== './assets/texture.png'
+      )
+        throw new Error('Texture unavailable')
+    },
+    () => async () => png
+  )
   const { editor, node, current, watcher } = session
   const paint = { ...original, uniforms: { textureImage: './assets/texture.png' } }
+  const source = 'uniform sampler2D textureImage;'
   try {
     editor.setShaderPaint([node.id], 'fills', 0, fragmentShaderPreset(paint))
-    session.write('sampler')
+    session.write(source)
     await settled()
-    expect(current()?.source).toBe('sampler')
+    expect(current()?.source).toBe(source)
     expect(current()?.uniforms).toEqual(paint.uniforms)
     expect(current()?.error).toBeUndefined()
     expect(watcher.shaderSourceErrors.size).toBe(0)
+  } finally {
+    session.dispose()
+  }
+})
+
+test('watched texture updates preserve explicit bindings and keep the last valid paint while a file is missing', async () => {
+  const first = './assets/first.png'
+  const second = './assets/second.png'
+  const missing = './assets/missing.png'
+  const [firstPNG, secondPNG] = await Promise.all([
+    readFile(testPath('fixtures/shaders/image-sampler/assets/two-color-alpha.png')),
+    readFile(testPath('fixtures/pen-oracles/quad.png'))
+  ])
+  const files = new Map([
+    [first, firstPNG],
+    [second, secondPNG]
+  ])
+  const session = setup(undefined, () => async (path) => files.get(path) ?? null)
+  const { current, changes, editor, watcher } = session
+  const source = (url: string) => `/** @default "${url}" */\nuniform sampler2D textureImage;`
+  try {
+    const sibling = editor.graph.createNode('RECTANGLE', editor.state.currentPageId, {
+      fills: [colorToFill({ r: 1, g: 1, b: 1, a: 1 })]
+    })
+    editor.setShaderPaint(
+      [sibling.id],
+      'fills',
+      0,
+      fragmentShaderPreset({
+        ...original,
+        uniforms: { textureImage: first }
+      })
+    )
+    changes.markSaved()
+    const undo = editor.undo.peekUndo()
+    await settled()
+    session.write(source(first))
+    await settled()
+    const firstHash = current()?.textureImages?.[first]
+    expect(firstHash && editor.graph.images.get(firstHash)).toEqual(firstPNG)
+
+    session.write(source(second))
+    await settled()
+    const lastValid = current()
+    const secondHash = lastValid?.textureImages?.[second]
+    expect(lastValid?.source).toBe(source(second))
+    expect(secondHash && editor.graph.images.get(secondHash)).toEqual(secondPNG)
+    expect(lastValid?.textureImages?.[first]).toBeUndefined()
+    const siblingShader = shaderOfPaint(sibling, sibling.fills[0])
+    expect(siblingShader && fragmentShaderOf(siblingShader.preset)?.textureImages).toEqual({
+      [first]: firstHash
+    })
+
+    session.write(source(missing))
+    await settled()
+    expect(current()).toEqual(lastValid)
+    expect(watcher.shaderSourceErrors.get(original.url)).toContain(missing)
+
+    session.write(source(first))
+    await settled()
+    expect(current()?.source).toBe(source(first))
+    expect(current()?.textureImages).toEqual({ [first]: firstHash })
+    expect(watcher.shaderSourceErrors.size).toBe(0)
+    expect(editor.undo.peekUndo()).toBe(undo)
+    expect(changes.hasUnsavedChanges()).toBe(false)
   } finally {
     session.dispose()
   }

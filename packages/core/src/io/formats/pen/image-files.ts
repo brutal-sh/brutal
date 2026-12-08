@@ -1,8 +1,11 @@
 import { isDocumentAssetPath } from '@open-pencil/pen'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { imageHeader } from '@open-pencil/scene-graph/images'
 import {
   fragmentShaderOf,
   fragmentTextureSources,
+  MAX_FRAGMENT_TEXTURE_BYTES,
+  MAX_FRAGMENT_TEXTURE_EDGE,
   shaderOfPaint
 } from '@open-pencil/scene-graph/shaders'
 
@@ -31,6 +34,26 @@ export async function readPenImageFile(
   } catch {
     return null
   }
+}
+
+/** Use the same document-relative rules and raster limits for import and live source reload. */
+export async function readPenShaderTexture(
+  read: ReadDocumentInput['readAsset'],
+  url: string
+): Promise<Uint8Array | null> {
+  if (!read) return null
+  const bytes = await readPenImageFile(
+    (path) => read(path, { maxBytes: MAX_FRAGMENT_TEXTURE_BYTES }),
+    url
+  )
+  if (!bytes || bytes.byteLength > MAX_FRAGMENT_TEXTURE_BYTES) return null
+  const size = imageHeader(bytes)
+  return size &&
+    size.width > 0 &&
+    size.height > 0 &&
+    Math.max(size.width, size.height) <= MAX_FRAGMENT_TEXTURE_EDGE
+    ? bytes
+    : null
 }
 
 /** Verify authored URLs against current files without holding a second image store in memory. */

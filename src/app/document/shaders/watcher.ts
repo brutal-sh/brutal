@@ -12,15 +12,22 @@ import {
   type FragmentShader
 } from '@open-pencil/scene-graph/shaders'
 
-import { documentSourceFilePath } from '@/app/document/io/assets'
+import { documentAssetReader, documentSourceFilePath } from '@/app/document/io/assets'
 import { watchTauriFile } from '@/app/document/io/watch/targets'
 import { loadFragmentSource, validateFragmentSource } from '@/app/document/shaders/source'
+
+import {
+  ShaderTextureReadError,
+  stageShaderSourceTextures,
+  type StagedShaderSource
+} from './textures'
 
 interface SourceWatch {
   controller: AbortController
   stop?: () => void
   source?: string
   request?: AbortController
+  paintError?: string
 }
 
 interface SourceWatcherOptions {
@@ -33,6 +40,7 @@ interface SourceWatcherOptions {
     chosen: boolean
   ) => Promise<string | null>
   loadSource: typeof loadFragmentSource
+  readAssets: typeof documentAssetReader
   validateSource: (shader: FragmentShader) => Promise<void>
 }
 
@@ -54,6 +62,7 @@ export function createShaderSourceWatcher(
     watchSource: (path, changed) => watchTauriFile(path, () => 0, changed),
     resolveSource: documentSourceFilePath,
     loadSource: loadFragmentSource,
+    readAssets: documentAssetReader,
     validateSource: validateFragmentSource,
     ...options
   }
@@ -70,24 +79,26 @@ export function createShaderSourceWatcher(
     sources.get(key) === entry &&
     keyFor(url) === key
 
-  function apply(url: string, source: string | undefined, error?: string) {
+  function apply(url: string, error?: string, staged?: StagedShaderSource) {
     ports.adoptChanges(() => {
+      for (const [hash, bytes] of staged?.images ?? []) editor.graph.images.set(hash, bytes)
       for (const node of editor.graph.getAllNodes()) {
         const shaders = activeShaderPaints(node).flatMap((paint) => {
           const shader = fragmentShaderOf(paint.preset)
-          return shader?.url === url &&
-            (shader.source !== (source ?? shader.source) || shader.error !== error)
-            ? [
-                {
-                  ...paint,
-                  preset: fragmentShaderPreset({
-                    ...shader,
-                    source: source ?? shader.source,
-                    error
-                  })
-                }
-              ]
-            : []
+          if (shader?.url !== url) return []
+          const source = staged?.source ?? shader.source
+          const textureImages = staged
+            ? staged.textures.get(JSON.stringify(shader.uniforms))
+            : shader.textureImages
+          if (
+            source === shader.source &&
+            error === shader.error &&
+            isEqual(textureImages, shader.textureImages)
+          )
+            return []
+          return [
+            { ...paint, preset: fragmentShaderPreset({ ...shader, source, error, textureImages }) }
+          ]
         })
         if (shaders.length)
           editor.graph.updateNode(node.id, {
@@ -102,9 +113,11 @@ export function createShaderSourceWatcher(
     if (cached === undefined) entry.request?.abort()
     const request = new AbortController()
     if (cached === undefined) entry.request = request
+    const activeRequest = entry.request
     const isCurrent = () =>
       isActive(key, url, entry) &&
       !request.signal.aborted &&
+      entry.request === activeRequest &&
       (cached === undefined || entry.source === cached)
     const graph = editor.graph
     const bindings = () =>
@@ -127,17 +140,25 @@ export function createShaderSourceWatcher(
           ? await ports.loadSource(url, ports.getDocumentPath(), request.signal)
           : { url, source: cached, uniforms: {} }
       // Required sampler inputs can come from the paint instead of the GLSL declaration.
-      const validated = new Set<string>()
-      for (const { fragment } of candidates) {
-        const overrides = JSON.stringify(fragment.uniforms)
-        if (validated.has(overrides)) continue
-        await ports.validateSource({ ...shader, uniforms: fragment.uniforms })
-        validated.add(overrides)
-      }
+      const variants = new Map(
+        candidates.map(({ fragment }) => [JSON.stringify(fragment.uniforms), fragment])
+      )
+      for (const { uniforms } of variants.values())
+        await ports.validateSource({ ...shader, uniforms })
+      const staged = await stageShaderSourceTextures(
+        graph,
+        shader.source,
+        variants,
+        ports.readAssets(ports.getDocumentPath() ?? undefined),
+        request.signal
+      )
       if (!canApply()) return
       entry.source = shader.source
-      if (cached === undefined) errors.delete(url)
-      apply(url, shader.source, errors.get(url))
+      if (cached === undefined) {
+        errors.delete(url)
+        entry.paintError = undefined
+      }
+      apply(url, entry.paintError, staged)
     } catch (failure) {
       // Partial writes and compile failures keep the last valid source; the next write retries.
       if (canApply()) {
@@ -147,7 +168,9 @@ export function createShaderSourceWatcher(
             MAX_FRAGMENT_ERROR_LENGTH
           ) || 'Shader source could not be loaded.'
         errors.set(url, message)
-        apply(url, undefined, message)
+        // A missing texture must leave the last valid preset rendering on the canvas.
+        entry.paintError = failure instanceof ShaderTextureReadError ? undefined : message
+        apply(url, entry.paintError)
       }
     }
   }
@@ -195,8 +218,8 @@ export function createShaderSourceWatcher(
       const key = keyFor(url)
       const entry = sources.get(key)
       if (entry) {
-        const failure = errors.get(url)
-        if (failure) apply(url, undefined, failure)
+        const failure = entry.paintError
+        if (failure) apply(url, failure)
         if (
           entry.source !== undefined &&
           [...editor.graph.getAllNodes()].some((node) =>
@@ -210,7 +233,11 @@ export function createShaderSourceWatcher(
         )
           void reload(key, url, entry, entry.source)
       } else {
-        const next = { controller: new AbortController(), source: chosen.get(url) }
+        const next = {
+          controller: new AbortController(),
+          source: chosen.get(url),
+          paintError: errors.get(url)
+        }
         sources.set(key, next)
         void start(key, url, next)
         if (next.source !== undefined) schedule()
@@ -260,14 +287,16 @@ export function createShaderSourceWatcher(
       chosen.set(url, source)
       if (shader.error) errors.set(url, shader.error)
       else errors.delete(url)
-      if (shader.error) apply(url, undefined, shader.error)
+      if (shader.error) apply(url, shader.error)
       if (entry && !entry.stop) {
         entry.controller.abort()
         entry.request?.abort()
         sources.delete(key)
       } else if (entry) {
         entry.request?.abort()
+        entry.request = undefined
         entry.source = source
+        entry.paintError = shader.error
       }
       schedule()
     },
