@@ -14,8 +14,7 @@ function controlPicker(command) {
     outline.append(label)
     shadow.append(outline)
     document.documentElement.append(host)
-    const cursor = document.createElement('style')
-    document.documentElement.append(cursor)
+    const documents = new Map()
     let picking = true
     let selected = null
     let hovered = null
@@ -39,22 +38,82 @@ function controlPicker(command) {
       'opacity', 'box-shadow'
     ]
     const tag = element => element.tagName.toLowerCase()
-    const valid = element => element instanceof Element && element.isConnected &&
-      element !== host && element !== cursor && !host.contains(element) &&
-      !['html', 'head', 'script', 'style', 'link', 'meta'].includes(tag(element))
     const eventElement = event => event.composedPath()[0]
-    const isShadowSlot = element => element instanceof HTMLSlotElement &&
-      element.getRootNode() instanceof ShadowRoot
+    function readableFrameDocument(frame) {
+      const child = frame?.contentDocument
+      if (!child?.defaultView || child.documentElement?.localName !== 'html' ||
+        child.documentElement.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
+        child.body?.localName !== 'body') return null
+      const url = new URL(child.URL)
+      return ['http:', 'https:'].includes(url.protocol) && url.origin === location.origin ? child : null
+    }
+    function owningFrame(owner) {
+      if (owner === document) return null
+      const frame = owner?.defaultView?.frameElement
+      return frame?.isConnected && readableFrameDocument(frame) === owner ? frame : null
+    }
+    function intersect(a, b) {
+      const x = Math.max(a.x, b.x)
+      const y = Math.max(a.y, b.y)
+      const right = Math.min(a.x + a.width, b.x + b.width)
+      const bottom = Math.min(a.y + a.height, b.y + b.height)
+      return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) }
+    }
+    function viewport(owner, depth = 0) {
+      if (owner === document) return { x: 0, y: 0, clip: null }
+      if (depth >= 64) return null
+      const frame = owningFrame(owner)
+      if (!frame) return null
+      const parent = viewport(frame.ownerDocument, depth + 1)
+      if (!parent) return null
+      const view = frame.ownerDocument.defaultView
+      for (let ancestor = frame; ancestor; ancestor = composedParent(ancestor)) {
+        const style = view.getComputedStyle(ancestor)
+        if (!['', '1', 'normal'].includes(style.getPropertyValue('zoom')) ||
+          ['transform', 'translate', 'rotate', 'scale', 'perspective'].some(property => {
+            const value = style.getPropertyValue(property)
+            return value && value !== 'none'
+          })) return null
+      }
+      const rect = frame.getBoundingClientRect()
+      const style = view.getComputedStyle(frame)
+      const x = parent.x + rect.x + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft)
+      const y = parent.y + rect.y + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop)
+      const bounds = { x, y, width: owner.defaultView.innerWidth, height: owner.defaultView.innerHeight }
+      return { x, y, clip: parent.clip ? intersect(bounds, parent.clip) : bounds }
+    }
+    function pickBounds(element) {
+      const view = viewport(element.ownerDocument)
+      if (!view) return null
+      const { x, y, width, height } = element.getBoundingClientRect()
+      const bounds = { x: x + view.x, y: y + view.y, width, height }
+      return view.clip ? intersect(bounds, view.clip) : bounds
+    }
+    const valid = element => element?.nodeType === Node.ELEMENT_NODE && element.isConnected &&
+      element !== host && !host.contains(element) &&
+      !['html', 'head', 'script', 'style', 'link', 'meta'].includes(tag(element)) &&
+      !!viewport(element.ownerDocument)
+    const isShadowSlot = element => {
+      const view = element?.ownerDocument?.defaultView
+      return !!view && element instanceof view.HTMLSlotElement &&
+        element.getRootNode() instanceof view.ShadowRoot
+    }
     function composedParent(element) {
       const parent = element.parentNode
-      return element.assignedSlot ?? (parent instanceof ShadowRoot ? parent.host : element.parentElement)
+      const view = element.ownerDocument.defaultView
+      return element.assignedSlot ??
+        (view && parent instanceof view.ShadowRoot ? parent.host : element.parentElement)
     }
     function pickerParent(element) {
       let parent = composedParent(element)
       while (isShadowSlot(parent)) parent = composedParent(parent)
-      return parent
+      return parent && tag(parent) === 'html' ? owningFrame(element.ownerDocument) ?? parent : parent
     }
     function pickerChildren(element) {
+      if (tag(element) === 'iframe') {
+        const body = readableFrameDocument(element)?.body
+        return valid(body) ? [body] : []
+      }
       const assigned = isShadowSlot(element) ? element.assignedNodes() : []
       const children = assigned.length ? assigned : (element.shadowRoot ?? element).children
       return Array.from(children)
@@ -86,14 +145,17 @@ function controlPicker(command) {
     function draw() {
       const picked = dragScope ? pickedForDrag : selected
       const target = hovered?.isConnected ? hovered : picked?.isConnected ? picked : null
-      cursor.textContent = suspended ? '' : dragScope ? 'html,html *{cursor:grab!important}' :
+      const cursorStyle = suspended ? '' : dragScope ? 'html,html *{cursor:grab!important}' :
         picking ? 'html,html *{cursor:crosshair!important}' : ''
+      for (const { cursor } of documents.values()) {
+        if (cursor.textContent !== cursorStyle) cursor.textContent = cursorStyle
+      }
       host.style.display = suspended ? 'none' : 'block'
-      if (!target) {
+      const rect = target && pickBounds(target)
+      if (!rect?.width || !rect.height) {
         outline.style.display = 'none'
         return
       }
-      const rect = target.getBoundingClientRect()
       Object.assign(outline.style, {
         display: 'block', left: `${rect.x}px`, top: `${rect.y}px`,
         width: `${rect.width}px`, height: `${rect.height}px`,
@@ -131,9 +193,10 @@ function controlPicker(command) {
       dragged = null
       drop = null
       const element = eventElement(event)
-      const target = element instanceof Element ? element.closest('svg') ?? element : null
-      if (!valid(target) || target === document.body) return
+      const target = valid(element) ? element.closest('svg') ?? element : null
+      if (!valid(target) || target === target.ownerDocument.body) return
       // HTML elements have native drag behavior. Use the SVG's HTML parent only as the handle.
+      const { HTMLElement } = target.ownerDocument.defaultView
       const handle = target instanceof HTMLElement ? target : target.parentElement
       if (!(handle instanceof HTMLElement)) return
       dragElement = handle
@@ -158,9 +221,13 @@ function controlPicker(command) {
         picker.stop()
         return
       }
-      const { clientX: x, clientY: y } = event
-      if (!suspended && (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight))
-        drop = { x, y, viewportWidth: innerWidth, viewportHeight: innerHeight }
+      const source = viewport(dragged.target.ownerDocument)
+      if (!suspended && source) {
+        const x = event.clientX + source.x
+        const y = event.clientY + source.y
+        if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
+          drop = { x, y, viewportWidth: innerWidth, viewportHeight: innerHeight }
+      }
       releaseDraggable()
     }
     const click = event => {
@@ -187,7 +254,7 @@ function controlPicker(command) {
         picking = false; selected = null; hovered = null; action = null; draw(); return
       }
       if (dragScope) return
-      if (!selected?.isConnected) return
+      if (!valid(selected)) return
       if (event.key === 'Enter') { action = event.metaKey || event.ctrlKey ? 'capture' : 'import'; return }
       const parent = pickerParent(selected)
       if (event.key === 'ArrowUp' && valid(parent)) {
@@ -202,16 +269,69 @@ function controlPicker(command) {
         if (index >= 0) select(siblings[index + (event.key === 'ArrowLeft' ? -1 : 1)])
       }
     }
-    window.addEventListener('pointermove', move, true)
-    window.addEventListener('mouseleave', leave, true)
-    window.addEventListener('click', click, true)
-    window.addEventListener('keydown', keydown, true)
-    window.addEventListener('pointerdown', pointerDown, true)
-    window.addEventListener('pointerup', releaseDraggable, true)
-    window.addEventListener('dragstart', dragStart, true)
-    window.addEventListener('dragend', dragEnd, true)
-    window.addEventListener('scroll', draw, true)
-    window.addEventListener('resize', draw)
+    const handlers = [
+      ['pointermove', move], ['mouseleave', leave], ['click', click], ['keydown', keydown],
+      ['pointerdown', pointerDown], ['pointerup', releaseDraggable], ['dragstart', dragStart],
+      ['dragend', dragEnd], ['scroll', draw], ['resize', draw]
+    ]
+    function containsFrame(node) {
+      return node.nodeType === Node.ELEMENT_NODE &&
+        (node.localName === 'iframe' || !!node.querySelector('iframe'))
+    }
+    function attachDocument(owner) {
+      const view = owner.defaultView
+      const cursor = owner.createElement('style')
+      owner.documentElement.append(cursor)
+      for (const [type, handler] of handlers) view.addEventListener(type, handler, true)
+      const observer = new MutationObserver(records => {
+        if (records.some(({ addedNodes, removedNodes }) =>
+          Array.from(addedNodes).some(containsFrame) || Array.from(removedNodes).some(containsFrame)))
+          syncDocuments()
+      })
+      observer.observe(owner.documentElement, { childList: true, subtree: true })
+      const binding = { view, cursor, observer, frames: new Set() }
+      documents.set(owner, binding)
+      return binding
+    }
+    function detachDocument(owner) {
+      const binding = documents.get(owner)
+      for (const [type, handler] of handlers) binding.view.removeEventListener(type, handler, true)
+      for (const frame of binding.frames) frame.removeEventListener('load', syncDocuments)
+      binding.observer.disconnect()
+      binding.cursor.remove()
+      documents.delete(owner)
+    }
+    function connectsToPreview(owner) {
+      for (let depth = 0; owner && depth < 64; depth++) {
+        if (owner === document) return true
+        owner = owningFrame(owner)?.ownerDocument
+      }
+      return false
+    }
+    function pruneDocuments() {
+      for (const owner of documents.keys()) {
+        if (!connectsToPreview(owner)) detachDocument(owner)
+      }
+    }
+    function syncDocuments() {
+      pruneDocuments()
+      function visit(owner, depth) {
+        if (depth >= 64) return
+        const binding = documents.get(owner) ?? attachDocument(owner)
+        const frames = new Set(owner.querySelectorAll('iframe'))
+        for (const frame of binding.frames) {
+          if (!frames.has(frame)) frame.removeEventListener('load', syncDocuments)
+        }
+        for (const frame of frames) {
+          if (!binding.frames.has(frame)) frame.addEventListener('load', syncDocuments)
+          const child = readableFrameDocument(frame)
+          if (child) visit(child, depth + 1)
+        }
+        binding.frames = frames
+      }
+      visit(document, 0)
+      draw()
+    }
     picker = {
       start(token) {
         releaseDraggable()
@@ -219,7 +339,7 @@ function controlPicker(command) {
         pickedForDrag = null
         drop = null
         dragScope = token ? { token, url: location.href } : null
-        picking = true; hovered = null; action = null; draw()
+        picking = true; hovered = null; action = null; syncDocuments()
       },
       draggedRoot(token) {
         return dragScope?.token === token && dragScope.url === location.href &&
@@ -236,16 +356,21 @@ function controlPicker(command) {
       },
       selectIndex(index) { select(ancestors()[index]) },
       root() {
-        if (selected && !selected.isConnected) throw new Error('The selected element is no longer available. Select it again.')
+        if (selected && !valid(selected)) throw new Error('The selected element is no longer available. Select it again.')
         return selected
       },
       stage(value) { suspended = value; hovered = null; draw() },
       read(includeSelector) {
-        if (selected && !selected.isConnected) { selected = null; draw() }
+        pruneDocuments()
+        if (selected && !valid(selected)) {
+          selected = null
+          action = null
+          draw()
+        }
         let pick = null
-        if (selected) {
-          const rect = selected.getBoundingClientRect()
-          const styles = getComputedStyle(selected)
+        const rect = selected && pickBounds(selected)
+        if (rect) {
+          const styles = selected.ownerDocument.defaultView.getComputedStyle(selected)
           const path = ancestors()
           const selector = includeSelector ? selectionSelector() : null
           pick = {
@@ -264,24 +389,13 @@ function controlPicker(command) {
         return { picking, pick, action: next, ...(dragScope && released ? { drop: released } : {}) }
       },
       stop() {
-        window.removeEventListener('pointermove', move, true)
-        window.removeEventListener('mouseleave', leave, true)
-        window.removeEventListener('click', click, true)
-        window.removeEventListener('keydown', keydown, true)
-        window.removeEventListener('pointerdown', pointerDown, true)
-        window.removeEventListener('pointerup', releaseDraggable, true)
-        window.removeEventListener('dragstart', dragStart, true)
-        window.removeEventListener('dragend', dragEnd, true)
+        for (const owner of documents.keys()) detachDocument(owner)
         releaseDraggable()
-        window.removeEventListener('scroll', draw, true)
-        window.removeEventListener('resize', draw)
         host.remove()
-        cursor.remove()
         delete window[key]
       }
     }
     window[key] = picker
-    draw()
   }
   if (command.action === 'stop') {
     if (command.dragToken) {
