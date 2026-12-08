@@ -30,6 +30,7 @@ import { useTabsStore, createTab } from '@/app/tabs'
 import WorkspaceMenu from '@/components/editor/WorkspaceMenu.vue'
 import PreparationIndicator from '@/components/preparation/tab/PreparationIndicator.vue'
 import DocumentTabRenameDialog from '@/components/tab-bar/DocumentTabRenameDialog.vue'
+import { useTabBarWidth } from '@/components/tab-bar/useTabBarWidth'
 import { useTabReorder } from '@/components/tab-bar/useTabReorder'
 import { useScrollOverflow } from '@/components/ui/list/useScrollOverflow'
 import { useMenuUI } from '@/components/ui/menu/menu'
@@ -52,6 +53,11 @@ const baseStyles = computed(() => tabBarStyles({ mobile: isMobile.value }))
 const scroller = useTemplateRef<HTMLElement>('scroller')
 const reorder = useTabReorder(scroller, moveDocumentTab)
 const { draggingId, dropTarget } = reorder
+const animatingWidth = useTabBarWidth(
+  () => scroller.value,
+  () => documents.value.length,
+  () => animationsEnabled.value && !isMobile.value && !draggingId.value
+)
 const { overflowing, viewportWidth, overflowStart, overflowEnd, scrollTowardHidden } =
   useScrollOverflow(scroller, {
     smooth: animationsEnabled
@@ -77,12 +83,13 @@ watch(
     activeTabId,
     () => tabs.value.findIndex((tab) => tab.isActive),
     overflowing,
+    animatingWidth,
     draggingId
   ],
   () => {
     const row = scroller.value
     const active = row?.querySelector('[data-slot="tab-item"][data-active]')
-    if (!row || !active || draggingId.value) return
+    if (!row || !active || draggingId.value || animatingWidth.value) return
 
     const bounds = active.getBoundingClientRect()
     const rowBounds = row.getBoundingClientRect()
@@ -180,8 +187,8 @@ function onClose(e: MouseEvent, tabId: string) {
         ref="scroller"
         data-slot="document-tab-scroller"
         :class="baseStyles.scroller()"
-        :data-overflow-start="overflowStart || undefined"
-        :data-overflow-end="overflowEnd || undefined"
+        :data-overflow-start="(!animatingWidth && overflowStart) || undefined"
+        :data-overflow-end="(!animatingWidth && overflowEnd) || undefined"
         @pointermove="reorder.track"
         @pointerup="reorder.finish"
         @pointercancel="reorder.cancelPointer"
@@ -258,7 +265,7 @@ function onClose(e: MouseEvent, tabId: string) {
     <!-- Sits beside the hidden tabs; it keeps its width when it switches sides, so the overflow never flips back.
          Pointer affordance only: arrow keys move between tabs and the active tab scrolls into view. -->
     <button
-      v-if="overflowStart || overflowEnd"
+      v-if="!animatingWidth && (overflowStart || overflowEnd)"
       type="button"
       tabindex="-1"
       aria-hidden="true"
