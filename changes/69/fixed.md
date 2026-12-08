@@ -1,0 +1,1 @@
+- A resuming canvas browser keeps keyboard focus where you moved it while the page was returning.
