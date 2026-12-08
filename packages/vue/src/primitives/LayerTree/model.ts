@@ -4,6 +4,8 @@ import { toRaw } from 'vue'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { hasGeneratedContent } from '@open-pencil/scene-graph/generated'
 import { readIcon } from '@open-pencil/scene-graph/icons'
+import { OPEN_PENCIL_PLUGIN_DATA, readPluginData } from '@open-pencil/scene-graph/plugin-data'
+import { scriptOfNode } from '@open-pencil/scene-graph/scripts'
 import type { ShapeWithTextType } from '@open-pencil/scene-graph/shape-with-text'
 import { slotPropertyId } from '@open-pencil/scene-graph/slots'
 
@@ -22,6 +24,10 @@ function explicitModeIds(node: SceneNode): string[] | undefined {
 
 function shapeWithTextTypeOf(node: SceneNode): ShapeWithTextType | undefined {
   return node.type === 'SHAPE_WITH_TEXT' ? node.shapeWithTextType : undefined
+}
+
+function missingLibraryAliasOf(node: SceneNode): string | undefined {
+  return readPluginData(node.pluginData, OPEN_PENCIL_PLUGIN_DATA.penMissingLibraryReference)?.alias
 }
 
 /** The layers whose rows draw their own outline, as Figma's do; others keep their kind's glyph. */
@@ -55,6 +61,8 @@ function nodeToLayerNode(node: SceneNode): LayerNode {
     layoutMode: node.layoutMode,
     slot: !!slotPropertyId(node),
     icon: !!readIcon(node),
+    script: !!scriptOfNode(node),
+    missingLibraryAlias: missingLibraryAliasOf(node),
     shapeWithTextType: shapeWithTextTypeOf(node),
     outline: outlineOf(node),
     image: showsImage(node),
@@ -118,12 +126,16 @@ export function indexLayerNodes(items: readonly LayerNode[]): Map<string, LayerN
 
 export function patchLayerNode(target: LayerNode, source: SceneNode): boolean {
   const outline = outlineOf(source)
+  const script = !!scriptOfNode(source)
+  const missingLibraryAlias = missingLibraryAliasOf(source)
   const changed =
     target.name !== source.name ||
     target.type !== source.type ||
     target.layoutMode !== source.layoutMode ||
     target.slot !== !!slotPropertyId(source) ||
     target.icon !== !!readIcon(source) ||
+    target.script !== script ||
+    target.missingLibraryAlias !== missingLibraryAlias ||
     target.shapeWithTextType !== shapeWithTextTypeOf(source) ||
     !sameOutline(target.outline, outline) ||
     target.image !== showsImage(source) ||
@@ -137,6 +149,8 @@ export function patchLayerNode(target: LayerNode, source: SceneNode): boolean {
   target.layoutMode = source.layoutMode
   target.slot = !!slotPropertyId(source)
   target.icon = !!readIcon(source)
+  target.script = script
+  target.missingLibraryAlias = missingLibraryAlias
   target.shapeWithTextType = shapeWithTextTypeOf(source)
   target.outline = outline
   target.image = showsImage(source)

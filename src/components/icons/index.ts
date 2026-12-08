@@ -10,6 +10,7 @@ import IconGroup from '~icons/lucide/group'
 import IconHand from '~icons/lucide/hand'
 import IconImage from '~icons/lucide/image'
 import IconSection from '~icons/lucide/layout-grid'
+import IconLinkOff from '~icons/lucide/link-2-off'
 import IconMessageCircle from '~icons/lucide/message-circle'
 import IconMinus from '~icons/lucide/minus'
 import IconPenTool from '~icons/lucide/pen-tool'
@@ -99,11 +100,15 @@ export function nodeIcon(node: {
   layoutMode: string
   slot?: boolean
   icon?: boolean
+  script?: boolean
+  missingLibraryAlias?: string
   shapeWithTextType?: ShapeWithTextType
   outline?: LayerOutline
   image?: boolean
   mask?: boolean
 }) {
+  if (node.missingLibraryAlias !== undefined) return IconLinkOff
+  if (node.script) return IconCode
   if (node.slot) return IconSlot
   // Figma marks any masking layer, frames and text too, but marks images on shapes only.
   if (node.mask) return IconMask

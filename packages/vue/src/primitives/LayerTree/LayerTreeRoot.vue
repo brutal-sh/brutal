@@ -88,6 +88,7 @@ const PATCHABLE_NODE_KEYS = new Set<keyof SceneNode>([
   'isMask',
   'fills',
   'strokes',
+  'pluginData',
   ...LAYER_OUTLINE_FIELDS
 ])
 

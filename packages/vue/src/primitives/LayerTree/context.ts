@@ -36,6 +36,10 @@ export interface LayerNode {
   slot?: boolean
   /** Whether the layer is an icon from a set, which keeps its name to be swapped or exported. */
   icon?: boolean
+  /** Whether a frame represents a document script. */
+  script?: boolean
+  /** Alias of the unavailable library represented by this placeholder. */
+  missingLibraryAlias?: string
   /** A shape with text's kind, which its row draws. */
   shapeWithTextType?: ShapeWithTextType
   /** A shape layer's own outline, which its row draws as its icon. */
