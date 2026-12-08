@@ -10,6 +10,7 @@ import { randomHex } from '../random'
 import type { Fill, SceneNode } from '../types'
 import { fragmentShaderOf } from './fragment'
 import type { ShaderPaint, ShaderPreset } from './schema'
+import { shaderShapeKey, shaderUsesShapeDistance } from './shape'
 
 /** What shader paints read of a node. */
 type ShaderNode = Pick<SceneNode, 'fills' | 'strokes' | 'pluginData'>
@@ -110,11 +111,13 @@ export function shaderPresetKey(preset: ShaderPreset): string {
  */
 export function isShaderFrameCurrent(
   shader: ShaderPaint,
-  size: { width: number; height: number }
+  size: { width: number; height: number },
+  shape?: string
 ): boolean {
   const { frame } = shader
   return (
     frame !== undefined &&
+    frame.shape === shape &&
     frame.preset === shaderPresetKey(shader.preset) &&
     Math.round(frame.width) === Math.round(size.width) &&
     Math.round(frame.height) === Math.round(size.height)
@@ -123,7 +126,7 @@ export function isShaderFrameCurrent(
 
 /** A source-only or stale GLSL paint cannot silently turn into empty exported artwork. */
 export function assertFragmentPaintFrame(
-  graph: Pick<SceneGraph, 'images'>,
+  graph: Pick<SceneGraph, 'images' | 'getNode'>,
   node: SceneNode,
   paint: Fill
 ) {
@@ -131,7 +134,8 @@ export function assertFragmentPaintFrame(
   const shader = shaderOfPaint(node, paint)
   const fragment = shader && fragmentShaderOf(shader.preset)
   if (!shader || !fragment) return
-  if (!graph.images.get(shader.image)?.length || !isShaderFrameCurrent(shader, node))
+  const shape = shaderUsesShapeDistance(fragment) ? shaderShapeKey(node, graph) : undefined
+  if (!graph.images.get(shader.image)?.length || !isShaderFrameCurrent(shader, node, shape))
     throw new Error(
       'Render the GLSL shader before exporting. Choose or reload its source in the editor.'
     )

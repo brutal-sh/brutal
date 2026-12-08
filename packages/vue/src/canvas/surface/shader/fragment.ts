@@ -54,12 +54,24 @@ interface EffectCoordinates {
   nodeSize: Size
 }
 
+interface ShapeMask extends Size {
+  alpha: Uint8Array
+}
+
+function objectAlpha(pixels: ImageData): ShapeMask {
+  const { width, height, data } = pixels
+  const alpha = new Uint8Array(width * height)
+  for (let at = 0; at < alpha.length; at++) alpha[at] = data[at * 4 + 3]
+  return { width, height, alpha }
+}
+
 /** A detached WebGL player; GLSL is compiled as graphics, never evaluated as JavaScript. */
 export function createFragmentRenderer(
   shader: FragmentShader,
   logicalSize?: Size,
   objectPixels?: ImageData,
-  effectCoordinates?: EffectCoordinates
+  effectCoordinates?: EffectCoordinates,
+  shapeMask?: ShapeMask
 ) {
   let gl: WebGLRenderingContext | null = null
   let ownsContext = true
@@ -152,12 +164,12 @@ export function createFragmentRenderer(
   }
 
   function bindShape(context: WebGLRenderingContext, location: WebGLUniformLocation) {
-    if (!objectPixels || !('RGBA16F' in context) || typeof context.RGBA16F !== 'number')
-      throw new Error('Shader @sdf requires the layer’s rendered shape.')
+    if (!('RGBA16F' in context) || typeof context.RGBA16F !== 'number')
+      throw new Error('This shader needs WebGL 2.')
     if (!shapeTexture) {
-      const { width, height, data } = objectPixels
-      const alpha = new Uint8Array(width * height)
-      for (let at = 0; at < alpha.length; at++) alpha[at] = data[at * 4 + 3]
+      const mask = shapeMask ?? (objectPixels && objectAlpha(objectPixels))
+      if (!mask) throw new Error('Shader @sdf requires the layer’s rendered shape.')
+      const { width, height, alpha } = mask
       const field = shapeDistanceField(
         alpha,
         width,

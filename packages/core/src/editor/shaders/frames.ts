@@ -1,14 +1,16 @@
-import { isEqual } from 'es-toolkit/predicate'
-
 import type { SceneNode } from '@open-pencil/scene-graph'
 import type { Size } from '@open-pencil/scene-graph/primitives'
 import {
+  changesShaderShape,
+  fragmentShaderOf,
   isShaderFrameCurrent,
   createShaderPaint,
   readShaderPaints,
   shaderFramePixels,
   shaderOfPaint,
   shaderPresetKey,
+  shaderShapeKey,
+  shaderUsesShapeDistance,
   withShaderPaints,
   type ShaderPaint
 } from '@open-pencil/scene-graph/shaders'
@@ -31,8 +33,13 @@ export interface ShaderFramesProgress {
 /** Fields whose change can leave a shader's frame out of date. */
 const FRAME_FIELDS = ['fills', 'strokes', 'pluginData', 'width', 'height'] as const
 
-const frameKey = (shader: ShaderPaint, size: Size) =>
-  JSON.stringify([shader.preset, Math.round(size.width), Math.round(size.height)])
+const frameKey = (shader: ShaderPaint, size: Size, shape?: string) =>
+  JSON.stringify([shader.preset, Math.round(size.width), Math.round(size.height), shape])
+
+function usesShape(shader: ShaderPaint): boolean {
+  const fragment = fragmentShaderOf(shader.preset)
+  return fragment !== null && shaderUsesShapeDistance(fragment)
+}
 
 /** The shaders `node`'s paints show. */
 function shownShaders(node: SceneNode): ShaderPaint[] {
@@ -59,10 +66,15 @@ export function createShaderFrames(
   let timer: ReturnType<typeof setTimeout> | null = null
   let drawing: Promise<void> | null = null
 
-  function isCurrent(shader: ShaderPaint, size: Size): boolean {
+  function shapeKey(shader: ShaderPaint, node: SceneNode): string | undefined {
+    return usesShape(shader) ? shaderShapeKey(node, ctx.graph) : undefined
+  }
+
+  function isCurrent(shader: ShaderPaint, node: SceneNode): boolean {
+    const shape = shapeKey(shader, node)
     const key = drawn.get(shader.image)
-    if (key !== undefined) return key === frameKey(shader, size)
-    return isShaderFrameCurrent(shader, size) && ctx.graph.images.has(shader.image)
+    if (key !== undefined) return key === frameKey(shader, node, shape)
+    return isShaderFrameCurrent(shader, node, shape) && ctx.graph.images.has(shader.image)
   }
 
   function schedule(id: string, preview = false) {
@@ -83,9 +95,8 @@ export function createShaderFrames(
     const graph = ctx.graph
     return [...graph.getAllNodes()].flatMap((node) => {
       if (readShaderPaints(node).length === 0 || !graph.isDescendant(node.id, pageId)) return []
-      const size = { width: node.width, height: node.height }
       return shownShaders(node)
-        .filter((shader) => !isCurrent(shader, size))
+        .filter((shader) => !isCurrent(shader, node))
         .map((shader) => ({ id: node.id, shader }))
     })
   }
@@ -116,16 +127,22 @@ export function createShaderFrames(
   async function drawFrame(id: string, requested: ShaderPaint, active: ShaderRasterizer) {
     const graph = ctx.graph
     const node = graph.getNode(id)
-    if (!node) return
+    const shaderToDraw = node && shownShaders(node).find((item) => item.image === requested.image)
+    if (!node || !shaderToDraw || isCurrent(shaderToDraw, node)) return
     const size = { width: node.width, height: node.height }
-    const bytes = await active.render(requested.preset, shaderFramePixels(size), size)
-    // The preset, the layer, or the document may have changed while the frame was drawn.
+    const shape = shapeKey(shaderToDraw, node)
+    const key = frameKey(shaderToDraw, size, shape)
+    const source = shape
+      ? { graph, node, shape, renderer: ctx.getRenderer() ?? undefined }
+      : undefined
+    const bytes = await active.render(shaderToDraw.preset, shaderFramePixels(size), size, source)
     const now = graph === ctx.graph ? graph.getNode(id) : undefined
     const current = now && shownShaders(now).find((item) => item.image === requested.image)
-    if (!bytes || !now || !current || !isEqual(current.preset, requested.preset)) return
+    if (!bytes || !now || !current || active !== rasterizer) return
+    if (key !== frameKey(current, now, shapeKey(current, now))) return
     const shader = graph.applyImportedStateDuring(() => independentFrame(now, current))
     graph.images.set(shader.image, bytes)
-    drawn.set(shader.image, frameKey(shader, size))
+    drawn.set(shader.image, key)
     for (const renderer of ctx.getRenderers()) renderer.forgetImage(shader.image)
     // Not an edit of its own: the frame follows the preset and size an edit set.
     graph.applyImportedStateDuring(() => {
@@ -133,7 +150,7 @@ export function createShaderFrames(
         pluginData: withShaderPaints(
           now,
           [...now.fills, ...now.strokes],
-          [{ ...shader, frame: { ...size, preset: shaderPresetKey(shader.preset) } }]
+          [{ ...shader, frame: { ...size, preset: shaderPresetKey(shader.preset), shape } }]
         )
       })
     })
@@ -148,9 +165,7 @@ export function createShaderFrames(
       pending.delete(id)
       const node = ctx.graph.getNode(id)
       if (!node) continue
-      const size = { width: node.width, height: node.height }
       for (const shader of shownShaders(node)) {
-        if (isCurrent(shader, size)) continue
         // A frame that fails to draw keeps the one it has, and the next edit tries again.
         await drawFrame(id, shader, active).catch((error: unknown) => {
           console.warn('Could not draw a shader frame', error)
@@ -203,18 +218,44 @@ export function createShaderFrames(
     })
   }
 
+  function scheduleBooleanShapes(id: string | null, preview = false) {
+    const graph = ctx.graph
+    let node = id ? graph.getNode(id) : undefined
+    const visited = new Set<string>()
+    while (node && !visited.has(node.id)) {
+      visited.add(node.id)
+      if (node.type === 'BOOLEAN_OPERATION' && readShaderPaints(node).some(usesShape)) {
+        schedule(node.id, preview)
+      }
+      node = node.parentId ? graph.getNode(node.parentId) : undefined
+    }
+  }
+
+  function onUpdate(id: string, changes: Partial<SceneNode>, preview = false) {
+    const changesFrame = FRAME_FIELDS.some((field) => field in changes)
+    const changesOutline = changesShaderShape(changes)
+    if (!changesFrame && !changesOutline) return
+    const node = ctx.graph.getNode(id)
+    if (!node) return
+    const shaders = readShaderPaints(node)
+    if (changesFrame ? shaders.length > 0 : shaders.some(usesShape)) schedule(id, preview)
+    if (changesOutline) scheduleBooleanShapes(node.parentId, preview)
+  }
+
   ctx.onEditorEvent('node:created', (node) => {
     if (readShaderPaints(node).length > 0) schedule(node.id)
+    scheduleBooleanShapes(node.parentId)
   })
-  ctx.onEditorEvent('node:updated', (id, changes) => {
-    if (!FRAME_FIELDS.some((field) => field in changes)) return
-    const node = ctx.graph.getNode(id)
-    if (node && readShaderPaints(node).length > 0) schedule(id)
+  ctx.onEditorEvent('node:updated', onUpdate)
+  ctx.onEditorEvent('node:previewUpdated', (id, changes) => onUpdate(id, changes, true))
+  ctx.onEditorEvent('node:deleted', (_id, parent) => scheduleBooleanShapes(parent))
+  ctx.onEditorEvent('node:reparented', (_id, from, to) => {
+    scheduleBooleanShapes(from)
+    scheduleBooleanShapes(to)
   })
-  ctx.onEditorEvent('node:previewUpdated', (id, changes) => {
-    if (!FRAME_FIELDS.some((field) => field in changes)) return
-    const node = ctx.graph.getNode(id)
-    if (node && readShaderPaints(node).length > 0) schedule(id, true)
+  ctx.onEditorEvent('node:reordered', (_id, parent, _index, previous) => {
+    scheduleBooleanShapes(parent)
+    if (previous !== parent) scheduleBooleanShapes(previous)
   })
   // A new document's frames are drawn page by page as each is prepared.
   ctx.onEditorEvent('graph:replaced', () => {

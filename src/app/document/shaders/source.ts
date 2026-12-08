@@ -1,4 +1,8 @@
-import { MAX_FRAGMENT_SOURCE_LENGTH, type FragmentShader } from '@open-pencil/scene-graph/shaders'
+import {
+  MAX_FRAGMENT_SOURCE_LENGTH,
+  shaderUsesShapeDistance,
+  type FragmentShader
+} from '@open-pencil/scene-graph/shaders'
 import { createFragmentRenderer } from '@open-pencil/vue/canvas/surface'
 
 import { documentAssetReader } from '@/app/document/io/assets'
@@ -9,10 +13,16 @@ import { readBoundedFile } from '@/app/tauri/files'
 /** Compile before replacing the current paint, keeping diagnostics beside the source field. */
 export async function validateFragmentSource(shader: FragmentShader, objectInput = false) {
   if (shader.error) throw new Error(shader.error)
+  const shape =
+    shaderUsesShapeDistance(shader) && !objectInput
+      ? { width: 8, height: 8, alpha: new Uint8Array(64).fill(255, 0, 32) }
+      : undefined
   const renderer = createFragmentRenderer(
     shader,
     undefined,
-    objectInput ? new ImageData(8, 8) : undefined
+    objectInput ? new ImageData(8, 8) : undefined,
+    undefined,
+    shape
   )
   try {
     const canvas = document.createElement('canvas')

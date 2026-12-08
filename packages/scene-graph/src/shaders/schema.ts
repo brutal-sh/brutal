@@ -40,7 +40,9 @@ export const shaderPaintSchema = v.object({
       width: v.pipe(v.number(), v.finite(), v.minValue(0)),
       height: v.pipe(v.number(), v.finite(), v.minValue(0)),
       /** The preset's key (`shaderPresetKey`) when the frame was rendered. */
-      preset: v.pipe(v.string(), v.nonEmpty())
+      preset: v.pipe(v.string(), v.nonEmpty()),
+      /** The layer-local outline when a shape-distance fill was rendered. */
+      shape: v.optional(v.pipe(v.string(), v.nonEmpty()))
     })
   )
 })

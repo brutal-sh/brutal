@@ -12,7 +12,8 @@ import { layerPath } from '@open-pencil/scene-graph/behaviours'
 import {
   fragmentShaderOf,
   nodeShaderFrameKey,
-  shaderOfPaint
+  shaderOfPaint,
+  shaderUsesShapeDistance
 } from '@open-pencil/scene-graph/shaders'
 
 import { wrapRole } from './controls'
@@ -45,7 +46,8 @@ function shaderImage(element: DesignElement): string | undefined {
   if (!node || !fill) return undefined
   const shader = shaderOfPaint(node, fill)
   if (!shader) return undefined
-  return /@mouse\b/.test(fragmentShaderOf(shader.preset)?.source ?? '')
+  const fragment = fragmentShaderOf(shader.preset)
+  return fragment && (/@mouse\b/.test(fragment.source) || shaderUsesShapeDistance(fragment))
     ? nodeShaderFrameKey(shader.image, node.id)
     : shader.image
 }
