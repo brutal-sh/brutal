@@ -8,6 +8,7 @@ import {
   ownsInstanceChildren
 } from '@open-pencil/scene-graph/instances'
 import {
+  bindingOverrideField,
   copiedComponentLayerId,
   getInstanceOverride,
   hasInstanceOverride,
@@ -190,7 +191,14 @@ export function writeInstance(
           claims.set(field, value)
       }
     }
-    if (isEqual(copy.boundVariables, original.boundVariables)) claims.delete('boundVariables')
+    // The editor also records a whole-layer marker alongside exact binding changes.
+    const fields = Object.keys({ ...original.boundVariables, ...copy.boundVariables })
+    const hasOnlySpecificChanges = fields.every(
+      (field) =>
+        original.boundVariables[field] === copy.boundVariables[field] ||
+        claims.has(bindingOverrideField(field))
+    )
+    if (hasOnlySpecificChanges) claims.delete('boundVariables')
     const body = noteBody(graph, copy)
     const originalBody = noteBody(graph, original)
     if (body && originalBody) {

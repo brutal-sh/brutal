@@ -1,0 +1,1 @@
+- Preserve an edited component instance variable binding when saving a Pen document.
