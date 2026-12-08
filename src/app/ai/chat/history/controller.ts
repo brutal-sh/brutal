@@ -316,21 +316,33 @@ export function createConversationHistory<TChat extends HistoryChat>(
       await createDraft()
     })
   }
-  function open(id: string) {
+  function open(id: string, { sourceDocumentId }: { sourceDocumentId?: string } = {}) {
     return serialize(async () => {
-      if (current.value?.id === id) return
+      const editor = runtime.getEditor()
+      const stillInSource = () =>
+        !sourceDocumentId ||
+        (runtime.getEditor() === editor && chatDocumentId(editor) === sourceDocumentId)
+      if (!stillInSource()) return
+      if (
+        current.value?.id === id &&
+        (!sourceDocumentId || (owner?.deref() === editor && !readOnly.value))
+      ) {
+        return
+      }
       if (background.has(id)) {
-        if (owner?.deref() === runtime.getEditor()) {
+        if (owner?.deref() === editor) {
           await leaveConversation()
-          await restoreBackground(id)
+          if (stillInSource()) await restoreBackground(id)
           return
         }
         await stopBackground(id)
       }
       const conversation = await store.read(id)
-      if (!conversation) return
+      if (!conversation || (sourceDocumentId && conversation.documentId !== sourceDocumentId))
+        return
+      if (!stillInSource()) return
       await leaveConversation()
-      await activate(conversation)
+      if (stillInSource()) await activate(conversation)
     })
   }
   function rename(id: string, title: string) {

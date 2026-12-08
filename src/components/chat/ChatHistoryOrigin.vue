@@ -5,10 +5,14 @@ import { useI18n } from '@open-pencil/vue/i18n'
 
 import { canOpenChatOrigin, openChatOrigin } from '@/app/ai/chat/history/origin'
 import type { ConversationMeta } from '@/app/ai/chat/history/types'
+import { useAIChat } from '@/app/ai/chat/use'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import AppAlert from '@/components/ui/feedback/AppAlert.vue'
 
-const { origin } = defineProps<{ origin: Pick<ConversationMeta, 'documentId' | 'documentName'> }>()
+const { origin } = defineProps<{
+  origin: Pick<ConversationMeta, 'id' | 'documentId' | 'documentName'>
+}>()
+const { history } = useAIChat()
 const { ai } = useI18n()
 const pending = ref(false)
 const failed = ref(false)
@@ -22,7 +26,10 @@ async function openSource() {
   if (pending.value) return
   pending.value = true
   try {
-    failed.value = !(await openChatOrigin(origin.documentId, () => active))
+    const { id, documentId } = origin
+    const opened = await openChatOrigin(documentId, () => active)
+    if (opened) await history.open(id, { sourceDocumentId: documentId })
+    else failed.value = true
   } catch {
     failed.value = true
   } finally {
