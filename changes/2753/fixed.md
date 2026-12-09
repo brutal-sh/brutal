@@ -1,0 +1,1 @@
+- The missing-font banner waits for faces that are still loading, so a temporary warning does not shift the canvas.

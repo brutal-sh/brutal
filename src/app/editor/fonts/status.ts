@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { computeAllLayouts, layoutAuthoredNodes } from '@open-pencil/core/layout'
 import {
   documentFontStatus,
+  fontFaceDemand,
   fontManager,
   fontResolver,
   loadDocumentFonts,
@@ -17,6 +18,10 @@ import { loadFont, requestLocalFontAccess } from '@/app/editor/fonts'
 
 function faceKey({ library, family, style }: DocumentFontFaceStatus): string {
   return JSON.stringify([library, family, style])
+}
+
+function faceIsLoading({ family, style }: DocumentFontFaceStatus): boolean {
+  return fontResolver.state(fontFaceDemand(family, style)).state === 'loading'
 }
 
 export function useDocumentFontStatus() {
@@ -37,7 +42,9 @@ export function useDocumentFontStatus() {
 
   const status = computed(() => {
     void revision.value
-    return documentFontStatus(editor.graph, editor.state.currentPageId)
+    const report = documentFontStatus(editor.graph, editor.state.currentPageId)
+    const issues = report.issues.filter((face) => !faceIsLoading(face))
+    return { ...report, faithful: issues.length === 0, issues }
   })
 
   async function retry() {
@@ -56,16 +63,16 @@ export function useDocumentFontStatus() {
         preparation.cancel()
         return
       }
-      const issues = documentFontStatus(graph, pageId).issues
+      const issues = documentFontStatus(graph, pageId).issues.filter((face) => !faceIsLoading(face))
       if (issues.length && fontManager.localAccessState() === 'prompt') {
         await requestLocalFontAccess().catch(() => [])
       }
       await Promise.all(
-        issues.map(async ({ family, style }) => {
+        issues.map(async (face) => {
+          if (isStale() || faceIsLoading(face)) return
+          const { family, style } = face
           fontManager.resetWebFontFailures(family, style)
-          fontResolver.reset(
-            `face:${family.trim().toLocaleLowerCase()}:${style.toLocaleLowerCase()}`
-          )
+          fontResolver.reset(fontFaceDemand(family, style))
           await loadFont(family, style, '', preparation.signal)
         })
       )

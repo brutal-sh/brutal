@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
 
+import type { FontManager } from '#core/text/fonts'
+import type { fontFaceDemand, fontResolver } from '#core/text/resolver'
+
 import { CanvasHelper } from '#tests/helpers/canvas'
 
 test('the font settings gear opens Settings › Fonts without desktop-only cache actions', async ({
@@ -90,4 +93,45 @@ test('the font settings gear opens Settings › Fonts without desktop-only cache
   await page.keyboard.press('Escape')
   await expect(panel).toBeHidden()
   await expect(typography).toBeVisible()
+})
+
+test('the font banner waits for a requested face to settle', async ({ page }) => {
+  await page.goto('/?test')
+  await new CanvasHelper(page).waitForInit()
+  await page.evaluate(async () => {
+    const textModuleURL = '/packages/core/src/text/index.ts'
+    const text: {
+      fontManager: FontManager
+      fontResolver: typeof fontResolver
+      fontFaceDemand: typeof fontFaceDemand
+    } = await import(textModuleURL)
+    const { fontManager, fontResolver, fontFaceDemand } = text
+    const store = window.openPencil?.getStore?.()
+    if (!store) throw new Error('Editor did not initialize')
+    const family = 'Brutal QA Delayed Font'
+    const load = Promise.withResolvers<null>()
+    fontManager.setOnlineFontProviders({
+      google: false,
+      fontsource: false,
+      bunny: false,
+      fontshare: false
+    })
+    fontManager.setHostFontLoader((name) =>
+      name === family ? load.promise : Promise.resolve(null)
+    )
+    void fontResolver.demand(fontFaceDemand(family, 'Regular'))
+    const id = store.createShape('TEXT', 20, 20, 250, 40)
+    store.updateNode(id, { text: 'Font notice fixture', fontFamily: family })
+    document.addEventListener('qa:settle-font', () => load.resolve(null), { once: true })
+  })
+
+  const banner = page.getByTestId('font-status-banner')
+  try {
+    await expect(banner).toBeHidden({ timeout: 1_000 })
+  } finally {
+    await page.evaluate(() => document.dispatchEvent(new Event('qa:settle-font')))
+  }
+  await expect(banner).toBeVisible()
+  await page.getByTestId('font-status-toggle').click()
+  await expect(page.getByTestId('font-status-issue')).toContainText('Brutal QA Delayed Font')
 })
