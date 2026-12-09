@@ -38,6 +38,7 @@ import {
   withoutPluginData,
   type PluginDataKey
 } from './field'
+import { canvasBrowserViewportSchema } from './schema'
 
 const DIRECTIONS = ['AUTO', 'LTR', 'RTL'] as const satisfies readonly (
   | TextDirection
@@ -194,6 +195,11 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
   ),
   slideOrderBasis: textPluginDataField('brutal:slide-order-basis', 'format', ['document']),
   script: jsonPluginDataField('script', 'content', scriptDefinitionSchema),
+  canvasBrowserViewport: jsonPluginDataField(
+    'brutal:canvas-browser-viewport',
+    'content',
+    canvasBrowserViewportSchema
+  ),
   canvasBrowserUrl: jsonPluginDataField(
     'brutal:canvas-browser-url',
     'content',

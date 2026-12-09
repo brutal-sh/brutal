@@ -145,3 +145,43 @@ test('exports a native Browser frame in 2.26 and refuses unrepresentable frame e
     buildPenGraph(document({ ...browser, name: 'Display name', title: 'Different title' }))
   ).toThrow('/children/0/children/0/title')
 })
+
+test('keeps independent Browser viewports across save and reopen without adding defaults', () => {
+  const layers = [
+    { ...browser, scrollX: 0, scrollY: 320, deviceId: 'phone' },
+    {
+      ...browser,
+      id: 'tablet',
+      scrollX: 160,
+      scrollY: 720,
+      zoom: 1.25,
+      deviceId: 'tablet-landscape'
+    },
+    { ...browser, id: 'default' }
+  ]
+  const graph = parsePenFile(JSON.stringify(document(...layers)))
+  const reopened = parsePenFile(writePenFile(graph))
+  expect(writePenDocument(reopened).children[0]?.children).toEqual(layers)
+})
+
+test.each([
+  ['scrollX', '40'],
+  ['scrollY', null],
+  ['zoom', 0],
+  ['deviceId', '']
+])('rejects invalid Browser viewport values at %s', (field, value) => {
+  expect(inspectPenCompatibility(document({ ...browser, [field]: value }))).toContainEqual(
+    expect.objectContaining({ code: 'unsupported-field', path: `/children/0/children/0/${field}` })
+  )
+})
+
+test('refuses to silently drop corrupt or conflicting Browser viewports', () => {
+  const graph = parsePenFile(JSON.stringify(document({ ...browser, zoom: 1.25 })))
+  const data = graph.getNode(browser.id)?.pluginData ?? []
+  const field = OPEN_PENCIL_PLUGIN_DATA.canvasBrowserViewport
+  const entry = withPluginData([], field, { zoom: 2 })
+  graph.updateNode(browser.id, { pluginData: [...data, ...entry] })
+  expect(() => writePenDocument(graph)).toThrow('/children/0/children/0/pluginData')
+  graph.updateNode(browser.id, { pluginData: withPluginData(data, field, { zoom: -1 }) })
+  expect(() => writePenDocument(graph)).toThrow('/children/0/children/0/pluginData')
+})

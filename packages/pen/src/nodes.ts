@@ -1,3 +1,4 @@
+import { pick } from 'es-toolkit/object'
 import * as v from 'valibot'
 
 import type {
@@ -433,6 +434,12 @@ export function* createSceneNodeSteps(
     const node = build.graph.createNode(type, parentId, { id: pen.id })
     if (fields.type === 'browser') {
       const browser = v.parse(penBrowserSchema, fields)
+      const viewport = pick(browser, ['scrollX', 'scrollY', 'zoom', 'deviceId'])
+      const data = withPluginData(
+        node.pluginData,
+        OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl,
+        browser.url
+      )
       build.graph.updateNode(node.id, {
         name: browser.name ?? browser.title ?? 'Browser',
         x: browser.x ?? 0,
@@ -440,9 +447,9 @@ export function* createSceneNodeSteps(
         width: browser.width,
         height: browser.height,
         pluginData: withPluginData(
-          node.pluginData,
-          OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl,
-          browser.url
+          data,
+          OPEN_PENCIL_PLUGIN_DATA.canvasBrowserViewport,
+          Object.keys(viewport).length ? viewport : undefined
         )
       })
       yield

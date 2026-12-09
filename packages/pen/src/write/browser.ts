@@ -4,6 +4,7 @@ import type { SceneNode } from '@open-pencil/scene-graph'
 import {
   contentPluginData,
   hasPluginData,
+  isPluginDataEntry,
   OPEN_PENCIL_PLUGIN_DATA,
   readPluginData,
   withoutPluginData
@@ -14,6 +15,7 @@ import { penBrowserSchema, type PenNode } from '../schema'
 import { nodeDiagnostics, type PenExportDiagnostic } from './diagnostics'
 
 const browserURL = OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl
+const browserViewport = OPEN_PENCIL_PLUGIN_DATA.canvasBrowserViewport
 const BROWSER_WRITTEN = new Set<keyof SceneNode>([
   'id',
   'type',
@@ -40,7 +42,11 @@ export function writeBrowser(
     diagnostics.push({ nodeId: node.id, path: `${path}${fieldPath}`, message })
   if (!topLevel || node.type !== 'FRAME')
     add('/type', 'A Browser layer must be a frame directly on a visible page.')
-  const otherPluginData = withoutPluginData(node.pluginData, [browserURL])
+  const viewport = readPluginData(node.pluginData, browserViewport)
+  const entries = node.pluginData.filter((entry) => isPluginDataEntry(entry, browserViewport))
+  if (entries.length > 1 || (entries.length && !viewport))
+    add('/pluginData', 'Browser viewport data is invalid or duplicated.')
+  const otherPluginData = withoutPluginData(node.pluginData, [browserURL, browserViewport])
   if (contentPluginData(otherPluginData).length)
     add('/pluginData', 'Browser layers cannot store other plugin content.')
   diagnostics.push(
@@ -48,6 +54,7 @@ export function writeBrowser(
   )
 
   const result = {
+    ...viewport,
     type: 'browser',
     id: node.id,
     name: node.name === 'Browser' ? undefined : node.name,

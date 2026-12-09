@@ -1,0 +1,1 @@
+- Browser layers in Pen 2.26 files keep their saved scroll offsets, zoom, and device preset when opened and saved again.

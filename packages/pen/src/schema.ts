@@ -3,7 +3,10 @@ import stripJSONComments from 'strip-json-comments'
 import * as v from 'valibot'
 
 import { MAX_MESH_DIMENSION } from '@open-pencil/scene-graph/constants'
-import { isDocumentRelativeBrowserAddress } from '@open-pencil/scene-graph/plugin-data'
+import {
+  canvasBrowserViewportSchema,
+  isDocumentRelativeBrowserAddress
+} from '@open-pencil/scene-graph/plugin-data'
 import {
   MAX_FRAGMENT_SOURCE_LENGTH,
   MAX_FRAGMENT_ERROR_LENGTH,
@@ -90,6 +93,7 @@ export const penBrowserSchema = v.pipe(
     y: v.optional(browserCoordinateSchema),
     width: browserSizeSchema,
     height: browserSizeSchema,
+    ...canvasBrowserViewportSchema.entries,
     url: penBrowserAddressSchema
   }),
   v.forward(
