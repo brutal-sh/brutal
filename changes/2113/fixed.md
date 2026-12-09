@@ -1,0 +1,1 @@
+- Shift-drag moves selected layers together along one axis. Shift-click removes a layer on release.

@@ -129,6 +129,8 @@ export interface DragMove {
   ignoreAutoLayout?: boolean
   /** Selected instead if the press ends as a click without dragging. */
   selectOnClick?: string
+  /** Shift removes this layer only when the press ends as a click. */
+  clickDeselectsId?: string
   /** Where Control drops layers among an auto layout frame's children. */
   absoluteInsertIndex?: number
 }

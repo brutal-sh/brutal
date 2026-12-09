@@ -3,7 +3,7 @@ import type { SceneNode } from '@open-pencil/scene-graph'
 
 import { duplicateAndDrag } from '#vue/shared/input/duplicate-drag'
 import { collectFlowDrags } from '#vue/shared/input/flow-reorder'
-import type { DragState } from '#vue/shared/input/types'
+import type { DragMove } from '#vue/shared/input/types'
 
 /** Whether nothing selected can move: locked layers, and layers inside locked ones, stay put. */
 export function selectionIsLocked(editor: Editor) {
@@ -15,7 +15,11 @@ export function selectionIsLocked(editor: Editor) {
  * selected layer, or a selected layer under the point lies inside the hit group or boolean.
  */
 export function pressesSelection(hit: SceneNode, cx: number, cy: number, editor: Editor) {
-  return [...editor.state.selectedIds].some((id) => {
+  return selectedLayerHoldingPress(hit, cx, cy, editor) !== undefined
+}
+
+export function selectedLayerHoldingPress(hit: SceneNode, cx: number, cy: number, editor: Editor) {
+  return [...editor.state.selectedIds].find((id) => {
     if (id === hit.id || editor.graph.isLockedInTree(id)) return false
     if (editor.graph.isDescendant(hit.id, id)) return true
     return editor.graph.isDescendant(id, hit.id) && editor.graph.isPointInNode(id, cx, cy)
@@ -102,7 +106,7 @@ export function createSelectionMoveDrag(
   sy: number,
   editor: Editor,
   duplicate: boolean
-): DragState {
+): DragMove {
   if (duplicate && editor.state.selectedIds.size > 0)
     return duplicateAndDrag(cx, cy, sx, sy, editor).drag
 

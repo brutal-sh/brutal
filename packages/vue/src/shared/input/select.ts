@@ -15,6 +15,7 @@ import {
   createSelectionMoveDrag,
   clickSelectsInside,
   pressesSelection,
+  selectedLayerHoldingPress,
   selectionIsLocked
 } from '#vue/shared/input/select/move'
 import { tryStartShapeHandleDrag } from '#vue/shared/input/shape-handles'
@@ -122,25 +123,33 @@ export function handleSelectDown(
   )
     return
 
-  const hit =
-    tinySelectionAt(cx, cy, editor) ?? resolveHit(cx, cy, editor, fns, e.metaKey || e.ctrlKey)
+  const deep = e.metaKey || e.ctrlKey
+  const hit = tinySelectionAt(cx, cy, editor) ?? resolveHit(cx, cy, editor, fns, deep)
   if (!hit) {
     if (!editor.state.enteredContainerId) startMarquee(cx, cy, editor, setDrag)
     return
   }
 
   const keepsSelection = !e.shiftKey && pressesSelection(hit, cx, cy, editor)
-  selectOnPress(hit, e.shiftKey, keepsSelection, editor)
+  // A Shift press can still become an axis-locked drag of the entire selection.
+  let clickDeselectsId: string | undefined
+  if (e.shiftKey) {
+    if (editor.state.selectedIds.has(hit.id)) clickDeselectsId = hit.id
+    else if (!deep && !editor.state.readOnly)
+      clickDeselectsId = selectedLayerHoldingPress(hit, cx, cy, editor)
+  }
+  if (!clickDeselectsId) selectOnPress(hit, e.shiftKey, keepsSelection, editor)
 
-  if (editor.state.readOnly) {
-    selectInsideOnPress(hit, keepsSelection, editor)
+  if (editor.state.readOnly || selectionIsLocked(editor)) {
+    if (clickDeselectsId) editor.select([clickDeselectsId], true)
+    else if (editor.state.readOnly) selectInsideOnPress(hit, keepsSelection, editor)
     return
   }
-  if (selectionIsLocked(editor)) return
 
   const drag = createSelectionMoveDrag(cx, cy, sx, sy, editor, e.altKey)
-  // A click without dragging still selects a layer inside a selected frame; groups need a double-click.
-  if (drag.type === 'move' && keepsSelection && !editor.state.selectedIds.has(hit.id)) {
+  drag.clickDeselectsId = clickDeselectsId
+  // A plain click enters a selected frame. Groups need a double-click.
+  if (keepsSelection && !editor.state.selectedIds.has(hit.id)) {
     drag.selectOnClick = clickSelectsInside(hit, editor) ? hit.id : undefined
   }
   setDrag(drag)
