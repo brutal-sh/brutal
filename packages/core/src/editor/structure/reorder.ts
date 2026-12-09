@@ -27,6 +27,10 @@ export function createStructureReorderActions(ctx: EditorContext) {
   }
 
   function reorderInAutoLayout(nodeId: string, parentId: string, insertIndex: number) {
+    ctx.undo.runBatch('Reorder', () => reorderInFlow(nodeId, parentId, insertIndex))
+  }
+
+  function reorderInFlow(nodeId: string, parentId: string, insertIndex: number) {
     const parent = ctx.graph.getNode(parentId)
     if (!parent || parent.layoutMode === 'NONE') return
 
@@ -64,6 +68,10 @@ export function createStructureReorderActions(ctx: EditorContext) {
    * is refused when it would put a component inside itself.
    */
   function reorderChildWithUndo(nodeId: string, newParentId: string, insertIndex: number) {
+    ctx.undo.runBatch('Reorder', () => reorderChild(nodeId, newParentId, insertIndex))
+  }
+
+  function reorderChild(nodeId: string, newParentId: string, insertIndex: number) {
     assertNodeEditable(ctx.graph, nodeId)
     assertNodeEditable(ctx.graph, newParentId)
     const node = ctx.graph.getNode(nodeId)
@@ -116,14 +124,16 @@ export function createStructureReorderActions(ctx: EditorContext) {
   function setChildOrder(parentId: string, order: readonly string[], label = 'Reorder') {
     const before = ctx.graph.getNode(parentId)?.childIds
     if (!before || order.every((id, index) => id === before[index])) return
-    if (!prepareSlotEdits(ctx, [parentId])) return
-    const previous = [...before]
-    const next = [...order]
-    applyChildOrder(parentId, next)
-    ctx.undo.push({
-      label,
-      forward: () => applyChildOrder(parentId, next),
-      inverse: () => applyChildOrder(parentId, previous)
+    ctx.undo.runBatch(label, () => {
+      if (!prepareSlotEdits(ctx, [parentId])) return
+      const previous = [...before]
+      const next = [...order]
+      applyChildOrder(parentId, next)
+      ctx.undo.push({
+        label,
+        forward: () => applyChildOrder(parentId, next),
+        inverse: () => applyChildOrder(parentId, previous)
+      })
     })
   }
 

@@ -1,0 +1,1 @@
+- Undo restores inherited slot content in one step after duplicating, dragging, or reordering layers in a component instance.
