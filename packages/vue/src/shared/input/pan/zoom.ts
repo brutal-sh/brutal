@@ -50,6 +50,8 @@ export function setupPanZoom(
     momentum.cancel()
 
     if (activeTouches.length === 2) {
+      // A short touch pinch can start and end before a queued WebKit gesture runs.
+      discardPendingGesture()
       if (touchAsMouse) {
         onMouseUp()
         touchAsMouse = false
@@ -158,5 +160,10 @@ export function setupPanZoom(
   useEventListener(canvasRef, 'touchend', onTouchEnd, { passive: false })
   useEventListener(canvasRef, 'touchcancel', onTouchEnd, { passive: false })
 
-  setupSafariGestureZoom(canvasRef, editor, zoomSpeed)
+  const discardPendingGesture = setupSafariGestureZoom(
+    canvasRef,
+    editor,
+    zoomSpeed,
+    () => activeTouches.length >= 2
+  )
 }

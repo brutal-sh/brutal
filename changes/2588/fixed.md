@@ -1,0 +1,1 @@
+- Pinching the canvas on iOS keeps the zoom anchored between your fingers without jumping.

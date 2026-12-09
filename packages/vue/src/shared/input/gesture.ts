@@ -10,27 +10,34 @@ import { PINCH_SCALE_EXPONENT } from '#vue/shared/input/wheel'
  * Zooms on WebKit pinch gestures, which WebKit reports as gesture events instead of Ctrl+wheel.
  * It listens on the canvas's container, so pinches over layers laid on the canvas, such as
  * Preview's live controls and comment pins, zoom it too; they can forward wheel events, but not
- * gestures.
+ * gestures. WebKit also emits gestures during touchscreen pinches, which touch handlers own.
+ * Adapted from Danila Poyarkov’s OpenPencil fix (open-pencil/open-pencil@b2ff6b09e).
  */
 export function setupSafariGestureZoom(
   canvasRef: Ref<HTMLCanvasElement | null>,
   editor: Editor,
-  zoomSpeed: () => number = () => 1
+  zoomSpeed: () => number,
+  touchPinching: () => boolean
 ) {
   const surface = computed(() => canvasRef.value?.parentElement ?? null)
   let gestureStartZoom = 1
   let pendingGesture: { scale: number; sx: number; sy: number } | null = null
 
   function flushGesture() {
-    if (!pendingGesture) return
-    editor.setHoveredNode(null)
-    const { scale, sx, sy } = pendingGesture
+    const pending = pendingGesture
     pendingGesture = null
+    if (!pending || touchPinching()) return
+    editor.setHoveredNode(null)
+    const { scale, sx, sy } = pending
     editor.setZoomAroundPoint(
       gestureStartZoom * scale ** (PINCH_SCALE_EXPONENT * zoomSpeed()),
       sx,
       sy
     )
+  }
+
+  function discardPendingGesture() {
+    pendingGesture = null
   }
 
   const gestureScheduler = createRafScheduler(flushGesture)
@@ -40,6 +47,7 @@ export function setupSafariGestureZoom(
     'gesturestart' as keyof HTMLElementEventMap,
     (e: Event) => {
       e.preventDefault()
+      discardPendingGesture()
       gestureStartZoom = editor.state.zoom
     },
     { passive: false }
@@ -51,7 +59,7 @@ export function setupSafariGestureZoom(
       e.preventDefault()
       const ge = e as GestureEvent
       const canvas = canvasRef.value
-      if (!canvas) return
+      if (!canvas || touchPinching()) return
       const rect = canvas.getBoundingClientRect()
       pendingGesture = {
         scale: ge.scale,
@@ -70,4 +78,6 @@ export function setupSafariGestureZoom(
     },
     { passive: false }
   )
+
+  return discardPendingGesture
 }
