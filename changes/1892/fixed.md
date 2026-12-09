@@ -1,0 +1,1 @@
+- Save and Save As include pending inspector edits and keep canvas text editing active.

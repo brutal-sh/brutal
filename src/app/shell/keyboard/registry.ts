@@ -35,6 +35,7 @@ import type {
   KeyboardShortcutOptions,
   KeyboardShortcutRunOptions
 } from '@/app/shell/keyboard/types'
+import { createSaveMenuActions } from '@/app/shell/menu/save-actions'
 import { appMenuTinykeysShortcut } from '@/app/shell/menu/shortcut'
 import { IS_TAURI } from '@/constants'
 
@@ -121,16 +122,26 @@ function shouldIgnoreShortcut(
   event: KeyboardEvent,
   options: KeyboardShortcutOptions,
   history: boolean,
-  allowCanvasText: boolean
+  allowCanvasText: boolean,
+  save: boolean
 ) {
-  const canvasText = (history || allowCanvasText) && isCanvasTextInput(document.activeElement)
-  const acceptsInput = canvasText || (history && isToggleInput(event.target))
-  return (
+  if (
     event.isComposing ||
     // The scrubbing field cancels on document capture, after this window listener.
     (event.code === 'Escape' && document.querySelector('[data-scrubbing]') !== null) ||
     isControlActivation(event) ||
-    overlayHandlesKeyboard(event, history) ||
+    overlayHandlesKeyboard(event, history)
+  )
+    return true
+  if (save)
+    return event
+      .composedPath()
+      .some(
+        (target) => target instanceof Element && target.hasAttribute('data-editor-input-surface')
+      )
+  const canvasText = (history || allowCanvasText) && isCanvasTextInput(document.activeElement)
+  const acceptsInput = canvasText || (history && isToggleInput(event.target))
+  return (
     (!acceptsInput && (isEditing(event) || options.inputFocused.value)) ||
     (!history &&
       !canvasText &&
@@ -161,6 +172,7 @@ function bindToolShortcuts(bindings: KeyBindingMap, options: KeyboardShortcutRun
 }
 
 export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
+  const saves = createSaveMenuActions(options.store)
   const spaceTool = bindSpaceHandTool(options.inputFocused, options.store)
   const copyScreenColor = createCopyScreenColor()
   const runOptions = (event: KeyboardEvent): KeyboardShortcutRunOptions => ({
@@ -218,7 +230,7 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
     {
       id: 'save-as',
       keys: appMenuTinykeysShortcut('save-as') ?? '$mod+Shift+KeyS',
-      run: ({ store }) => void store.saveFigFileAs()
+      run: saves['save-as']
     },
     {
       id: 'save-version',
@@ -368,7 +380,7 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
     {
       id: 'save',
       keys: appMenuTinykeysShortcut('save') ?? '$mod+KeyS',
-      run: ({ store }) => void store.saveFigFile()
+      run: saves.save
     },
     {
       id: 'open-file',
@@ -420,6 +432,11 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
   const previewKeys = new Set(
     shortcuts.filter((shortcut) => shortcut.preview).flatMap((shortcut) => [shortcut.keys].flat())
   )
+  const saveKeys = new Set(
+    shortcuts
+      .filter(({ id }) => id === 'save' || id === 'save-as')
+      .flatMap(({ keys }) => [keys].flat())
+  )
   const historyKeys = new Set(
     shortcuts
       .filter((shortcut) => shortcut.id === 'edit.undo' || shortcut.id === 'edit.redo')
@@ -444,7 +461,15 @@ export function registerKeyboardShortcuts(options: KeyboardShortcutOptions) {
       Object.entries(bindings).map(([keys, handler]) => [
         keys,
         (event: KeyboardEvent) => {
-          if (shouldIgnoreShortcut(event, options, historyKeys.has(keys), canvasTextKeys.has(keys)))
+          if (
+            shouldIgnoreShortcut(
+              event,
+              options,
+              historyKeys.has(keys),
+              canvasTextKeys.has(keys),
+              saveKeys.has(keys)
+            )
+          )
             return
           if (options.store.state.play && !previewKeys.has(keys)) return
           handler(event)
