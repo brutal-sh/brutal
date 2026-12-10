@@ -31,6 +31,7 @@
   "showHomeComposer": "Показывать поле создания дизайна на главной",
   "browserSection": "Браузер",
   "browserSearchEngine": "Поисковая система",
+  "browserImportIncludeMetadata": "Включать метаданные HTML при импорте страниц",
   "browserAutoFrame": "Автоматически вписывать браузеры в холст",
   "browserAutoFrameDescription": "При открытии браузера сдвигать холст или менять масштаб по необходимости.",
   "editing": "Редактирование",

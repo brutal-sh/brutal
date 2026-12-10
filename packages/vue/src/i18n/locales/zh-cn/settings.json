@@ -31,6 +31,7 @@
   "showHomeComposer": "在首页显示设计输入框",
   "browserSection": "浏览器",
   "browserSearchEngine": "搜索引擎",
+  "browserImportIncludeMetadata": "导入页面时包含 HTML 元数据",
   "browserAutoFrame": "自动调整画布视图以显示浏览器",
   "browserAutoFrameDescription": "在画布上打开浏览器时，根据需要平移或缩放画布。",
   "editing": "编辑",

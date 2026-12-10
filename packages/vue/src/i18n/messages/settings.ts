@@ -55,6 +55,7 @@ export const settingsMessageDefaults = {
   showHomeComposer: 'Show the design composer on Home',
   browserSection: 'Browser',
   browserSearchEngine: 'Search engine',
+  browserImportIncludeMetadata: 'Include HTML metadata when importing pages',
   browserAutoFrame: 'Auto-frame canvas browsers',
   browserAutoFrameDescription: 'Pan or zoom as needed when opening a browser on the canvas.',
   editing: 'Editing',

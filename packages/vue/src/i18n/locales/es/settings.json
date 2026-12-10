@@ -31,6 +31,7 @@
   "showHomeComposer": "Mostrar el cuadro de diseño en Inicio",
   "browserSection": "Navegador",
   "browserSearchEngine": "Motor de búsqueda",
+  "browserImportIncludeMetadata": "Incluir metadatos HTML al importar páginas",
   "browserAutoFrame": "Encuadrar automáticamente los navegadores del lienzo",
   "browserAutoFrameDescription": "Desplaza o ajusta el zoom del lienzo al abrir un navegador cuando sea necesario.",
   "editing": "Edición",

@@ -31,6 +31,7 @@
   "showHomeComposer": "Pokaż pole tworzenia projektu na stronie głównej",
   "browserSection": "Przeglądarka",
   "browserSearchEngine": "Wyszukiwarka",
+  "browserImportIncludeMetadata": "Uwzględniaj metadane HTML podczas importowania stron",
   "browserAutoFrame": "Automatycznie dopasuj widok przeglądarek na płótnie",
   "browserAutoFrameDescription": "Przesuń lub przeskaluj widok płótna w razie potrzeby przy otwieraniu przeglądarki.",
   "editing": "Edycja",

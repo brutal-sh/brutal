@@ -31,6 +31,7 @@
   "showHomeComposer": "ホームにデザイン入力欄を表示",
   "browserSection": "ブラウザー",
   "browserSearchEngine": "検索エンジン",
+  "browserImportIncludeMetadata": "ページの読み込み時に HTML メタデータを含める",
   "browserAutoFrame": "キャンバス上のブラウザーを自動で表示範囲に収める",
   "browserAutoFrameDescription": "キャンバス上でブラウザーを開くときに、必要に応じて表示位置や倍率を調整します。",
   "editing": "編集",

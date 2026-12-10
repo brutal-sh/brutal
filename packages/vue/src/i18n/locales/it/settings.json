@@ -31,6 +31,7 @@
   "showHomeComposer": "Mostra il compositore di design nella Home",
   "browserSection": "Navigazione web",
   "browserSearchEngine": "Motore di ricerca",
+  "browserImportIncludeMetadata": "Includi i metadati HTML durante l’importazione delle pagine",
   "browserAutoFrame": "Inquadra automaticamente i browser sull’area di lavoro",
   "browserAutoFrameDescription": "Sposta o ingrandisci l’area di lavoro quando serve all’apertura di un browser.",
   "editing": "Modifica",

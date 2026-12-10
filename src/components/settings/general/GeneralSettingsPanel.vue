@@ -86,6 +86,10 @@ const autoFrameOnOpen = computed({
   get: () => appPreferences.value.browser.autoFrameOnOpen,
   set: (autoFrameOnOpen: boolean) => updateBrowserPreferences({ autoFrameOnOpen })
 })
+const includeImportMetadata = computed({
+  get: () => appPreferences.value.browser.includeImportMetadata,
+  set: (includeImportMetadata: boolean) => updateBrowserPreferences({ includeImportMetadata })
+})
 const accentModified = computed(
   () => !isEqual(appPreferences.value.appearance.accent, DEFAULT_ACCENT)
 )
@@ -221,6 +225,19 @@ const preserveUnsavedWork = computed({
           @reset="autoFrameOnOpen = defaultAutoFrameOnOpen"
         >
           <AppSwitch v-model="autoFrameOnOpen" :label="settings.browserAutoFrame" />
+        </SettingsRow>
+        <SettingsRow
+          as="label"
+          :label="settings.browserImportIncludeMetadata"
+          :modified="
+            includeImportMetadata !== DEFAULT_APP_PREFERENCES.browser.includeImportMetadata
+          "
+          @reset="includeImportMetadata = DEFAULT_APP_PREFERENCES.browser.includeImportMetadata"
+        >
+          <AppSwitch
+            v-model="includeImportMetadata"
+            :label="settings.browserImportIncludeMetadata"
+          />
         </SettingsRow>
       </SettingsGroup>
     </SettingsSection>

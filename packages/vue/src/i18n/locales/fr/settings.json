@@ -31,6 +31,7 @@
   "showHomeComposer": "Afficher la zone de création sur l’accueil",
   "browserSection": "Navigateur",
   "browserSearchEngine": "Moteur de recherche",
+  "browserImportIncludeMetadata": "Inclure les métadonnées HTML lors de l’importation de pages",
   "browserAutoFrame": "Cadrer automatiquement les navigateurs du canevas",
   "browserAutoFrameDescription": "Déplacer ou zoomer le canevas au besoin à l’ouverture d’un navigateur.",
   "editing": "Édition",
