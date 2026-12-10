@@ -44,6 +44,7 @@ const DEFAULT_COMPUTED_PROPERTIES = [
   'flex-direction',
   'flex-wrap',
   'font-family',
+  'font-feature-settings',
   'font-size',
   'font-style',
   'font-weight',

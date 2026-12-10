@@ -45,6 +45,24 @@ function spacing(node: SceneNode) {
 const ordered = (indentation: number): TextParagraphStyle => ({ listType: 'ORDERED', indentation })
 
 describe('rich text import', () => {
+  test('preserves inherited OpenType toggles, explicit off and normal on editable runs', async () => {
+    const [text] = await texts(
+      `<p style="font-feature-settings:'tnum', 'liga' on, 'liga' 0">1111<span style="font-feature-settings:normal">2222</span><span style="font-feature-settings:'kern' off">VA</span></p>`
+    )
+    expect(text?.fontFeatures).toEqual([
+      { tag: 'TNUM', enabled: true },
+      { tag: 'LIGA', enabled: false }
+    ])
+    expect(text?.styleRuns).toEqual([
+      { start: 4, length: 4, style: { fontFeatures: [] } },
+      { start: 8, length: 2, style: { fontFeatures: [{ tag: 'KERN', enabled: false }] } }
+    ])
+    const [invalid] = await texts(
+      `<p style="font-feature-settings: 'abc' 1, bad, 'tnum' -1, 'kern' 2">plain</p>`
+    )
+    expect(invalid?.fontFeatures).toEqual([])
+  })
+
   test('joins inline formatting into one text with style runs', async () => {
     const [text, ...rest] = await texts(
       '<p style="font-size: 16px">Hello <strong>bold</strong> and <em style="color: #ff0000">red</em><br>next</p>'
@@ -63,7 +81,9 @@ describe('rich text import', () => {
       }
     ])
   })
+})
 
+describe('paragraph and list import', () => {
   test('joins paragraphs and lists into one text, nesting by level, spacing from margins', async () => {
     const [text, ...rest] = await texts(`
       <div>
@@ -91,7 +111,9 @@ describe('rich text import', () => {
     )
     expect(found.map((node) => node.text)).toEqual(['Title', 'Body'])
   })
+})
 
+describe('style run round trip', () => {
   test('reads back the runs and decorations it writes', async () => {
     const { node, back } = await roundTrip({
       text: 'Bold, dotted, offset, struck',
@@ -117,7 +139,9 @@ describe('rich text import', () => {
     expect(back.text).toBe(node.text)
     expect(back.styleRuns).toEqual(node.styleRuns)
   })
+})
 
+describe('paragraph and list round trip', () => {
   test('reads back lists, spacing, indents, and empty paragraphs it writes', async () => {
     const { node, back } = await roundTrip({
       text: 'Intro\nOne\nNested a\nNested b\nTwo\n\nOutro',
@@ -149,7 +173,9 @@ describe('rich text import', () => {
     })
     expect(back.hangingList).toBe(true)
   })
+})
 
+describe('text links and casing', () => {
   test('reads links in text as linked ranges, and a link of text alone as linked text', async () => {
     const [text] = await texts(
       '<p>Read <a href="https://openpencil.dev/docs">the <b>docs</b></a> now</p>'
@@ -189,7 +215,9 @@ describe('rich text import', () => {
     expect(single?.fontFamily).toBe('Noto Sans KR')
     expect(double?.fontFamily).toBe('Fira Code')
   })
+})
 
+describe('link and case round trip', () => {
   test('reads back the links and cases it writes', async () => {
     const styleRuns = [
       {

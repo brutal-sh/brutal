@@ -34,6 +34,7 @@ interface AncestorContext {
 const INHERITED_PROPERTIES = new Set([
   'color',
   'font-family',
+  'font-feature-settings',
   'font-size',
   'font-weight',
   'line-height'
