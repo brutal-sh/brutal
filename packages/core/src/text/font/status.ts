@@ -10,6 +10,8 @@ export type FontFaceStatus = 'available' | 'substituted' | 'unresolved'
 
 export interface DocumentFontFaceStatus {
   library?: string
+  /** Only the declared file can supply this face, even when a host font shares its name. */
+  missingDocumentFile?: true
   family: string
   style: string
   status: FontFaceStatus
@@ -112,7 +114,8 @@ function faceStatus(
     status: defaultSource ? 'substituted' : 'unresolved',
     source: null,
     substituteFamily: defaultSource ? DEFAULT_FONT_FAMILY : null,
-    reason: manager.unavailableReason(use.family, use.style),
+    ...(linked === null && { missingDocumentFile: true as const }),
+    reason: linked === null ? null : manager.unavailableReason(use.family, use.style),
     nodeIds: [...use.nodeIds],
     nodeNames: [...use.nodeNames]
   }
