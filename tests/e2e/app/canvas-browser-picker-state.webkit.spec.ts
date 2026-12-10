@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import { OPEN_PENCIL_PLUGIN_DATA, pluginDataEntry } from '@open-pencil/scene-graph/plugin-data'
 
@@ -7,26 +7,26 @@ import {
   openBrowserFixture
 } from '#tests/helpers/tauri/browser/canvas-preview'
 
-test('cancels the live element picker when the editor becomes read-only', async ({ page }) => {
-  const { actions, finishInitialLoad } = await openBrowserFixture(page)
-  finishInitialLoad()
+async function openPickerBrowser(page: Page, width: number) {
+  const fixture = await openBrowserFixture(page)
+  fixture.finishInitialLoad()
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.evaluate(
-    (entry) => {
+    ({ entry, width }) => {
       const store = window.openPencil?.getStore?.()
       if (!store) throw new Error('Editor unavailable')
       store.graph.createNode('FRAME', store.state.currentPageId, {
         name: 'Picker browser',
-        width: 380,
+        width,
         height: 180,
         fills: [],
         pluginData: [entry]
       })
       store.clearSelection()
-      store.centerOn(190, 90, 1)
+      store.centerOn(width / 2, 90, 1)
       store.requestRender()
     },
-    pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl, address)
+    { entry: pluginDataEntry(OPEN_PENCIL_PLUGIN_DATA.canvasBrowserUrl, address), width }
   )
 
   const setReadOnly = (value: boolean) =>
@@ -37,6 +37,11 @@ test('cancels the live element picker when the editor becomes read-only', async 
     }, value)
 
   await page.getByRole('button', { name: 'Open browser', exact: true }).press('Enter')
+  return { ...fixture, setReadOnly }
+}
+
+test('cancels the live element picker when the editor becomes read-only', async ({ page }) => {
+  const { actions, setReadOnly } = await openPickerBrowser(page, 380)
   const picker = page.getByRole('button', { name: 'Drag an element to the canvas' })
   await picker.press('Enter')
   await expect(picker).toHaveAttribute('aria-pressed', 'true')
@@ -84,4 +89,49 @@ test('cancels the live element picker when the editor becomes read-only', async 
         token: expect.not.stringMatching(String(started.token))
       })
     })
+})
+
+test('requires a new compact picker gesture after edit access returns during placement', async ({
+  page
+}) => {
+  const { actions, setReadOnly, holdCanvasPlacement } = await openPickerBrowser(page, 260)
+  const more = page.getByRole('button', { name: 'More browser actions' })
+  const pick = page.getByRole('menuitemcheckbox', { name: 'Drag an element to the canvas' })
+  const sync = {
+    command: 'canvas_browser_sync',
+    args: expect.objectContaining({ placement: expect.any(Object) })
+  }
+  await expect.poll(() => actions).toContainEqual(sync)
+  await more.press('Enter')
+  await expect(pick).toBeEnabled()
+  await expect
+    .poll(() => actions)
+    .toContainEqual({
+      command: 'canvas_browser_sync',
+      args: expect.objectContaining({ placement: null })
+    })
+  const release = holdCanvasPlacement()
+  const afterMenu = actions.length
+  try {
+    await pick.press('Enter')
+    await expect.poll(() => actions.slice(afterMenu)).toContainEqual(sync)
+    await setReadOnly(true)
+    await setReadOnly(false)
+  } finally {
+    release()
+  }
+  await expect
+    .poll(() => actions.slice(afterMenu))
+    .toContainEqual({
+      command: 'canvas_browser_frame',
+      args: expect.objectContaining({ frame: 'backdrop' })
+    })
+  const start = {
+    command: 'canvas_browser_drag',
+    args: expect.objectContaining({ action: 'start' })
+  }
+  expect(actions.slice(afterMenu)).not.toContainEqual(start)
+  await more.press('Enter')
+  await pick.press('Enter')
+  await expect.poll(() => actions.slice(afterMenu)).toContainEqual(start)
 })
