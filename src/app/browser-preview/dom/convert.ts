@@ -32,8 +32,12 @@ export function extractedPageToGraph(page: ExtractedPage) {
   const graph = sceneGraphFromStyledHTML(document, { pageName: page.title || 'Browser import' })
   const importedRoot = [...graph.nodes.values()].find((node) => node.name === 'browser-page-root')
   if (!importedRoot) throw new Error('The page could not be converted to editable layers.')
-  retainMeasuredGeometry(graph, sources)
-  importedRoot.name = page.title || new URL(page.url).hostname
+  // Keep the full URL for pre-import identity checks only. Query and hash can contain credentials.
+  const source = new URL(page.url)
+  source.search = ''
+  source.hash = ''
+  retainMeasuredGeometry(graph, sources, source.href)
+  importedRoot.name = page.title || source.hostname
   importedRoot.width = page.width
   importedRoot.height = page.height
   importedRoot.clipsContent = true
@@ -41,7 +45,7 @@ export function extractedPageToGraph(page: ExtractedPage) {
     pluginId: 'open-pen-browser',
     key: 'source',
     value: JSON.stringify({
-      url: page.url,
+      url: source.href,
       viewportWidth: page.viewportWidth,
       viewportHeight: page.viewportHeight,
       layout: 'fixed'
@@ -89,7 +93,11 @@ const rasterLabels = {
   'image-comparison': 'Comparison artwork (image)'
 }
 
-function retainMeasuredGeometry(graph: SceneGraph, sources: Map<string, ExtractedNode>) {
+function retainMeasuredGeometry(
+  graph: SceneGraph,
+  sources: Map<string, ExtractedNode>,
+  sourceUrl: string
+) {
   for (const node of graph.nodes.values()) {
     if (node.type !== 'FRAME') continue
     node.layoutMode = 'NONE'
@@ -109,6 +117,18 @@ function retainMeasuredGeometry(graph: SceneGraph, sources: Map<string, Extracte
     })
     node.name = source.rasterized ? rasterLabels[source.rasterized] : source.tag
     if (source.type === 'text') node.name = source.text?.trim().slice(0, 48) || 'Text'
+    if (source.attributes) {
+      node.pluginData.push({
+        pluginId: 'open-pen-browser',
+        key: 'dom-import',
+        value: JSON.stringify({
+          ...source.attributes,
+          type: 'dom-import',
+          sourceUrl,
+          tag: source.tag
+        })
+      })
+    }
     if (source.type === 'text') retainMeasuredText(graph.getChildren(node.id), source)
     if (source.svg) appendInlineSVG(graph, node, source.svg, source.path)
   }

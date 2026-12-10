@@ -1,6 +1,8 @@
 import { expect, spyOn, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 
+import * as v from 'valibot'
+
 import { SkiaRenderer } from '@open-pencil/core/canvas'
 import { getCanvasKit } from '@open-pencil/core/canvaskit'
 import { BUILTIN_IO_FORMATS, IORegistry } from '@open-pencil/core/io'
@@ -21,6 +23,44 @@ test('local export imports require exact explicit URL authorization and request 
     validateExtractedPage({ ...page, url: 'file:///design/another.html' }, page.requestId, url, url)
   ).toThrow()
   expect(() => validateExtractedPage(page, crypto.randomUUID(), url, url)).toThrow('expired')
+})
+
+test('only opted-in HTML metadata survives browser import, Save and reopen', async () => {
+  const io = new IORegistry(BUILTIN_IO_FORMATS)
+  const page = extractedFixture()
+  page.url = 'https://example.test/items?token=private-marker#secret-marker'
+  const button = page.nodes[1]
+  button.tag = 'button'
+  button.attributes = { pencilPickId: 'forged' }
+  expect(() => validateExtractedPage(page, page.requestId, page.url, undefined, true)).toThrow(
+    'unexpected HTML'
+  )
+  button.attributes = { htmlId: 'qa-save', qaAction: 'save' }
+  expect(() => validateExtractedPage(page, page.requestId, page.url)).toThrow('unexpected HTML')
+  const validated = validateExtractedPage(page, page.requestId, page.url, undefined, true)
+  const { graph } = extractedPageToGraph(validated)
+  const metadata = {
+    ...button.attributes,
+    type: 'dom-import',
+    sourceUrl: 'https://example.test/items',
+    tag: 'button'
+  }
+  for (const format of ['pen', 'brut'] as const) {
+    const saved = await io.writeDocument(format, graph)
+    const data = typeof saved.data === 'string' ? new TextEncoder().encode(saved.data) : saved.data
+    const { graph: reopened } = await io.readDocument({ name: `Import.${format}`, data })
+    const layers = [...reopened.nodes.values()]
+    expect(JSON.stringify(layers.flatMap((node) => node.pluginData))).not.toMatch(
+      /private-marker|secret-marker/
+    )
+    const layer = layers.find((node) => node.name === 'button')
+    const entry = layer?.pluginData.find(({ key }) => key === 'dom-import')
+    const stored = v.safeParse(
+      v.pipe(v.string(), v.parseJson(), v.record(v.string(), v.string())),
+      entry?.value
+    )
+    expect(stored.output).toEqual(metadata)
+  }
 })
 
 test('measured nested page becomes independently editable text and frames at recorded positions', () => {
@@ -93,7 +133,7 @@ test('keeps captured regions labeled alongside editable text and rejects missing
   })
 })
 
-test('browser-imported text exports the same pixels after a Brutal save and reopen', async () => {
+function headlineGraph() {
   const fixture = extractedFixture()
   const heading = fixture.nodes.find((node) => node.type === 'text')
   if (!heading) throw new Error('Expected a measured heading')
@@ -108,12 +148,10 @@ test('browser-imported text exports the same pixels after a Brutal save and reop
   const { graph } = extractedPageToGraph(
     validateExtractedPage(fixture, fixture.requestId, fixture.url)
   )
-  const ck = await getCanvasKit()
-  const surface = ck.MakeSurface(1, 1)
-  if (!surface) throw new Error('Expected a test render surface')
-  const renderer = new SkiaRenderer(ck, surface)
-  const io = new IORegistry(BUILTIN_IO_FORMATS)
+  return graph
+}
 
+function headlineProbes(ck: Awaited<ReturnType<typeof getCanvasKit>>, renderer: SkiaRenderer) {
   function exportHeadline(document: SceneGraph) {
     const node = [...document.nodes.values()].find((item) => item.text === 'Shape the work.')
     if (!node) throw new Error('Expected the editable headline')
@@ -149,6 +187,18 @@ test('browser-imported text exports the same pixels after a Brutal save and reop
     }
   }
 
+  return { exportHeadline, pngHash, hasInk }
+}
+
+test('browser-imported text exports the same pixels after a Brutal save and reopen', async () => {
+  const graph = headlineGraph()
+  const ck = await getCanvasKit()
+  const surface = ck.MakeSurface(1, 1)
+  if (!surface) throw new Error('Expected a test render surface')
+  const renderer = new SkiaRenderer(ck, surface)
+  const io = new IORegistry(BUILTIN_IO_FORMATS)
+
+  const { exportHeadline, pngHash, hasInk } = headlineProbes(ck, renderer)
   try {
     await renderer.loadFonts()
     const before = exportHeadline(graph)

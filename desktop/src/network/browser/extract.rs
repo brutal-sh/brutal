@@ -2,7 +2,23 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::time::{sleep, timeout_at, Instant};
 
-const SCRIPT: &str = include_str!("extract.js");
+const SCRIPT: &str = concat!(
+    "(() => {\n",
+    include_str!("extract/styles.js"),
+    "\n",
+    include_str!("extract/media.js"),
+    "\n",
+    include_str!("extract/geometry.js"),
+    "\n",
+    include_str!("extract/decorations.js"),
+    "\n",
+    include_str!("extract/traversal.js"),
+    "\n",
+    include_str!("extract/elements.js"),
+    "\n",
+    include_str!("extract.js"),
+    "\nreturn extractPage\n})()"
+);
 const IDENTIFY_RASTER: &str = include_str!("identify-raster.js");
 const MAX_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
 const LAZY_IMAGE_WAIT: Duration = Duration::from_secs(3);
@@ -30,6 +46,17 @@ pub async fn page(
     target: &url::Url,
     drag_token: Option<&str>,
 ) -> Result<serde_json::Value, String> {
+    page_with_metadata(view, request_id, selected, target, drag_token, false).await
+}
+
+pub async fn page_with_metadata(
+    view: &tauri::Webview,
+    request_id: &str,
+    selected: bool,
+    target: &url::Url,
+    drag_token: Option<&str>,
+    include_metadata: bool,
+) -> Result<serde_json::Value, String> {
     let argument = serde_json::to_string(request_id).map_err(|e| e.to_string())?;
     let url = serde_json::to_string(target.as_str()).map_err(|e| e.to_string())?;
     let drag = drag_token.is_some();
@@ -37,7 +64,7 @@ pub async fn page(
     let macos = cfg!(target_os = "macos");
     let run = |phase| {
         let script = format!(
-            "(() => {{ {IDENTIFY_RASTER}\nreturn ({SCRIPT})({argument}, {selected}, \"{phase}\", {url}, {macos}, {drag_token}); }})()"
+            "(() => {{ {IDENTIFY_RASTER}\nreturn ({SCRIPT})({argument}, {selected}, \"{phase}\", {url}, {macos}, {drag_token}, {include_metadata}); }})()"
         );
         async move {
             if drag {

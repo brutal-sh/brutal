@@ -30,6 +30,13 @@ const nodeSchema = v.strictObject({
     width: dimensionSchema,
     height: dimensionSchema
   }),
+  attributes: v.optional(
+    v.pipe(
+      v.record(v.pipe(v.string(), v.regex(/^[a-zA-Z][\w.-]{0,63}$/)), shortTextSchema),
+      v.minEntries(1),
+      v.maxEntries(34)
+    )
+  ),
   svg: v.optional(inlineSVGSchema),
   rotation: v.optional(v.picklist([45, -135])),
   rasterized: v.optional(v.picklist(['workbench-grid', 'image-comparison'])),
@@ -72,7 +79,8 @@ export function validateExtractedPage(
   input: unknown,
   requestId: string,
   url: string,
-  authorizedExportURL?: string
+  authorizedExportURL?: string,
+  includeMetadata = false
 ): ExtractedPage {
   if (new TextEncoder().encode(JSON.stringify(input)).length > 16 * 1024 * 1024)
     throw new Error('The page exceeds the editable import payload limit.')
@@ -92,11 +100,11 @@ export function validateExtractedPage(
         .map((item) => `${item.path}: ${item.message}`)
         .join('\n')}${page.diagnostics.length > 8 ? '\nMore unsupported content was found.' : ''}`
     )
-  validateNodes(page)
+  validateNodes(page, includeMetadata)
   return page
 }
 
-function validateNodes(page: ExtractedPage) {
+function validateNodes(page: ExtractedPage, includeMetadata: boolean) {
   const depths = new Map<string, number>()
   let textLength = 0
   let imageLength = 0
@@ -106,6 +114,18 @@ function validateNodes(page: ExtractedPage) {
       throw new Error('The browser returned an invalid or excessive page hierarchy.')
     if (node.rotation !== undefined && (node.type !== 'element' || node.tag !== '::after'))
       throw new Error('The browser returned an invalid generated decoration.')
+    if (
+      node.attributes &&
+      (!includeMetadata ||
+        node.type !== 'element' ||
+        ['input', 'textarea', 'select'].includes(node.tag) ||
+        ['pencilPickId', 'type', 'tag', 'sourceUrl'].some((key) =>
+          Object.hasOwn(node.attributes ?? {}, key)
+        ) ||
+        (node.attributes.href !== undefined &&
+          (node.tag !== 'a' || /[?#]/.test(node.attributes.href))))
+    )
+      throw new Error('The browser returned unexpected HTML metadata.')
     validateInlineSVG(node)
     depths.set(node.id, depth)
     textLength += node.text?.length ?? 0
