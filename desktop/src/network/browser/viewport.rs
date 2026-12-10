@@ -82,26 +82,31 @@ mod platform {
         set_canvas_bounds(view, bounds, size, bounds).await
     }
 
+    fn ensure_host(view: &WKWebView, mtm: MainThreadMarker) -> Result<Retained<NSView>, String> {
+        if let Ok(wrapper) = host(view) {
+            return Ok(wrapper);
+        }
+        let parent = unsafe { view.superview() }.ok_or("The browser dock closed.")?;
+        let wrapper = NSView::new(mtm);
+        wrapper.setIdentifier(Some(&NSString::from_str(HOST)));
+        wrapper.setClipsToBounds(true);
+        parent.addSubview(&wrapper);
+        view.removeFromSuperview();
+        wrapper.addSubview(view);
+        Ok(wrapper)
+    }
+
     pub(crate) async fn set_canvas_bounds(
         view: &tauri::Webview,
         bounds: DockBounds,
         size: Size,
         visible: DockBounds,
     ) -> Result<(), String> {
+        let view_is_canvas = view
+            .label()
+            .starts_with(super::super::policy::CANVAS_BROWSER_PREFIX);
         with_view(view, move |view, mtm| {
-            let wrapper = match host(view) {
-                Ok(wrapper) => wrapper,
-                Err(_) => {
-                    let parent = unsafe { view.superview() }.ok_or("The browser dock closed.")?;
-                    let wrapper = NSView::new(mtm);
-                    wrapper.setIdentifier(Some(&NSString::from_str(HOST)));
-                    wrapper.setClipsToBounds(true);
-                    parent.addSubview(&wrapper);
-                    view.removeFromSuperview();
-                    wrapper.addSubview(view);
-                    wrapper
-                }
-            };
+            let wrapper = ensure_host(view, mtm)?;
             let parent = unsafe { wrapper.superview() }.ok_or("The browser host closed.")?;
             let y = if parent.isFlipped() {
                 visible.y
@@ -125,7 +130,10 @@ mod platform {
             view.setFrame(content);
             view.setBounds(content);
             view.setNeedsDisplay(true);
-            unsafe { view.setPageZoom(1.0) };
+            // Canvas page zoom belongs to the child, independent of canvas pan and scale.
+            if !view_is_canvas {
+                unsafe { view.setPageZoom(1.0) };
+            }
             Ok(())
         })
         .await

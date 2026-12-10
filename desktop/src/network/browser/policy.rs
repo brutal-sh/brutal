@@ -20,9 +20,23 @@ pub fn require_editor(label: &str) -> Result<(), String> {
     }
 }
 
+const MIN_PREVIEW_ZOOM: f64 = 0.1;
+const MAX_PREVIEW_ZOOM: f64 = 8.0;
+
+/// A document may specify any positive zoom. Limit only the live view, keeping
+/// the original file value available for export and stricter interactive input.
+pub(super) fn restored_preview_zoom(zoom: Option<f64>) -> Result<f64, String> {
+    match zoom {
+        Some(value) if value.is_finite() && value > 0.0 => {
+            Ok(value.clamp(MIN_PREVIEW_ZOOM, MAX_PREVIEW_ZOOM))
+        }
+        _ => preview_zoom(zoom),
+    }
+}
+
 pub fn preview_zoom(zoom: Option<f64>) -> Result<f64, String> {
     let zoom = zoom.unwrap_or(1.0);
-    if zoom.is_finite() && (0.1..=8.0).contains(&zoom) {
+    if zoom.is_finite() && (MIN_PREVIEW_ZOOM..=MAX_PREVIEW_ZOOM).contains(&zoom) {
         Ok(zoom)
     } else {
         Err("Choose an available browser zoom level.".into())
