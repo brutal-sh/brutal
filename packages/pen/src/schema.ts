@@ -1,17 +1,21 @@
-import { pick } from 'es-toolkit/object'
 import stripJSONComments from 'strip-json-comments'
 import * as v from 'valibot'
 
-import { MAX_MESH_DIMENSION } from '@open-pencil/scene-graph/constants'
 import {
   canvasBrowserViewportSchema,
   isDocumentRelativeBrowserAddress
 } from '@open-pencil/scene-graph/plugin-data'
+
 import {
-  MAX_FRAGMENT_SOURCE_LENGTH,
-  MAX_FRAGMENT_ERROR_LENGTH,
-  shaderUniformValueSchema
-} from '@open-pencil/scene-graph/shaders'
+  schemaMode,
+  type SchemaMode,
+  strSchema,
+  numSchema,
+  nodeProperties,
+  geometryFields,
+  contentFields
+} from './fields/schema'
+import { appearanceSchemas } from './paints/schema'
 
 /**
  * The supported `.pen` shapes through schema 2.26, plus the older forms still found in
@@ -41,6 +45,19 @@ export const penBrowserSourceSchema = v.strictObject({
   viewportHeight: browserSourceDimensionSchema,
   layout: v.literal('fixed')
 })
+
+// Imported data-* keys live alongside the identifying fields in Pen's DOM metadata.
+export const penDOMMetadataSchema = v.pipe(
+  v.objectWithRest(
+    {
+      type: v.literal('dom-import'),
+      sourceUrl: penBrowserSourceSchema.entries.url,
+      tag: v.pipe(v.string(), v.nonEmpty(), v.maxLength(32))
+    },
+    v.pipe(v.string(), v.maxLength(2048))
+  ),
+  v.maxEntries(37)
+)
 
 export const penSlideMetadataSchema = v.strictObject({
   type: v.literal(PEN_SLIDE_METADATA_TYPE),
@@ -105,11 +122,8 @@ export const penBrowserSchema = v.pipe(
   )
 )
 
-const numSchema = v.union([v.number(), v.string()])
-const boolSchema = v.union([v.boolean(), v.string()])
-const strSchema = v.string()
 export type NodeFields = v.InferOutput<
-  v.ObjectSchema<ReturnType<typeof createPenSchemas>['nodeFields'], undefined>
+  v.ObjectSchema<ReturnType<typeof createNodeFields>, undefined>
 >
 
 /** Properties an instance sets on one of its component's descendants, or a node replacing it. */
@@ -129,6 +143,8 @@ export interface PenNode extends PenOverride {
 
 function projectNodeMetadata(node: PenNode): PenNode {
   if (
+    (['frame', 'rectangle', 'text'].includes(node.type) &&
+      v.is(penDOMMetadataSchema, node.metadata)) ||
     (node.type === 'frame' &&
       (v.is(penSlideMetadataSchema, node.metadata) ||
         v.is(penBrowserSourceMetadataSchema, node.metadata))) ||
@@ -139,204 +155,14 @@ function projectNodeMetadata(node: PenNode): PenNode {
   return fields
 }
 
-// The ordinary parser retains vendor fields so compatibility diagnostics can identify
-// them. The projection uses the very same schema and removes unrecognized properties.
-function createPenSchemas(project: boolean) {
-  function choice<const Options extends readonly string[]>(values: Options) {
-    return project ? v.picklist(values) : strSchema
-  }
-
-  function object<const E extends v.ObjectEntries>(entries: E) {
-    const shape = v.looseObject(entries)
-    if (!project) return shape
-    const keys = Object.keys(entries)
-    return v.pipe(
-      shape,
-      v.transform((fields) => pick(fields, keys) as typeof fields)
-    )
-  }
-
-  const sidesSchema = object({
-    top: v.optional(numSchema),
-    right: v.optional(numSchema),
-    bottom: v.optional(numSchema),
-    left: v.optional(numSchema)
-  })
-
-  const paintBase = {
-    enabled: v.optional(boolSchema),
-    blendMode: v.optional(strSchema)
-  }
-
-  const colorPaintSchema = object({
-    type: v.literal('color'),
-    ...paintBase,
-    color: strSchema
-  })
-
-  const gradientPaintSchema = object({
-    type: v.literal('gradient'),
-    ...paintBase,
-    gradientType: v.optional(strSchema),
-    opacity: v.optional(numSchema),
-    center: v.optional(object({ x: v.optional(v.number()), y: v.optional(v.number()) })),
-    size: v.optional(object({ width: v.optional(numSchema), height: v.optional(numSchema) })),
-    rotation: v.optional(numSchema),
-    colors: v.optional(v.array(object({ color: strSchema, position: numSchema })))
-  })
-
-  const imagePaintSchema = object({
-    type: v.literal('image'),
-    ...paintBase,
-    opacity: v.optional(numSchema),
-    url: v.optional(strSchema),
-    mode: v.optional(choice(['cover', 'contain', 'stretch'])),
-    transform: v.optional(
-      v.tuple([v.number(), v.number(), v.number(), v.number(), v.number(), v.number()])
-    )
-  })
-
-  const meshDimensionSchema = v.pipe(
-    v.number(),
-    v.integer(),
-    v.minValue(2),
-    v.maxValue(MAX_MESH_DIMENSION)
-  )
-  const meshVectorSchema = v.tuple([v.pipe(v.number(), v.finite()), v.pipe(v.number(), v.finite())])
-  const meshPointSchema = v.union([
-    meshVectorSchema,
-    object({
-      position: meshVectorSchema,
-      leftHandle: v.optional(meshVectorSchema),
-      rightHandle: v.optional(meshVectorSchema),
-      topHandle: v.optional(meshVectorSchema),
-      bottomHandle: v.optional(meshVectorSchema)
-    })
-  ])
-  const penMeshPaintSchema = v.pipe(
-    object({
-      type: v.literal('mesh_gradient'),
-      ...paintBase,
-      opacity: v.optional(numSchema),
-      columns: v.optional(meshDimensionSchema),
-      rows: v.optional(meshDimensionSchema),
-      colors: v.optional(v.pipe(v.array(strSchema), v.maxLength(MAX_MESH_DIMENSION ** 2))),
-      points: v.optional(v.pipe(v.array(meshPointSchema), v.maxLength(MAX_MESH_DIMENSION ** 2)))
-    }),
-    v.check((mesh) => {
-      const count = (mesh.columns ?? 3) * (mesh.rows ?? 3)
-      return (
-        (!mesh.colors || mesh.colors.length === count) &&
-        (!mesh.points || mesh.points.length === count)
-      )
-    }, 'Mesh colors and points must match its dimensions.')
-  )
-
-  const shaderFields = {
-    url: v.pipe(v.string(), v.maxLength(16384)),
-    uniforms: v.optional(v.record(v.string(), shaderUniformValueSchema)),
-    /** Brutal source snapshot; Pen uses the ordinary URL beside it. */
-    openPenSource: v.optional(v.pipe(v.string(), v.maxLength(MAX_FRAGMENT_SOURCE_LENGTH))),
-    openPenShaderError: v.optional(
-      v.pipe(v.string(), v.nonEmpty(), v.maxLength(MAX_FRAGMENT_ERROR_LENGTH))
-    )
-  }
-
-  const penShaderPaintSchema = object({
-    type: v.literal('shader'),
-    ...paintBase,
-    opacity: v.optional(numSchema),
-    ...shaderFields
-  })
-
-  /** Any paint type this reader does not draw. */
-  const otherPaintSchema = object({
-    type: project
-      ? v.pipe(
-          strSchema,
-          v.check(
-            (type) => !['color', 'gradient', 'image', 'mesh_gradient', 'shader'].includes(type)
-          )
-        )
-      : strSchema,
-    ...paintBase
-  })
-
-  const paintSchema = v.union([
-    strSchema,
-    colorPaintSchema,
-    gradientPaintSchema,
-    imagePaintSchema,
-    penMeshPaintSchema,
-    penShaderPaintSchema,
-    otherPaintSchema
-  ])
-  const paintsSchema = v.union([paintSchema, v.array(paintSchema)])
-
-  /** The 2.8 stroke: one colour with its weight and placement in one object. */
-  const legacyStrokeSchema = object({
-    thickness: v.union([numSchema, sidesSchema]),
-    fill: v.optional(paintsSchema),
-    align: v.optional(strSchema),
-    join: v.optional(strSchema),
-    cap: v.optional(strSchema)
-  })
-
-  const effectFields = {
-    enabled: v.optional(boolSchema),
-    radius: v.optional(numSchema),
-    shadowType: v.optional(choice(['inner', 'outer'])),
-    offset: v.optional(object({ x: numSchema, y: numSchema })),
-    blur: v.optional(numSchema),
-    /** Written by older files; current pen.dev shadows have no spread. */
-    spread: v.optional(numSchema),
-    color: v.optional(strSchema),
-    blendMode: v.optional(strSchema)
-  }
-  const penShaderEffectSchema = object({
-    type: v.literal('shader'),
-    ...effectFields,
-    ...shaderFields
-  })
-  const effectSchema = v.union([
-    penShaderEffectSchema,
-    object({
-      type: project
-        ? v.pipe(
-            strSchema,
-            v.check((type) => type !== 'shader')
-          )
-        : strSchema,
-      ...effectFields
-    })
-  ])
-
-  const sizeSchema = numSchema
-  const paddingSchema = v.union([
-    numSchema,
-    v.strictTuple([numSchema, numSchema]),
-    v.strictTuple([numSchema, numSchema, numSchema, numSchema])
-  ])
+/** Every property a node, or an override of one, can carry. */
+function createNodeFields(mode: SchemaMode, appearance: ReturnType<typeof appearanceSchemas>) {
+  const { choice } = mode
+  const { paintsSchema, legacyStrokeSchema, sidesSchema, effectSchema } = appearance
   const cornerRadiusSchema = v.union([numSchema, v.array(numSchema)])
 
-  /** Every property a node, or an override of one, can carry. */
-  const nodeFields = {
-    name: v.optional(strSchema),
-    context: v.optional(strSchema),
-    x: v.optional(v.number()),
-    y: v.optional(v.number()),
-    width: v.optional(sizeSchema),
-    height: v.optional(sizeSchema),
-    reusable: v.optional(
-      v.union([v.boolean(), v.record(strSchema, v.union([strSchema, v.array(strSchema)]))])
-    ),
-    theme: v.optional(v.record(strSchema, strSchema)),
-    enabled: v.optional(boolSchema),
-    opacity: v.optional(numSchema),
-    flipX: v.optional(boolSchema),
-    flipY: v.optional(boolSchema),
-    layoutPosition: v.optional(choice(['auto', 'absolute'])),
-    rotation: v.optional(numSchema),
+  return {
+    ...nodeProperties(mode),
 
     fill: v.optional(paintsSchema),
     stroke: v.optional(v.union([paintsSchema, legacyStrokeSchema])),
@@ -348,53 +174,15 @@ function createPenSchemas(project: boolean) {
     effect: v.optional(v.union([effectSchema, v.array(effectSchema)])),
     cornerRadius: v.optional(cornerRadiusSchema),
 
-    layout: v.optional(choice(['none', 'horizontal', 'vertical'])),
-    gap: v.optional(numSchema),
-    layoutIncludeStroke: v.optional(v.boolean()),
-    padding: v.optional(paddingSchema),
-    justifyContent: v.optional(choice(['start', 'center', 'end', 'space_between', 'space_around'])),
-    alignItems: v.optional(choice(['start', 'center', 'end'])),
-    clip: v.optional(boolSchema),
-    placeholder: v.optional(project ? v.literal(false) : v.boolean()),
-    slot: v.optional(v.union([v.literal(false), v.array(strSchema)])),
-
-    innerRadius: v.optional(numSchema),
-    startAngle: v.optional(numSchema),
-    sweepAngle: v.optional(numSchema),
-    polygonCount: v.optional(numSchema),
-    geometry: v.optional(strSchema),
-    fillRule: v.optional(choice(['nonzero', 'evenodd'])),
-    viewBox: v.optional(v.tuple([v.number(), v.number(), v.number(), v.number()])),
-
-    content: v.optional(strSchema),
-    brutalLegacyPromptModel: v.optional(strSchema),
-    color: v.optional(strSchema),
-    textGrowth: v.optional(choice(['auto', 'fixed-width', 'fixed-width-height'])),
-    fontFamily: v.optional(strSchema),
-    fontSize: v.optional(numSchema),
-    fontWeight: v.optional(numSchema),
-    fontStyle: v.optional(strSchema),
-    letterSpacing: v.optional(numSchema),
-    lineHeight: v.optional(numSchema),
-    textAlign: v.optional(choice(['left', 'center', 'right', 'justify'])),
-    textAlignVertical: v.optional(choice(['top', 'middle', 'bottom'])),
-    underline: v.optional(boolSchema),
-    strikethrough: v.optional(boolSchema),
-    href: v.optional(strSchema),
-
-    library: v.optional(strSchema),
-    icon: v.optional(strSchema),
-    weight: v.optional(numSchema),
-    iconFontName: v.optional(strSchema),
-    iconFontFamily: v.optional(strSchema),
-
-    scriptUri: v.optional(v.string()),
-    inputs: v.optional(
-      v.record(v.string(), v.union([v.string(), v.pipe(v.number(), v.finite()), v.boolean()]))
-    ),
-    ref: v.optional(strSchema)
+    ...geometryFields(mode),
+    ...contentFields(mode)
   }
+}
 
+function recursiveNodes(
+  { project, object }: SchemaMode,
+  nodeFields: ReturnType<typeof createNodeFields>
+) {
   const overrideSchema: v.GenericSchema<unknown, PenOverride> = object({
     ...nodeFields,
     type: v.optional(strSchema),
@@ -421,6 +209,15 @@ function createPenSchemas(project: boolean) {
     ? v.pipe(nodeShape, v.transform(projectNodeMetadata))
     : nodeShape
 
+  return nodeSchema
+}
+
+function createPenSchemas(project: boolean) {
+  const mode = schemaMode(project)
+  const { choice, object } = mode
+  const appearance = appearanceSchemas(mode)
+  const nodeFields = createNodeFields(mode, appearance)
+  const nodeSchema = recursiveNodes(mode, nodeFields)
   const variableScalarSchema = v.union([v.string(), v.number(), v.boolean()])
 
   const variableSchema = object({
@@ -447,21 +244,11 @@ function createPenSchemas(project: boolean) {
   })
 
   return {
-    nodeFields,
     penNodeSchema: nodeSchema,
     penDocumentSchema,
-    penMeshPaintSchema,
-    penShaderPaintSchema,
-    penShaderEffectSchema,
     variableSchema,
     variableScalarSchema,
-    paintSchema,
-    paintsSchema,
-    gradientPaintSchema,
-    imagePaintSchema,
-    legacyStrokeSchema,
-    effectSchema,
-    sidesSchema
+    ...appearance
   }
 }
 

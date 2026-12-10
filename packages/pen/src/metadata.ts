@@ -15,6 +15,7 @@ import {
   penBrowserSourceMetadataSchema,
   penBrowserSourceSchema,
   penBrowserTextMetadataSchema,
+  penDOMMetadataSchema,
   penSlideMetadataSchema
 } from './schema'
 
@@ -35,8 +36,30 @@ function isBrowserSourceEntry(entry: SceneNode['pluginData'][number]) {
   return entry.pluginId === 'open-pen-browser' && entry.key === 'source'
 }
 
+function isDOMEntry(entry: SceneNode['pluginData'][number]) {
+  return entry.pluginId === 'open-pen-browser' && entry.key === 'dom-import'
+}
+
+function readDOMEntry(node: SceneNode) {
+  const entries = node.pluginData.filter(isDOMEntry)
+  if (entries.length !== 1 || !['FRAME', 'RECTANGLE', 'TEXT'].includes(node.type)) return undefined
+  const parsed = v.safeParse(
+    v.pipe(v.string(), v.parseJson(), penDOMMetadataSchema),
+    entries[0].value
+  )
+  return parsed.success ? parsed.output : undefined
+}
+
 export function readPenMetadata(node: SceneNode, value: unknown) {
   if (value === undefined) return
+  if (v.is(penDOMMetadataSchema, value)) {
+    node.pluginData.push({
+      pluginId: 'open-pen-browser',
+      key: 'dom-import',
+      value: JSON.stringify(value)
+    })
+    return
+  }
   if (node.type === 'FRAME') {
     const slide = v.safeParse(penSlideMetadataSchema, value)
     if (slide.success) {
@@ -89,7 +112,7 @@ export function writePenMetadata(node: SceneNode) {
         ...(canWriteBrowserTextNoWrap(node) ? { noWrap: true } : {})
       }
   }
-  return undefined
+  return readDOMEntry(node)
 }
 
 /** Leave unknown, malformed, or repeated plugin entries to the normal loss diagnostic. */
@@ -99,6 +122,8 @@ export function withoutWrittenBrowserMetadata(node: SceneNode) {
     return node.pluginData.filter((entry) => !isBrowserSourceEntry(entry))
   if (node.type === 'TEXT' && readBrowserTextRendering(node))
     return node.pluginData.filter((entry) => !isPluginDataEntry(entry, browserTextRendering))
+  if (readDOMEntry(node) && readPluginData(node.pluginData, slideOrder) === undefined)
+    return node.pluginData.filter((entry) => !isDOMEntry(entry))
   return node.pluginData
 }
 
