@@ -69,7 +69,16 @@ Before a PR run `bun run check`, `bun run format`, `bun run test:unit`, and `bun
 - Browser-shipped code targets the supported browser baseline in `src/app/shell/support/baseline.ts`: TypeScript `lib` stays ES2023 and `compat/compat` rejects missing Web APIs; Node-only packages (`cli`, `mcp`, `harness`) are exempt. Details in `src/AGENTS.md` (Browser baseline).
 - Components must not hold module-level mutable state. Name repeated or cross-feature constants; app-wide values belong in `src/constants.ts`.
 - Window API augmentations belong to the owning compilation boundary: `src/global.d.ts` for the app, the package's `global.d.ts` for package DOM gaps, `tests/helpers/tauri/native-global.d.ts` for native tests. Never put `declare global` in specs or implementation modules; include canonical declarations through tsconfig. Keep app API contracts named and owned by their implementation domain; derive vendor API types from top-level type imports. Optional runtime globals stay optional and need a runtime guard.
-- Use `structuredClone` or typed copy helpers for nested mutable data. Self-review for duplication, named shared types, precise unions, and files approaching ~600 lines.
+- Use `structuredClone` or typed copy helpers for nested mutable data. Self-review for duplication, named shared types and precise unions.
+
+## Change scope and review
+
+- Assign one card per agent. Before editing, identify the observable outcome, the files owned and the smallest check that can disprove success. Give overlapping edits one owner.
+- Start in the existing owner and reuse its helpers. Before adding a module or abstraction, name the concrete duplication, independent responsibility or verified limit it addresses. Review the total diff including new files, and remove pass-through layers before committing (`git diff --cached --stat`).
+- Count code lines excluding blanks and comment-only lines. Warn above 200 per file. Block changed files above 300 or functions above 50, including tests. Exclude generated, fixture and vendored code. Split by responsibility and preserve readable formatting. Run the local staged check with `git hook run pre-commit` where installed.
+- If a fix expands beyond its original scope, inspect the diff before proceeding. Require a reproducible failure, an explicit requirement, or a concrete safety or data-integrity risk for additional work. Keep unrelated cleanup separate.
+- Allow two automated review passes total per change across all agents and resumed chats. Record the count at handoff. Stop after the first clean pass. Reserve the second for confirmed fixes and affected behavior. After that, verify known failures directly.
+- Run the smallest relevant checks and required project gates. For P0 parity cards, record signed Brutal results in Tart for every acceptance criterion before marking the card complete. Run locally and keep GitHub Actions disabled for this work.
 - Detect desktop with `IS_TAURI`, never ad-hoc `__TAURI_INTERNALS__` checks.
 
 ### Dependency documentation
