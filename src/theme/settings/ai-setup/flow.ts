@@ -1,5 +1,12 @@
 import { motionStyles } from '@/theme/motion/styles'
 
+// A centered 32rem dialog can reach the native title buttons in a narrow Mac window.
+// Keep the header and footer fixed while the setup body scrolls below the title row.
+export const setupDialog = {
+  content:
+    'max-[44rem]:data-macos:top-[calc((100%+var(--workspace-header-height)-1rem)/2)] max-[44rem]:data-macos:max-h-[min(90vh,48rem,100vh-var(--workspace-header-height)-1rem)]'
+} as const
+
 export default {
   slots: {
     body: 'flex flex-col gap-3 text-xs text-surface',

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { IS_TAURI } from '@open-pencil/core/constants'
+import { shortcutPlatform } from '@open-pencil/vue/editor/commands'
+
 import {
   aiSetupDialogOpen,
   aiSetupEntry,
@@ -8,8 +11,11 @@ import {
 import { openTour } from '@/app/demo/document'
 import { openSettingsDialog } from '@/app/settings/dialog'
 import { AppDialogRoot } from '@/components/ui/dialog'
+import { setupDialog } from '@/theme/settings/ai-setup/flow'
 
 import AISetupFlow from './AISetupFlow.vue'
+
+const macDesktop = IS_TAURI && shortcutPlatform() === 'mac'
 
 function onOpenChange(open: boolean): void {
   if (!open) closeAISetup()
@@ -33,6 +39,8 @@ function takeTour(): void {
   <AppDialogRoot
     :open="aiSetupDialogOpen"
     size="md"
+    :data-macos="macDesktop || undefined"
+    :ui="setupDialog"
     data-test-id="ai-setup-dialog"
     @update:open="onOpenChange"
   >

@@ -51,6 +51,8 @@ const {
 const { isRecommended } = roles
 const phase = ref<'welcome' | 'wizard' | 'saved'>(entry === 'welcome' ? 'welcome' : 'wizard')
 
+const currentStep = computed(() => (phase.value === 'wizard' ? step.value : phase.value))
+
 const goals = computed(() => [
   {
     id: 'design' as const,
@@ -121,8 +123,8 @@ async function finish(): Promise<void> {
     </template>
   </AppDialogHeader>
 
-  <AppDialogBody>
-    <div :class="styles.body()" :data-ai-setup-step="phase === 'wizard' ? step : phase">
+  <AppDialogBody :key="currentStep">
+    <div :class="styles.body()" :data-ai-setup-step="currentStep">
       <template v-if="phase === 'welcome'">
         <section :class="styles.intro()">
           <h3 :class="styles.introHeading()">{{ ai.aiSetupWelcomeAITitle }}</h3>
