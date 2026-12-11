@@ -36,7 +36,12 @@ import { useMenuUI } from '@/components/ui/menu/menu'
 import Tip from '@/components/ui/overlay/Tip.vue'
 import tabBarTheme, { DOCUMENT_TAB_MIN_WIDTH } from '@/theme/tab-bar'
 
-const { files } = useI18n()
+const { files, recovery } = useI18n()
+const dirtyTooltip = computed(() =>
+  IS_TAURI
+    ? files.value.unsavedChanges
+    : `${files.value.unsavedChanges}. ${recovery.value.browserScope}`
+)
 const { isMobile } = useViewportKind()
 const { class: className } = defineProps<{ class?: HTMLAttributes['class'] }>()
 
@@ -216,10 +221,11 @@ function onClose(e: MouseEvent, tabId: string) {
                     />
                     <icon-lucide-file v-else :class="baseStyles.icon()" />
                     <span :class="baseStyles.label()">{{ tab.name }}</span>
-                    <Tip v-if="tab.isDirty" :label="files.unsavedChanges" side="bottom">
+                    <Tip v-if="tab.isDirty" :label="dirtyTooltip" side="bottom">
                       <span
                         role="img"
                         :aria-label="files.unsavedChanges"
+                        :aria-description="IS_TAURI ? undefined : recovery.browserScope"
                         :class="baseStyles.dirtyDot()"
                       />
                     </Tip>

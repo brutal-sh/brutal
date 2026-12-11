@@ -63,7 +63,10 @@ async function saveAs(context: SaveContext) {
   return downloadAs(
     context,
     filename,
-    await buildVersionedFile(context, documentSaveFormat(filename))
+    await buildVersionedFile(context, documentSaveFormat(filename), undefined, {
+      handle: null,
+      path: null
+    })
   )
 }
 
@@ -71,13 +74,14 @@ async function saveNativeAs(context: SaveContext, suggestedName: string) {
   const path = await chooseTauriDocumentSavePath(suggestedName, context.getFilePath())
   if (!path) return false
   const format = documentSaveFormat(path)
-  const { data, assets, version } = await buildVersionedFile(context, format, path)
+  const file = await buildVersionedFile(context, format, path, { handle: null, path })
   context.setStorageBinding(null)
   context.setFilePath(path)
   context.setFileHandle(null)
   context.state.documentName = documentNameFromFigPath(path)
-  const wrote = await context.writeFile(data, version, format, assets)
+  const wrote = await context.writeFile(file.data, file.version, format, file.assets)
   if (wrote) {
+    file.adoptToken?.()
     rememberNativeDocumentSavePath(path)
     context.setDownloadName(downloadNameFromPath(path))
     context.setSourceIdentity({ handle: null, path })
@@ -87,7 +91,10 @@ async function saveNativeAs(context: SaveContext, suggestedName: string) {
 }
 
 async function saveBrowserAs(context: SaveContext, handle: FileSystemFileHandle) {
-  const file = await buildVersionedFile(context, documentSaveFormat(handle.name))
+  const file = await buildVersionedFile(context, documentSaveFormat(handle.name), undefined, {
+    handle,
+    path: null
+  })
   context.setStorageBinding(null)
   context.setFileHandle(handle)
   context.setFilePath(null)
@@ -95,6 +102,7 @@ async function saveBrowserAs(context: SaveContext, handle: FileSystemFileHandle)
   try {
     const wrote = await context.writeFile(file.data, file.version, file.format)
     if (wrote) {
+      file.adoptToken?.()
       context.setDownloadName(handle.name)
       context.setSourceIdentity({ handle, path: null })
       context.startWatchingFile()
@@ -115,6 +123,7 @@ async function downloadAs(context: SaveContext, filename: string, file: Versione
   context.setSourceIdentity({ handle: null, path: null })
   context.setDownloadName(filename)
   context.state.documentName = documentNameFromFigPath(filename)
+  file.adoptToken?.()
   await context.onDownloadSuccess?.(file.version)
   return true
 }

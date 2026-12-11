@@ -1,4 +1,5 @@
 {
+  "browserScope": "恢复副本仅在此浏览器配置文件中可用。",
   "closeDescription": "保存以更新原始文件，或保留备份以便稍后恢复编辑。",
   "keepBackup": "关闭并保留备份",
   "discardBackup": "丢弃备份",

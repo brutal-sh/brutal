@@ -14,7 +14,8 @@ export function createSourceBuilders({ io, editor, state, getRenderer }: Documen
   async function buildDocument(
     format: DocumentSaveFormat,
     path?: string,
-    readExistingLinkedImage?: ReadDocumentInput['readAsset']
+    readExistingLinkedImage?: ReadDocumentInput['readAsset'],
+    fileToken?: string
   ): Promise<BuiltDocument> {
     const renderer = getRenderer()
     const externalImages = format === 'pen' && path && isTauri() && platform() === 'macos'
@@ -22,6 +23,7 @@ export function createSourceBuilders({ io, editor, state, getRenderer }: Documen
       format,
       editor.graph,
       {
+        fileToken,
         thumbnailPageId: state.currentPageId,
         documentName: state.documentName,
         imageAssets: externalImages ? 'external' : undefined,

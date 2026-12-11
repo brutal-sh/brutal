@@ -1,4 +1,5 @@
 {
+  "browserScope": "Les copies de récupération sont disponibles uniquement dans ce profil de navigateur.",
   "closeDescription": "Enregistrez pour mettre à jour l’original ou conservez une sauvegarde pour récupérer vos modifications plus tard.",
   "keepBackup": "Fermer et conserver la sauvegarde",
   "discardBackup": "Supprimer la sauvegarde",

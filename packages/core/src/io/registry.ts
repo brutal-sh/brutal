@@ -1,6 +1,7 @@
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { assertScriptOutputs } from '@open-pencil/scene-graph/scripts'
 
+import { writeWithFileToken } from './file-token'
 import type { ExportRequest, IOContext, IOFormatAdapter, ReadDocumentInput } from './types'
 
 export class IORegistry {
@@ -63,7 +64,17 @@ export class IORegistry {
     if (!adapter?.writeDocument) {
       throw new Error(`Format does not support writeDocument: ${formatId}`)
     }
-    return adapter.writeDocument(graph, options, context)
+    const write = adapter.writeDocument.bind(adapter)
+    if (
+      options &&
+      typeof options === 'object' &&
+      'fileToken' in options &&
+      typeof options.fileToken === 'string'
+    )
+      return writeWithFileToken(graph, formatId, options.fileToken, (copy) =>
+        write(copy, options, context)
+      )
+    return write(graph, options, context)
   }
 
   async exportContent(

@@ -61,3 +61,49 @@ fn image_asset_writer_refuses_a_symbolic_link() {
     assert!(write_image_asset(&asset, b"image bytes").is_err());
     assert!(asset.symlink_metadata().unwrap().is_symlink());
 }
+
+#[test]
+fn project_saves_exclude_the_managed_directory_and_its_aliases() {
+    use super::destination::document_destination;
+    use std::os::unix::fs::symlink;
+
+    let directory = tempfile::tempdir().unwrap();
+    let config = directory.path().join("Managed");
+    let project = directory.path().join("Managed-project");
+    let nested = config.join("nested");
+    fs::create_dir_all(&nested).unwrap();
+    fs::create_dir(&project).unwrap();
+    let existing = nested.join("existing.brut");
+    fs::write(&existing, b"prior design").unwrap();
+    let alias = directory.path().join("alias");
+    symlink(&nested, &alias).unwrap();
+    let external = project.join("external.pen");
+    fs::write(&external, b"user document").unwrap();
+    symlink(&external, config.join("external.pen")).unwrap();
+    symlink(&existing, project.join("managed.brut")).unwrap();
+
+    let mut protected = vec![
+        existing,
+        nested.join("new.pen"),
+        alias.join("new.brut"),
+        config.join("external.pen"),
+        project.join("managed.brut"),
+    ];
+    let other_case = directory.path().join("MANAGED");
+    if other_case.exists() {
+        protected.push(other_case.join("new.pen"));
+    }
+    for path in protected {
+        let error = document_destination(&path, &config).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains("Choose a project folder"));
+    }
+    assert_eq!(
+        document_destination(&external, &config).unwrap(),
+        external.canonicalize().unwrap()
+    );
+    assert_eq!(
+        document_destination(&project.join("new.brut"), &config).unwrap(),
+        project.canonicalize().unwrap().join("new.brut")
+    );
+}

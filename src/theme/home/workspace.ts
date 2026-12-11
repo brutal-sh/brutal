@@ -6,6 +6,7 @@ export default {
     tabs: 'flex items-center gap-1',
     tab: 'rounded-full px-3 py-2 text-xs font-medium text-muted hover:bg-hover focus-visible:outline-panel-focus data-[state=active]:bg-hover data-[state=active]:text-surface',
     actions: 'ml-auto flex items-center gap-1',
+    draftScope: 'mb-3 text-xs text-muted',
     grid: 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-5',
     list: 'overflow-hidden rounded-xl border border-border'
   }

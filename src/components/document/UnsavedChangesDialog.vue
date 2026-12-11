@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useStore } from '@nanostores/vue'
 import { useFocus } from '@vueuse/core'
-import { useTemplateRef } from 'vue'
+import { computed, useTemplateRef } from 'vue'
 
+import { IS_TAURI } from '@open-pencil/core/constants'
 import { commonMessages, filesMessages, recoveryMessages } from '@open-pencil/vue/i18n'
 
 import { answerClosePrompt, closePrompt } from '@/app/document/close/prompt'
@@ -18,6 +19,12 @@ const common = useStore(commonMessages)
 const recovery = useStore(recoveryMessages)
 const saveButton = useTemplateRef('saveButton')
 const prompt = useHeldContent(closePrompt)
+const description = computed(() => {
+  const message = prompt.value?.canKeepBackup
+    ? recovery.value.closeDescription
+    : files.value.saveBeforeClosingDescription
+  return IS_TAURI ? message : `${message} ${recovery.value.browserScope}`
+})
 
 // The dialog mounts on open, so focusing the primary action when the target appears keeps
 // Return on Save while Escape still cancels.
@@ -36,9 +43,7 @@ function updateOpen(open: boolean) {
   >
     <AppDialogHeader
       :heading="files.saveBeforeClosing({ name: prompt?.documentName ?? '' })"
-      :description="
-        prompt?.canKeepBackup ? recovery.closeDescription : files.saveBeforeClosingDescription
-      "
+      :description="description"
       :show-close="false"
       :ui="documentCloseUI"
     />

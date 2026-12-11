@@ -1,4 +1,5 @@
 {
+  "browserScope": "Wiederherstellungskopien sind nur in diesem Browserprofil verfügbar.",
   "closeDescription": "Speichere, um das Original zu aktualisieren, oder behalte eine Sicherung, um deine Änderungen später wiederherzustellen.",
   "keepBackup": "Schließen und Sicherung behalten",
   "discardBackup": "Sicherung verwerfen",

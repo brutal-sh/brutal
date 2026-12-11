@@ -85,6 +85,7 @@ export interface IOContext {
 }
 
 export interface FigWriteOptions {
+  fileToken?: string
   thumbnailPageId?: string
   renderThumbnail?: boolean
   /** The name the file's `meta.json` records; the export's `fileName` without `.fig` otherwise. */
@@ -92,6 +93,7 @@ export interface FigWriteOptions {
 }
 
 export interface PenWriteOptions {
+  fileToken?: string
   imageAssets?: 'external'
   /** Read existing assets beside the same document when saving it in place. */
   readExistingLinkedImage?: ReadDocumentInput['readAsset']

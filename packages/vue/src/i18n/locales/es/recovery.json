@@ -1,4 +1,5 @@
 {
+  "browserScope": "Las copias de recuperación solo están disponibles en este perfil del navegador.",
   "closeDescription": "Guarda para actualizar el original o conserva una copia de seguridad para recuperar tus cambios más tarde.",
   "keepBackup": "Cerrar y conservar la copia",
   "discardBackup": "Descartar la copia de seguridad",
