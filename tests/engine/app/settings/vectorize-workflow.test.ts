@@ -46,7 +46,7 @@ test('vectorization save and clear failures preserve the draft and expose errors
   const key = ref('')
   try {
     const state = scope.run(() =>
-      useVectorizeSettings(key, vectorizeProviderID, {
+      useVectorizeSettings(key, ref('recraft' as const), {
         status: async () => 'configured',
         set: async () => {
           throw new Error('Credential store unavailable')

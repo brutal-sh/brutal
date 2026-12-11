@@ -206,6 +206,7 @@
     "harfbuzzjs": "1.6.4",
     "hast-util-to-html": "^9.0.5",
     "idb": "^8.0.3",
+    "imagetracerjs": "1.2.6",
     "js-base64": "^3.9.3",
     "jspdf": "^4.2.1",
     "lib0": "^0.2.117",

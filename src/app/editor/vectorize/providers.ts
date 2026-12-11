@@ -49,6 +49,11 @@ export const VECTORIZE_PROVIDER_DEFINITIONS: readonly VectorizeProviderDefinitio
   QUIVER_DEFINITION
 ]
 
+export const VECTORIZE_METHOD_OPTIONS = [
+  { id: 'local' as const, name: 'Local (offline)' },
+  ...VECTORIZE_PROVIDER_DEFINITIONS
+]
+
 /** An answer read in full: the body of a success, or the start of a failure's for its message. */
 interface VectorizeResponse {
   ok: boolean

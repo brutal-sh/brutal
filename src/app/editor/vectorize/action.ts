@@ -9,7 +9,7 @@ import { toast } from '@/app/shell/ui'
 import { resolveVectorizeCredential } from './credentials'
 import { vectorizeProviderID } from './preferences'
 import { getVectorizeProvider } from './providers'
-import { VectorizeAuthError } from './types'
+import { VectorizeAuthError, type VectorizeProvider } from './types'
 
 const activeStores = new WeakSet<EditorStore>()
 const ERROR_MAX_LENGTH = 240
@@ -21,7 +21,8 @@ function imageFill(node: SceneNode): Fill | null {
 }
 
 export function canVectorizeImageNode(store: EditorStore): boolean {
-  if (store.state.selectedIds.size !== 1 || activeStores.has(store)) return false
+  if (store.state.readOnly || store.state.selectedIds.size !== 1 || activeStores.has(store))
+    return false
   const nodeId = store.state.selectedIds.values().next().value
   if (!nodeId) return false
   const node = store.graph.getNode(nodeId)
@@ -35,24 +36,61 @@ function vectorizeErrorMessage(error: unknown): string {
   return message.length <= ERROR_MAX_LENGTH ? message : `${message.slice(0, ERROR_MAX_LENGTH)}…`
 }
 
+async function traceImage(
+  store: EditorStore,
+  bytes: Uint8Array,
+  provider: VectorizeProvider | null
+) {
+  if (!provider) {
+    const { traceLocalImage } = await import('./local')
+    return traceLocalImage(bytes)
+  }
+  const key = await resolveVectorizeCredential(provider.id)
+  if (!key) {
+    toast.error(notificationMessages.get().vectorizeCredentialRequired({ provider: provider.name }))
+    openSettingsDialog('services')
+    return null
+  }
+  const prepared = preprocessForVectorize(bytes, () => store.renderer?.ck ?? null)
+  if (!prepared) throw new Error('Could not prepare this image for vectorization')
+  return provider.vectorize(prepared.pngBytes, key)
+}
+
+function applyTrace(
+  store: EditorStore,
+  id: string,
+  imageHash: string,
+  svg: string,
+  retainOriginal: boolean
+) {
+  if (store.state.readOnly) return
+  const currentNode = store.graph.getNode(id)
+  const currentFill = currentNode ? imageFill(currentNode) : null
+  if (!currentNode || currentFill?.type !== 'IMAGE' || currentFill.imageHash !== imageHash) {
+    throw new Error('The image changed before vectorization finished')
+  }
+  const vectorized = svgToVectorPaths(svg, {
+    width: currentNode.width,
+    height: currentNode.height
+  })
+  if (!vectorized?.paths.length) throw new Error('The vectorizer returned no editable paths')
+
+  const frameId = store.replaceNodeWithVectorFrame(currentNode.id, vectorized, retainOriginal)
+  if (!frameId) throw new Error('Could not replace this image with vector layers')
+  toast.info(notificationMessages.get().imageConvertedToVectors)
+}
+
 export async function vectorizeImageNode(store: EditorStore, nodeId: string): Promise<void> {
-  if (activeStores.has(store)) return
+  if (store.state.readOnly || activeStores.has(store)) return
   const node = store.graph.getNode(nodeId)
   const fill = node ? imageFill(node) : null
   if (!node || fill?.type !== 'IMAGE' || !fill.imageHash) return
 
-  const provider = getVectorizeProvider(vectorizeProviderID.value)
+  const graph = store.graph
+  const method = vectorizeProviderID.value
+  const provider = method === 'local' ? null : getVectorizeProvider(method)
   activeStores.add(store)
   try {
-    const apiKey = await resolveVectorizeCredential(provider.id)
-    if (!apiKey) {
-      toast.error(
-        notificationMessages.get().vectorizeCredentialRequired({ provider: provider.name })
-      )
-      openSettingsDialog('services')
-      return
-    }
-
     const imageBytes = store.graph.images.get(fill.imageHash)
     if (!imageBytes) {
       toast.error(notificationMessages.get().vectorizeImageMissing)
@@ -60,33 +98,20 @@ export async function vectorizeImageNode(store: EditorStore, nodeId: string): Pr
     }
 
     toast.info(notificationMessages.get().vectorizingImage)
-    const preprocessed = preprocessForVectorize(imageBytes, () => store.renderer?.ck ?? null)
-    if (!preprocessed) throw new Error('Could not prepare this image for vectorization')
-
-    const svg = await provider.vectorize(preprocessed.pngBytes, apiKey)
-    const currentNode = store.graph.getNode(node.id)
-    const currentFill = currentNode ? imageFill(currentNode) : null
-    if (!currentNode || currentFill?.type !== 'IMAGE' || currentFill.imageHash !== fill.imageHash) {
-      throw new Error('The image changed before vectorization finished')
-    }
-    const vectorized = svgToVectorPaths(svg, {
-      width: currentNode.width,
-      height: currentNode.height
-    })
-    if (!vectorized?.paths.length) throw new Error('The vectorizer returned no editable paths')
-
-    const frameId = store.replaceNodeWithVectorFrame(currentNode.id, vectorized)
-    if (!frameId) throw new Error('Could not replace this image with vector layers')
-    toast.info(notificationMessages.get().imageConvertedToVectors)
+    const svg = await traceImage(store, imageBytes, provider)
+    if (!svg) return
+    if (graph !== store.graph) return
+    applyTrace(store, node.id, fill.imageHash, svg, method === 'local')
   } catch (error) {
     if (error instanceof VectorizeAuthError) {
       toast.error(notificationMessages.get().vectorizeCredentialFailed({ error: error.message }))
       openSettingsDialog('services')
     } else {
       toast.error(
-        notificationMessages
-          .get()
-          .vectorizeFailed({ provider: provider.name, error: vectorizeErrorMessage(error) })
+        notificationMessages.get().vectorizeFailed({
+          provider: provider?.name ?? 'Local',
+          error: vectorizeErrorMessage(error)
+        })
       )
     }
   } finally {

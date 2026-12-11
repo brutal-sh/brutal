@@ -57,10 +57,49 @@ function replacementFrameProps(node: SceneNode) {
   }
 }
 
+function createTracedFrame(
+  ctx: EditorContext,
+  node: SceneNode,
+  parentId: string,
+  insertIndex: number,
+  vectorized: SVGVectorizeResult
+) {
+  const placement = resolveVectorFramePlacement(node, vectorized.contentBounds)
+  const frame = ctx.graph.createNode('FRAME', parentId, {
+    ...replacementFrameProps(node),
+    x: placement.x,
+    y: placement.y,
+    width: placement.width,
+    height: placement.height,
+    fills: []
+  })
+  ctx.graph.insertChildAt(frame.id, parentId, insertIndex)
+  createVectorFrameChildren(ctx.graph, frame.id, vectorized, placement)
+  if (frame.childIds.length === 0) {
+    ctx.graph.deleteNode(frame.id)
+    return null
+  }
+  return frame
+}
+
+function restoreAt(
+  ctx: EditorContext,
+  nodes: Map<string, SceneNode>,
+  id: string,
+  parentId: string,
+  index: number
+) {
+  const root = nodes.get(id)
+  if (!root || ctx.graph.getNode(id)) return
+  restoreSubtree(ctx.graph, root, parentId, nodes)
+  ctx.graph.insertChildAt(id, parentId, index)
+}
+
 export function createVectorizeActions(ctx: EditorContext) {
   function replaceNodeWithVectorFrame(
     nodeId: string,
-    vectorized: SVGVectorizeResult
+    vectorized: SVGVectorizeResult,
+    retainOriginal = false
   ): string | null {
     const node = ctx.graph.getNode(nodeId)
     const parentId = node?.parentId
@@ -69,48 +108,30 @@ export function createVectorizeActions(ctx: EditorContext) {
 
     const insertIndex = parent.childIds.indexOf(node.id)
     if (insertIndex === -1) return null
-    const placement = resolveVectorFramePlacement(node, vectorized.contentBounds)
+    const originalVisibility = node.visible
     const originalSubtree = snapshotSubtree(ctx.graph, node.id)
     const previousSelection = new Set(ctx.state.selectedIds)
 
-    const frame = ctx.graph.createNode('FRAME', parentId, {
-      ...replacementFrameProps(node),
-      x: placement.x,
-      y: placement.y,
-      width: placement.width,
-      height: placement.height,
-      fills: []
-    })
-    ctx.graph.insertChildAt(frame.id, parentId, insertIndex)
-    createVectorFrameChildren(ctx.graph, frame.id, vectorized, placement)
-    if (frame.childIds.length === 0) {
-      ctx.graph.deleteNode(frame.id)
-      return null
-    }
-
+    const frame = createTracedFrame(ctx, node, parentId, insertIndex, vectorized)
+    if (!frame) return null
     const frameSubtree = snapshotSubtree(ctx.graph, frame.id)
-    ctx.graph.deleteNode(node.id)
+    if (retainOriginal) ctx.graph.updateNode(node.id, { visible: false })
+    else ctx.graph.deleteNode(node.id)
     ctx.setSelectedIds(new Set([frame.id]))
 
     ctx.undo.push({
       label: 'Vectorize image',
       forward: () => {
-        if (ctx.graph.getNode(node.id)) ctx.graph.deleteNode(node.id)
-        const frameRoot = frameSubtree.get(frame.id)
-        if (frameRoot && !ctx.graph.getNode(frame.id)) {
-          restoreSubtree(ctx.graph, frameRoot, parentId, frameSubtree)
-          ctx.graph.insertChildAt(frame.id, parentId, insertIndex)
-        }
+        if (retainOriginal) ctx.graph.updateNode(node.id, { visible: false })
+        else if (ctx.graph.getNode(node.id)) ctx.graph.deleteNode(node.id)
+        restoreAt(ctx, frameSubtree, frame.id, parentId, insertIndex)
         ctx.setSelectedIds(new Set([frame.id]))
         ctx.requestRender()
       },
       inverse: () => {
         if (ctx.graph.getNode(frame.id)) ctx.graph.deleteNode(frame.id)
-        const originalRoot = originalSubtree.get(node.id)
-        if (originalRoot && !ctx.graph.getNode(node.id)) {
-          restoreSubtree(ctx.graph, originalRoot, parentId, originalSubtree)
-          ctx.graph.insertChildAt(node.id, parentId, insertIndex)
-        }
+        if (retainOriginal) ctx.graph.updateNode(node.id, { visible: originalVisibility })
+        else restoreAt(ctx, originalSubtree, node.id, parentId, insertIndex)
         ctx.setSelectedIds(previousSelection)
         ctx.requestRender()
       }
