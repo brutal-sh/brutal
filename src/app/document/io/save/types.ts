@@ -11,10 +11,14 @@ export type SaveActionsOptions = Omit<DocumentSourceAccess, 'getSavedVersion'> &
   state: EditorState & { documentName: string }
   getSourceIdentity?: () => DocumentSourceIdentity
   version: () => number
+  fileTokenForSave?: (
+    destination?: DocumentSourceIdentity
+  ) => Promise<{ value: string; adopt: () => void } | undefined>
   buildDocument: (
     format: DocumentSaveFormat,
     path?: string,
-    readExistingLinkedImage?: ReadDocumentInput['readAsset']
+    readExistingLinkedImage?: ReadDocumentInput['readAsset'],
+    fileToken?: string
   ) => BuiltDocument | Promise<BuiltDocument>
   startWatchingFile: () => void
   nativeSource?: ReturnType<typeof createNativeSource>
@@ -32,6 +36,7 @@ export interface BuiltDocument {
 }
 
 export interface VersionedFile extends BuiltDocument {
+  adoptToken?: () => void
   version: number
   format: DocumentSaveFormat
 }

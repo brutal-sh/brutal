@@ -36,25 +36,26 @@ async function readIdentity(path: string): Promise<FileIdentity | null> {
   return stat(path).catch(() => null)
 }
 
+async function sameSource(first: string, second: string, identify: typeof readIdentity) {
+  if (first === second) return true
+  const [left, right] = await Promise.all([identify(first), identify(second)])
+  // shortcut: Windows stat omits file IDs, use native file IDs when Windows recovery is qualified.
+  return (
+    left !== null &&
+    right !== null &&
+    Number.isSafeInteger(left.dev) &&
+    Number.isSafeInteger(left.ino) &&
+    (left.ino ?? 0) > 0 &&
+    left.dev === right.dev &&
+    left.ino === right.ino
+  )
+}
+
 export function createNativeSource(read = readHash, identify = readIdentity) {
   let version: SourceVersion | null = null
 
-  async function sameSource(first: string, second: string) {
-    if (first === second) return true
-    const [left, right] = await Promise.all([identify(first), identify(second)])
-    // shortcut: Windows stat omits file IDs, use native file IDs when Windows recovery is qualified.
-    return (
-      left !== null &&
-      right !== null &&
-      Number.isSafeInteger(left.dev) &&
-      Number.isSafeInteger(left.ino) &&
-      (left.ino ?? 0) > 0 &&
-      left.dev === right.dev &&
-      left.ino === right.ino
-    )
-  }
-
   return {
+    sameSource: (first: string, second: string) => sameSource(first, second, identify),
     clear: () => {
       version = null
     },
@@ -78,7 +79,7 @@ export function createNativeSource(read = readHash, identify = readIdentity) {
       const nextHash = await hashNativeSource(data)
       const original = version
       if (original?.recovered) {
-        const same = await sameSource(original.path, path)
+        const same = await sameSource(original.path, path, identify)
         if (
           (same && (original.hash === undefined || original.hash !== (await read(path)))) ||
           original !== version

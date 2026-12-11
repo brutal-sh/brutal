@@ -26,7 +26,7 @@ async function saveWritableDocument(
   const fileHandle = context.getFileHandle()
   const storageBinding = context.getStorageBinding()
   const path = filePath ?? undefined
-  const { data, assets, version } = await buildVersionedFile(context, format, path)
+  const { data, assets, version, adoptToken } = await buildVersionedFile(context, format, path)
   beforeWrite?.()
   if (
     context.getFilePath() !== filePath ||
@@ -35,6 +35,7 @@ async function saveWritableDocument(
   )
     throw new Error('The save destination changed. Save again to use the new destination.')
   const wrote = await context.writeFile(data, version, format, assets)
+  if (wrote) adoptToken?.()
   if (
     wrote &&
     !storageBinding &&
@@ -51,9 +52,10 @@ export async function saveCurrentDocument(context: SaveContext, beforeWrite?: ()
   const format = currentFormat(context)
   if (context.hasWritableSource()) return saveWritableDocument(context, format, beforeWrite)
   if (downloadName && !IS_TAURI) {
-    const { data, version } = await buildVersionedFile(context, format)
+    const { data, version, adoptToken } = await buildVersionedFile(context, format)
     beforeWrite?.()
     downloadBlob(new Uint8Array(data), downloadName, documentSaveMime(format))
+    adoptToken?.()
     await context.onDownloadSuccess?.(version)
     return true
   }

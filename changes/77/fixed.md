@@ -1,0 +1,3 @@
+- On macOS, Save As keeps project files out of Brutal’s managed application folder and lets you retry in a project folder.
+- Browser drafts show which browser profile can recover them.
+- The first project save keeps a draft’s identity. Save As gives a separate copy its own identity and preserves the original file.
