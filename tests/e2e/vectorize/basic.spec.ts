@@ -72,6 +72,16 @@ async function createImageNode(): Promise<string> {
 }
 
 test.beforeAll(async () => {
+  await editor.page.context().setStorageState({
+    cookies: [],
+    origins: [
+      {
+        origin: new URL(editor.page.url()).origin,
+        localStorage: [{ name: 'open-pencil:vectorize:provider', value: 'recraft' }]
+      }
+    ]
+  })
+  await editor.page.reload()
   await editor.page.route('**/external.api.recraft.ai/**', async (route) => {
     await route.fulfill({
       status: 200,

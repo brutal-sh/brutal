@@ -5,5 +5,9 @@ export {
   vectorizeCredentialStatus
 } from './credentials'
 export { vectorizeProviderID } from './preferences'
-export { getVectorizeProvider, VECTORIZE_PROVIDER_DEFINITIONS } from './providers'
-export type { VectorizeProviderID } from './types'
+export {
+  getVectorizeProvider,
+  VECTORIZE_METHOD_OPTIONS,
+  VECTORIZE_PROVIDER_DEFINITIONS
+} from './providers'
+export type { VectorizeProviderID, VectorizeMethod } from './types'

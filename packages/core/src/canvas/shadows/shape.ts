@@ -124,6 +124,7 @@ function strokeOutlinePath(
 function drawMaskShadow(
   r: SkiaRenderer,
   canvas: Canvas,
+  node: SceneNode,
   effect: Effect,
   blendMode: BlendMode,
   draw: () => void
@@ -134,6 +135,13 @@ function drawMaskShadow(
   r.auxFill.setBlendMode(blendMode)
   canvas.save()
   try {
+    if (
+      effect.blurRadiusMode === 'PEN' &&
+      effect.showShadowBehindNode === undefined &&
+      node.fills.some((fill) => fill.type === 'IMAGE' && fill.visible && fill.opacity > 0)
+    ) {
+      clipOutShapeKnockout(r, canvas, node, regularStrokeOutline(node, effect.spread))
+    }
     canvas.translate(effect.offset.x, effect.offset.y)
     draw()
   } finally {
@@ -152,7 +160,7 @@ export function drawShapeDropShadow(
   spread: number,
   blendMode: BlendMode
 ): void {
-  drawMaskShadow(r, canvas, effect, blendMode, () =>
+  drawMaskShadow(r, canvas, node, effect, blendMode, () =>
     withNodeOutline(r, node, (outline) => drawOutline(canvas, outline, r.auxFill), spread)
   )
 }
@@ -172,7 +180,7 @@ export function drawOutlineDropShadow(
   spread: number,
   blendMode: BlendMode
 ): void {
-  drawMaskShadow(r, canvas, effect, blendMode, () => {
+  drawMaskShadow(r, canvas, node, effect, blendMode, () => {
     if (outline.even) {
       const grow = outline.outset[0] + spread
       withNodeOutline(r, node, (shape) => drawOutline(canvas, shape, r.auxFill), grow)
@@ -209,7 +217,7 @@ export function drawRingDropShadow(
   const ring = builder.detachAndDelete()
   ring.setFillType(r.ck.FillType.EvenOdd)
   try {
-    drawMaskShadow(r, canvas, effect, blendMode, () => canvas.drawPath(ring, r.auxFill))
+    drawMaskShadow(r, canvas, node, effect, blendMode, () => canvas.drawPath(ring, r.auxFill))
   } finally {
     ring.delete()
   }
@@ -240,7 +248,6 @@ export function drawShapeInnerShadow(
   spread: number,
   isolated = false
 ): void {
-  const sp = spread
   r.auxFill.setColor(r.ck.Color4f(effect.color.r, effect.color.g, effect.color.b, effect.color.a))
   r.auxFill.setImageFilter(r.getCachedDecalBlur(blurEffectSigma(effect)))
 
@@ -248,7 +255,7 @@ export function drawShapeInnerShadow(
   try {
     const expand = effect.radius * 2
     const { x: offsetX, y: offsetY } = effect.offset
-    const spreadPadding = sp < 0 ? -sp : 0
+    const spreadPadding = Math.max(0, -spread)
     const area = new r.ck.PathBuilder()
     area.addRect(
       r.ck.LTRBRect(
@@ -258,7 +265,7 @@ export function drawShapeInnerShadow(
         Math.max(node.height + expand, node.height + expand + offsetY + spreadPadding)
       )
     )
-    const shrunk = makeNodeShapePath(r, node, -sp)
+    const shrunk = makeNodeShapePath(r, node, -spread)
     const moved = new r.ck.PathBuilder()
     moved.addPath(shrunk, r.ck.Matrix.translated(offsetX, offsetY))
     shrunk.delete()

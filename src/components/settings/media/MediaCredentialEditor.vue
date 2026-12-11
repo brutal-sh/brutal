@@ -73,6 +73,7 @@ async function save() {
             />
           </ProviderSettingsField>
           <ProviderSettingsKeyField
+            v-if="service !== 'vectorize' || providerID !== 'local'"
             v-model="key"
             :label="keyLabel"
             :saved="keyStatus === 'configured'"

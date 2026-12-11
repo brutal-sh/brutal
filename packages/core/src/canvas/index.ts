@@ -19,7 +19,7 @@ export type { GuideOverlayState, GuidePreview, GuideSelection } from './guides/t
 export type { FragmentEffectRenderer } from './scene/shader-pixels'
 export { shapeDistanceField } from './shader-distance'
 export { rasterizeShaderShape } from './shader-shape'
-export { makeImageFillLocalMatrix } from './fills'
+export { applyImageFill, makeImageFillLocalMatrix } from './fills'
 export { canvasLabelForeground } from './labels/color'
 export type { ImagePreview, ImagePreviewDecoder } from './images/previews'
 export {

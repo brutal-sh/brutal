@@ -6,6 +6,7 @@ import { useViewportKind } from '@open-pencil/vue/editor/viewport-kind'
 
 import { useAIChat } from '@/app/ai/chat/use'
 import { useEditorStore } from '@/app/editor/active-store'
+import { cancelVectorization } from '@/app/editor/vectorize/action'
 import { createKeyboardActions } from '@/app/shell/keyboard/actions'
 import { bindEditorClipboard } from '@/app/shell/keyboard/clipboard'
 import { isInputElement } from '@/app/shell/keyboard/focus'
@@ -44,7 +45,12 @@ export function useKeyboard() {
     inputFocused,
     store,
     runCommand,
-    actions,
+    actions: {
+      ...actions,
+      escapeOrDeselect() {
+        if (!cancelVectorization(store)) actions.escapeOrDeselect()
+      }
+    },
     openFileDialog: () => {
       void openFileDialog()
     },

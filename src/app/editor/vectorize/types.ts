@@ -2,6 +2,8 @@ export const VECTORIZE_PROVIDER_IDS = ['recraft', 'fal', 'quiver'] as const
 
 export type VectorizeProviderID = (typeof VECTORIZE_PROVIDER_IDS)[number]
 
+export type VectorizeMethod = VectorizeProviderID | 'local'
+
 export type VectorizeProviderDefinition = {
   id: VectorizeProviderID
   name: string
@@ -10,7 +12,7 @@ export type VectorizeProviderDefinition = {
 }
 
 export type VectorizeProvider = VectorizeProviderDefinition & {
-  vectorize(pngBytes: Uint8Array, apiKey: string): Promise<string>
+  vectorize(pngBytes: Uint8Array, apiKey: string, signal?: AbortSignal): Promise<string>
 }
 
 export class VectorizeAuthError extends Error {

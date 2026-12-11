@@ -6,20 +6,25 @@ import {
   vectorizeCredentialStatus,
   vectorizeProviderID,
   VECTORIZE_PROVIDER_DEFINITIONS,
-  type VectorizeProviderID
+  VECTORIZE_METHOD_OPTIONS,
+  type VectorizeMethod
 } from '@/app/editor/vectorize'
 import type { CredentialStatus } from '@/app/settings/credentials/types'
 
 const vectorizeServices = { status: vectorizeCredentialStatus, set: setVectorizeCredential }
 
-export function useVectorizeSettings(
+const providerOptions = VECTORIZE_METHOD_OPTIONS.map((definition) => ({
+  value: definition.id,
+  label: definition.name
+}))
+
+function useCredentialStatus(
   keyDraft: Ref<string>,
-  selectedProvider: Readonly<Ref<VectorizeProviderID>> = vectorizeProviderID,
-  services = vectorizeServices
+  selectedProvider: Readonly<Ref<VectorizeMethod>>,
+  services: typeof vectorizeServices
 ) {
   const keyStatus = ref<CredentialStatus>('missing')
   const error = ref('')
-
   let version = 0
   let disposed = false
 
@@ -29,24 +34,15 @@ export function useVectorizeSettings(
     keyDraft.value = ''
   })
 
-  const provider = computed(() =>
-    VECTORIZE_PROVIDER_DEFINITIONS.find((definition) => definition.id === selectedProvider.value)
-  )
-  const providerOptions = VECTORIZE_PROVIDER_DEFINITIONS.map((definition) => ({
-    value: definition.id,
-    label: definition.name
-  }))
-
   async function refreshStatus(): Promise<void> {
-    const request = ++version
+    const request = begin()
     const id = selectedProvider.value
 
     try {
-      const status = await services.status(id)
-      if (!isDisposed() && version === request) keyStatus.value = status
+      const status = id === 'local' ? 'missing' : await services.status(id)
+      if (isCurrent(request)) keyStatus.value = status
     } catch (cause) {
-      if (!isDisposed() && version === request)
-        error.value = cause instanceof Error ? cause.message : String(cause)
+      if (isCurrent(request)) error.value = cause instanceof Error ? cause.message : String(cause)
     }
   }
 
@@ -54,28 +50,8 @@ export function useVectorizeSettings(
     return disposed
   }
 
-  async function updateCredential(clear: boolean): Promise<boolean> {
-    const value = keyDraft.value
-    if (isDisposed()) return false
-    if (!clear && !value.trim()) return true
-
-    const request = ++version
-    const id = selectedProvider.value
-    error.value = ''
-
-    try {
-      await services.set(id, clear ? '' : value)
-      if (isDisposed() || version !== request) return false
-      if (keyDraft.value === value) keyDraft.value = ''
-      await refreshStatus()
-      return !isDisposed()
-    } catch (cause) {
-      if (!isDisposed() && version === request)
-        error.value = cause instanceof Error ? cause.message : String(cause)
-      return false
-    }
-  }
-
+  const begin = () => ++version
+  const isCurrent = (request: number) => !disposed && version === request
   watch(
     selectedProvider,
     () => {
@@ -86,6 +62,44 @@ export function useVectorizeSettings(
     },
     { immediate: true, flush: 'sync' }
   )
+
+  return { keyStatus, error, refreshStatus, begin, isCurrent, isDisposed }
+}
+
+export function useVectorizeSettings(
+  keyDraft: Ref<string>,
+  selectedProvider: Readonly<Ref<VectorizeMethod>> = vectorizeProviderID,
+  services = vectorizeServices
+) {
+  const { keyStatus, error, refreshStatus, begin, isCurrent, isDisposed } = useCredentialStatus(
+    keyDraft,
+    selectedProvider,
+    services
+  )
+  const provider = computed(() =>
+    VECTORIZE_PROVIDER_DEFINITIONS.find((definition) => definition.id === selectedProvider.value)
+  )
+  async function updateCredential(clear: boolean): Promise<boolean> {
+    const value = keyDraft.value
+    if (isDisposed()) return false
+    if (!clear && !value.trim()) return true
+
+    const request = begin()
+    const id = selectedProvider.value
+    if (id === 'local') return true
+    error.value = ''
+
+    try {
+      await services.set(id, clear ? '' : value)
+      if (!isCurrent(request)) return false
+      if (keyDraft.value === value) keyDraft.value = ''
+      await refreshStatus()
+      return !isDisposed()
+    } catch (cause) {
+      if (isCurrent(request)) error.value = cause instanceof Error ? cause.message : String(cause)
+      return false
+    }
+  }
 
   return {
     keyStatus,

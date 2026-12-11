@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 
 import { useMediaMessages, useSettingsMessages } from '@open-pencil/vue/i18n'
 
-import { vectorizeProviderID, VECTORIZE_PROVIDER_DEFINITIONS } from '@/app/editor/vectorize'
+import { vectorizeProviderID, VECTORIZE_METHOD_OPTIONS } from '@/app/editor/vectorize'
 import { pexelsKeyStatus, unsplashKeyStatus } from '@/app/settings/credentials/media'
 import type { MediaSettingsService } from '@/app/settings/media/use'
 import SettingsPage from '@/components/settings/layout/SettingsPage.vue'
@@ -24,7 +24,7 @@ const stockServices = computed(() => [
   { id: 'unsplash' as const, name: 'Unsplash', status: unsplashKeyStatus.value }
 ])
 const vectorProvider = computed(() =>
-  VECTORIZE_PROVIDER_DEFINITIONS.find((item) => item.id === vectorizeProviderID.value)
+  VECTORIZE_METHOD_OPTIONS.find((item) => item.id === vectorizeProviderID.value)
 )
 </script>
 

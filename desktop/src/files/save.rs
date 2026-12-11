@@ -136,6 +136,14 @@ fn file_identity(file: &File) -> io::Result<(u64, u64)> {
     Ok((metadata.dev(), metadata.ino()))
 }
 
+fn sync_staged_file(file: &File) -> io::Result<()> {
+    match file.sync_all() {
+        // VirtioFS rejects Darwin's F_FULLFSYNC but supports a regular fsync.
+        Err(err) if err.raw_os_error() == Some(libc::ENOTTY) => Ok(rustix::fs::fsync(file)?),
+        result => result,
+    }
+}
+
 fn replace_file(
     path: &Path,
     write: impl FnOnce(&mut File) -> io::Result<()>,
@@ -168,7 +176,7 @@ fn replace_file(
         copy_file_metadata(&original, staged.as_file())?;
         staged.as_file().set_modified(SystemTime::now())?;
     }
-    staged.as_file().sync_all()?;
+    sync_staged_file(staged.as_file())?;
     let current = file_identity(staged.as_file())?;
     staged.persist(path).map_err(|error| error.error)?;
     Ok(DocumentFileReplacement { previous, current })
@@ -246,7 +254,7 @@ fn write_image_asset(path: &Path, bytes: &[u8]) -> io::Result<()> {
         .permissions(Permissions::from_mode(0o666))
         .tempfile_in(parent)?;
     staged.write_all(bytes)?;
-    staged.as_file().sync_all()?;
+    sync_staged_file(staged.as_file())?;
     match staged.persist_noclobber(path) {
         Ok(_) => Ok(()),
         Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => {
@@ -285,68 +293,4 @@ pub async fn write_pen_image(webview: Webview, request: Request<'_>) -> Result<(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn interrupted_staging_keeps_previous_document_and_removes_staging_file() {
-        let directory = tempfile::tempdir().unwrap();
-        let document = directory.path().join("document.brut");
-        fs::write(&document, b"prior design").unwrap();
-        let failure = replace_file(&document, |staged| {
-            staged.write_all(b"incomplete")?;
-            assert_eq!(fs::read(&document)?, b"prior design");
-            Err(io::Error::other("simulated interrupted write"))
-        });
-        assert!(failure.is_err());
-        assert_eq!(fs::read(&document).unwrap(), b"prior design");
-        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn replaces_document_contents_and_preserves_permissions() {
-        let directory = tempfile::tempdir().unwrap();
-        let document = directory.path().join("document.brut");
-        fs::write(&document, b"prior design").unwrap();
-        fs::set_permissions(&document, Permissions::from_mode(0o640)).unwrap();
-        let original = file_identity(&File::open(&document).unwrap()).unwrap();
-        let replacement =
-            replace_file(&document, |staged| staged.write_all(b"new design")).unwrap();
-        assert_eq!(replacement.previous, Some(original));
-        assert_eq!(
-            replacement.current,
-            file_identity(&File::open(&document).unwrap()).unwrap()
-        );
-        assert_ne!(replacement.current, original);
-        assert_eq!(fs::read(&document).unwrap(), b"new design");
-        assert_eq!(
-            document.metadata().unwrap().permissions().mode() & 0o777,
-            0o640
-        );
-    }
-
-    #[test]
-    fn image_asset_writes_reuse_identical_bytes_and_leave_conflicts_alone() {
-        let directory = tempfile::tempdir().unwrap();
-        let name = "brutal-image-0123456789012345678901234567890123456789.png";
-        assert!(pen_image_name(name));
-        assert!(!pen_image_name(&format!("../{name}")));
-        let asset = directory.path().join(name);
-        write_image_asset(&asset, b"image bytes").unwrap();
-        write_image_asset(&asset, b"image bytes").unwrap();
-        assert!(write_image_asset(&asset, b"other bytes").is_err());
-        assert_eq!(fs::read(asset).unwrap(), b"image bytes");
-        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn image_asset_writer_refuses_a_symbolic_link() {
-        let directory = tempfile::tempdir().unwrap();
-        let target = directory.path().join("unrelated");
-        let asset = directory.path().join("asset.png");
-        fs::write(&target, b"image bytes").unwrap();
-        std::os::unix::fs::symlink(&target, &asset).unwrap();
-        assert!(write_image_asset(&asset, b"image bytes").is_err());
-        assert!(asset.symlink_metadata().unwrap().is_symlink());
-    }
-}
+mod tests;
