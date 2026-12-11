@@ -12,7 +12,7 @@ export type VectorizeProviderDefinition = {
 }
 
 export type VectorizeProvider = VectorizeProviderDefinition & {
-  vectorize(pngBytes: Uint8Array, apiKey: string): Promise<string>
+  vectorize(pngBytes: Uint8Array, apiKey: string, signal?: AbortSignal): Promise<string>
 }
 
 export class VectorizeAuthError extends Error {

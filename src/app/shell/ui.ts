@@ -113,7 +113,12 @@ export function usePresentationToastTarget() {
 
 function startProgress(
   message: string,
-  options: { variant?: ToastVariant; progress?: ProgressAmount; progressLabel?: string } = {}
+  options: {
+    variant?: ToastVariant
+    progress?: ProgressAmount
+    progressLabel?: string
+    action?: ToastAction
+  } = {}
 ): ToastHandle {
   const id = ++nextId
   toasts.value.push({
@@ -121,6 +126,7 @@ function startProgress(
     message,
     variant: options.variant ?? 'default',
     count: 1,
+    action: options.action,
     progress: options.progress ?? {},
     progressLabel: options.progressLabel
   })

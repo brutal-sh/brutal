@@ -1,6 +1,10 @@
-import type { SceneNode } from '@open-pencil/scene-graph'
-import { copyEffects, copyStrokes } from '@open-pencil/scene-graph/copy'
+import { toUint8Array } from 'js-base64'
 
+import type { Fill, SceneNode } from '@open-pencil/scene-graph'
+import { copyEffects, copyStrokes } from '@open-pencil/scene-graph/copy'
+import { computeImageHash } from '@open-pencil/scene-graph/images'
+
+import { TRANSPARENT } from '#core/constants'
 import { restoreSubtree, snapshotSubtree } from '#core/editor/history/subtree'
 import type { EditorContext } from '#core/editor/types'
 import {
@@ -8,6 +12,33 @@ import {
   resolveVectorFramePlacement,
   type SVGVectorizeResult
 } from '#core/vector/vectorize'
+
+// A transparent image preserves the source rectangle's shadow silhouette in .pen without painting over its vector children.
+const CLEAR_PIXEL = toUint8Array(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII='
+)
+const CLEAR_PIXEL_HASH = computeImageHash(CLEAR_PIXEL)
+
+function shadowFill(ctx: EditorContext, node: SceneNode): Fill[] {
+  const hasImage = node.fills.some(
+    (fill) => fill.type === 'IMAGE' && fill.visible && fill.opacity > 0
+  )
+  if (
+    !hasImage ||
+    !node.effects.some((effect) => effect.type === 'DROP_SHADOW' || effect.type === 'INNER_SHADOW')
+  )
+    return []
+  ctx.graph.images.set(CLEAR_PIXEL_HASH, CLEAR_PIXEL)
+  return [
+    {
+      type: 'IMAGE',
+      color: { ...TRANSPARENT },
+      opacity: 1,
+      visible: true,
+      imageHash: CLEAR_PIXEL_HASH
+    }
+  ]
+}
 
 function hasRoundedCorners(node: SceneNode): boolean {
   return node.independentCorners
@@ -64,14 +95,21 @@ function createTracedFrame(
   insertIndex: number,
   vectorized: SVGVectorizeResult
 ) {
-  const placement = resolveVectorFramePlacement(node, vectorized.contentBounds)
+  const fills = shadowFill(ctx, node)
+  const autoLayout = ctx.graph.getNode(parentId)?.layoutMode
+  const keepBox =
+    fills.length > 0 ||
+    (autoLayout !== undefined && autoLayout !== 'NONE' && node.layoutPositioning === 'AUTO')
+  const placement = keepBox
+    ? { x: node.x, y: node.y, width: node.width, height: node.height, offsetX: 0, offsetY: 0 }
+    : resolveVectorFramePlacement(node, vectorized.contentBounds)
   const frame = ctx.graph.createNode('FRAME', parentId, {
     ...replacementFrameProps(node),
     x: placement.x,
     y: placement.y,
     width: placement.width,
     height: placement.height,
-    fills: []
+    fills
   })
   ctx.graph.insertChildAt(frame.id, parentId, insertIndex)
   createVectorFrameChildren(ctx.graph, frame.id, vectorized, placement)

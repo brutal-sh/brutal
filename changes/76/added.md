@@ -1,0 +1,1 @@
+- Vectorize image traces artwork locally into editable color layers, retains the original image for recovery, and lets you cancel an in-progress trace.

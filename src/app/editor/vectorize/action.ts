@@ -1,5 +1,6 @@
 import { preprocessForVectorize, svgToVectorPaths } from '@open-pencil/core/vector'
 import type { Fill, SceneNode } from '@open-pencil/scene-graph'
+import { commonMessages } from '@open-pencil/vue/i18n'
 
 import type { EditorStore } from '@/app/editor/active-store'
 import { notificationMessages } from '@/app/i18n/notifications'
@@ -11,7 +12,7 @@ import { vectorizeProviderID } from './preferences'
 import { getVectorizeProvider } from './providers'
 import { VectorizeAuthError, type VectorizeProvider } from './types'
 
-const activeStores = new WeakSet<EditorStore>()
+const activeTraces = new WeakMap<EditorStore['graph'], AbortController>()
 const ERROR_MAX_LENGTH = 240
 
 function imageFill(node: SceneNode): Fill | null {
@@ -21,12 +22,19 @@ function imageFill(node: SceneNode): Fill | null {
 }
 
 export function canVectorizeImageNode(store: EditorStore): boolean {
-  if (store.state.readOnly || store.state.selectedIds.size !== 1 || activeStores.has(store))
+  if (store.state.readOnly || store.state.selectedIds.size !== 1 || activeTraces.has(store.graph))
     return false
   const nodeId = store.state.selectedIds.values().next().value
   if (!nodeId) return false
   const node = store.graph.getNode(nodeId)
   return Boolean(node && imageFill(node))
+}
+
+export function cancelVectorization(store: EditorStore): boolean {
+  const operation = activeTraces.get(store.graph)
+  if (!operation) return false
+  operation.abort()
+  return true
 }
 
 function vectorizeErrorMessage(error: unknown): string {
@@ -38,14 +46,17 @@ function vectorizeErrorMessage(error: unknown): string {
 
 async function traceImage(
   store: EditorStore,
+  node: SceneNode,
   bytes: Uint8Array,
-  provider: VectorizeProvider | null
+  provider: VectorizeProvider | null,
+  signal: AbortSignal
 ) {
   if (!provider) {
     const { traceLocalImage } = await import('./local')
-    return traceLocalImage(bytes)
+    return traceLocalImage(store, node, bytes, signal)
   }
   const key = await resolveVectorizeCredential(provider.id)
+  signal.throwIfAborted()
   if (!key) {
     toast.error(notificationMessages.get().vectorizeCredentialRequired({ provider: provider.name }))
     openSettingsDialog('services')
@@ -53,7 +64,7 @@ async function traceImage(
   }
   const prepared = preprocessForVectorize(bytes, () => store.renderer?.ck ?? null)
   if (!prepared) throw new Error('Could not prepare this image for vectorization')
-  return provider.vectorize(prepared.pngBytes, key)
+  return provider.vectorize(prepared.pngBytes, key, signal)
 }
 
 function applyTrace(
@@ -81,7 +92,7 @@ function applyTrace(
 }
 
 export async function vectorizeImageNode(store: EditorStore, nodeId: string): Promise<void> {
-  if (store.state.readOnly || activeStores.has(store)) return
+  if (store.state.readOnly || activeTraces.has(store.graph)) return
   const node = store.graph.getNode(nodeId)
   const fill = node ? imageFill(node) : null
   if (!node || fill?.type !== 'IMAGE' || !fill.imageHash) return
@@ -89,20 +100,22 @@ export async function vectorizeImageNode(store: EditorStore, nodeId: string): Pr
   const graph = store.graph
   const method = vectorizeProviderID.value
   const provider = method === 'local' ? null : getVectorizeProvider(method)
-  activeStores.add(store)
+  const imageBytes = graph.images.get(fill.imageHash)
+  if (!imageBytes) {
+    toast.error(notificationMessages.get().vectorizeImageMissing)
+    return
+  }
+  const controller = new AbortController()
+  activeTraces.set(graph, controller)
+  const progress = toast.startProgress(notificationMessages.get().vectorizingImage, {
+    action: { label: commonMessages.get().cancel, run: () => controller.abort() }
+  })
   try {
-    const imageBytes = store.graph.images.get(fill.imageHash)
-    if (!imageBytes) {
-      toast.error(notificationMessages.get().vectorizeImageMissing)
-      return
-    }
-
-    toast.info(notificationMessages.get().vectorizingImage)
-    const svg = await traceImage(store, imageBytes, provider)
-    if (!svg) return
-    if (graph !== store.graph) return
+    const svg = await traceImage(store, node, imageBytes, provider, controller.signal)
+    if (!svg || controller.signal.aborted || graph !== store.graph) return
     applyTrace(store, node.id, fill.imageHash, svg, method === 'local')
   } catch (error) {
+    if (controller.signal.aborted) return
     if (error instanceof VectorizeAuthError) {
       toast.error(notificationMessages.get().vectorizeCredentialFailed({ error: error.message }))
       openSettingsDialog('services')
@@ -115,6 +128,7 @@ export async function vectorizeImageNode(store: EditorStore, nodeId: string): Pr
       )
     }
   } finally {
-    activeStores.delete(store)
+    activeTraces.delete(graph)
+    progress.dismiss()
   }
 }

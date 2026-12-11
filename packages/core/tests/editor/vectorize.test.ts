@@ -1,7 +1,12 @@
 import { expect, test } from 'bun:test'
 
+import { decode } from 'fast-png'
+
 import { createEditor } from '@open-pencil/core'
+import { IORegistry, penFormat } from '@open-pencil/core/io'
+import { headlessRenderNodes } from '@open-pencil/core/io/formats/raster'
 import { svgToVectorPaths } from '@open-pencil/core/vector'
+import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import { expectDefined, getNodeOrThrow } from '../helpers/assert'
 
@@ -132,4 +137,73 @@ test('preserves the coordinate box and rotation of rotated images', () => {
     height: 100,
     rotation: 30
   })
+})
+
+async function shadowMarginAlphas(graph: SceneGraph) {
+  const page = graph.getPages()[0]
+  const png = expectDefined(
+    await headlessRenderNodes(graph, page.id, ['host'], { trimTransparent: false })
+  )
+  const pixels = decode(png)
+  return [16, 29, 42, 116, 131, 146].map((x) => pixels.data[(40 * pixels.width + x) * 4 + 3])
+}
+
+function shadowDocument() {
+  const transparentPNG =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII='
+  const source = {
+    type: 'rectangle',
+    id: 'source',
+    width: 100,
+    height: 50,
+    x: 30,
+    y: 20,
+    fill: { type: 'image', mode: 'stretch', url: transparentPNG },
+    effect: {
+      type: 'shadow',
+      shadowType: 'outer',
+      color: '#00000066',
+      blur: 4,
+      offset: { x: 1, y: 1 }
+    }
+  }
+  const host = {
+    type: 'frame',
+    id: 'host',
+    width: 200,
+    height: 100,
+    layout: 'none',
+    children: [source]
+  }
+  return JSON.stringify({ version: '2.25', children: [host] })
+}
+
+test('preserves the original image shadow in transparent margins after saving and reopening a trace', async () => {
+  const io = new IORegistry([penFormat])
+  const read = async (json: string) =>
+    (await io.readDocument({ name: 'shadow.pen', data: new TextEncoder().encode(json) })).graph
+  const graph = await read(shadowDocument())
+  const original = await shadowMarginAlphas(graph)
+  expect(original[2]).toBe(0)
+  expect(original[4]).toBeGreaterThan(0)
+  const trace = expectDefined(
+    svgToVectorPaths('<svg viewBox="0 0 100 50"><path fill="#f00" d="M40 20h20v10H40z"/></svg>', {
+      width: 100,
+      height: 50
+    })
+  )
+  const frameId = expectDefined(
+    createEditor({ graph }).replaceNodeWithVectorFrame('source', trace, true)
+  )
+  expect(getNodeOrThrow(graph, frameId)).toMatchObject({
+    x: 30,
+    y: 20,
+    width: 100,
+    height: 50,
+    fills: [{ type: 'IMAGE' }]
+  })
+  expect(await shadowMarginAlphas(graph)).toEqual(original)
+  const saved = await io.writeDocument('pen', graph)
+  if (typeof saved.data !== 'string') throw new Error('Expected .pen text')
+  expect(await shadowMarginAlphas(await read(saved.data))).toEqual(original)
 })

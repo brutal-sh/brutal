@@ -83,7 +83,10 @@ async function vectorizeFetch(
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    const requestInit = { ...init, signal: controller.signal }
+    const signal = init.signal
+      ? AbortSignal.any([controller.signal, init.signal])
+      : controller.signal
+    const requestInit = { ...init, signal }
     const response = await (IS_TAURI
       ? tauriFetch(input, requestInit, maxResponseBytes, timeoutMs + NATIVE_TIMEOUT_GRACE_MS)
       : fetch(input, requestInit))
@@ -176,13 +179,17 @@ async function readBoundedResponse(
   return new TextDecoder().decode(bytes)
 }
 
-async function fetchSVGFromURL(providerID: VectorizeProviderID, rawURL: string): Promise<string> {
+async function fetchSVGFromURL(
+  providerID: VectorizeProviderID,
+  rawURL: string,
+  signal?: AbortSignal
+): Promise<string> {
   const url = validateVectorizedAssetURL(providerID, rawURL)
   let response: VectorizeResponse
   try {
     response = await vectorizeFetch(
       url.href,
-      { credentials: 'omit', redirect: 'error' },
+      { credentials: 'omit', redirect: 'error', signal },
       { maxResponseBytes: MAX_SVG_BYTES, sizeError: 'Vectorized SVG is too large' }
     )
   } catch (error) {
@@ -197,7 +204,7 @@ async function fetchSVGFromURL(providerID: VectorizeProviderID, rawURL: string):
 
 const recraft: VectorizeProvider = {
   ...RECRAFT_DEFINITION,
-  async vectorize(pngBytes, apiKey) {
+  async vectorize(pngBytes, apiKey, signal) {
     if (pngBytes.byteLength > MAX_IMAGE_BYTES) throw new Error('Image is too large to vectorize')
     const form = new FormData()
     const payload = pngBytes.buffer.slice(
@@ -210,6 +217,7 @@ const recraft: VectorizeProvider = {
       'https://external.api.recraft.ai/v1/images/vectorize',
       {
         method: 'POST',
+        signal,
         headers: { Authorization: `Bearer ${apiKey}` },
         body: form,
         credentials: 'omit',
@@ -225,18 +233,19 @@ const recraft: VectorizeProvider = {
     }
     const url = extractVectorizedSVGURL(JSON.parse(response.text))
     if (!url) throw new Error(`${recraft.name} returned no SVG URL`)
-    return fetchSVGFromURL(recraft.id, url)
+    return fetchSVGFromURL(recraft.id, url, signal)
   }
 }
 
 const fal: VectorizeProvider = {
   ...FAL_DEFINITION,
-  async vectorize(pngBytes, apiKey) {
+  async vectorize(pngBytes, apiKey, signal) {
     if (pngBytes.byteLength > MAX_IMAGE_BYTES) throw new Error('Image is too large to vectorize')
     const response = await vectorizeFetch(
       'https://fal.run/fal-ai/recraft/vectorize',
       {
         method: 'POST',
+        signal,
         headers: {
           Authorization: `Key ${apiKey}`,
           'Content-Type': 'application/json'
@@ -255,7 +264,7 @@ const fal: VectorizeProvider = {
     }
     const url = extractVectorizedSVGURL(JSON.parse(response.text))
     if (!url) throw new Error(`${fal.name} returned no SVG URL`)
-    return fetchSVGFromURL(fal.id, url)
+    return fetchSVGFromURL(fal.id, url, signal)
   }
 }
 
@@ -266,12 +275,13 @@ const quiverResponseSchema = v.object({
 
 const quiver: VectorizeProvider = {
   ...QUIVER_DEFINITION,
-  async vectorize(pngBytes, apiKey) {
+  async vectorize(pngBytes, apiKey, signal) {
     if (pngBytes.byteLength > MAX_IMAGE_BYTES) throw new Error('Image is too large to vectorize')
     const response = await vectorizeFetch(
       'https://api.quiver.ai/v1/svgs/vectorizations',
       {
         method: 'POST',
+        signal,
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           model: 'arrow-2',

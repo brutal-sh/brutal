@@ -1,10 +1,19 @@
-function tracePixels(image: ImageData): Promise<string> {
+import { applyImageFill } from '@open-pencil/core/canvas'
+import type { SceneNode } from '@open-pencil/scene-graph'
+import { imageSize } from '@open-pencil/scene-graph/images'
+
+import type { EditorStore } from '@/app/editor/active-store'
+import { abortPending } from '@/app/runtime/deferred'
+
+function tracePixels(image: ImageData, signal: AbortSignal): Promise<string> {
+  signal.throwIfAborted()
   const worker = new Worker(new URL('./trace.worker.ts', import.meta.url), { type: 'module' })
-  return new Promise<string>((resolve, reject) => {
+  const result = new Promise<string>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent<string>) => resolve(data)
     worker.onerror = () => reject(new Error('Local image tracing failed'))
     worker.postMessage(image, [image.data.buffer])
-  }).finally(() => worker.terminate())
+  })
+  return abortPending(result, signal).finally(() => worker.terminate())
 }
 
 function groupPaints(svg: string): string {
@@ -34,18 +43,52 @@ function groupPaints(svg: string): string {
   return new XMLSerializer().serializeToString(root)
 }
 
-export async function traceLocalImage(bytes: Uint8Array): Promise<string> {
-  const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]))
-  const canvas = document.createElement('canvas')
+function placedPixels(store: EditorStore, node: SceneNode, bytes: Uint8Array): ImageData {
+  const renderer = store.renderer
+  const size = imageSize(bytes)
+  if (!renderer || !size || node.width <= 0 || node.height <= 0)
+    throw new Error('Could not render the image for tracing')
+  const { ck } = renderer
+  const edge = Math.min(768, Math.max(size.width, size.height))
+  const scale = edge / Math.max(node.width, node.height)
+  const width = Math.max(1, Math.round(node.width * scale))
+  const height = Math.max(1, Math.round(node.height * scale))
+  const surface = ck.MakeSurface(width, height)
+  if (!surface) throw new Error('Could not create the trace surface')
+  const paint = new ck.Paint()
+  const previewMode = renderer.viewportImageRendering
   try {
-    const scale = Math.min(1, 768 / Math.max(bitmap.width, bitmap.height))
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Could not read the image pixels')
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    return groupPaints(await tracePixels(ctx.getImageData(0, 0, canvas.width, canvas.height)))
+    renderer.viewportImageRendering = false
+    const fill = node.fills[0]
+    if (!applyImageFill(renderer, fill, node, store.graph, paint))
+      throw new Error('Could not decode the image')
+    paint.setAlphaf(fill.visible ? fill.opacity : 0)
+    const canvas = surface.getCanvas()
+    canvas.clear(ck.TRANSPARENT)
+    canvas.scale(width / node.width, height / node.height)
+    canvas.drawRect(ck.LTRBRect(0, 0, node.width, node.height), paint)
+    const pixels = canvas.readPixels(0, 0, {
+      width,
+      height,
+      colorType: ck.ColorType.RGBA_8888,
+      alphaType: ck.AlphaType.Unpremul,
+      colorSpace: ck.ColorSpace.SRGB
+    })
+    if (!(pixels instanceof Uint8Array)) throw new Error('Could not read the image pixels')
+    return new ImageData(new Uint8ClampedArray(pixels), width, height)
   } finally {
-    bitmap.close()
+    renderer.viewportImageRendering = previewMode
+    paint.delete()
+    surface.dispose()
   }
+}
+
+export async function traceLocalImage(
+  store: EditorStore,
+  node: SceneNode,
+  bytes: Uint8Array,
+  signal: AbortSignal
+): Promise<string> {
+  signal.throwIfAborted()
+  return groupPaints(await tracePixels(placedPixels(store, node, bytes), signal))
 }
