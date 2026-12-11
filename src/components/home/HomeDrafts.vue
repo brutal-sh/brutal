@@ -2,6 +2,9 @@
 import { tv } from 'tailwind-variants'
 import { ref, watch } from 'vue'
 
+import { IS_TAURI } from '@open-pencil/core/constants'
+import { useRecoveryMessages } from '@open-pencil/vue/i18n'
+
 import { recoveryRevision, type RecoverySnapshotMeta } from '@/app/document/recovery'
 import { useDateFormat } from '@/app/i18n/date'
 import { activeTab, listRecoverySnapshots, restoreRecoverySnapshot } from '@/app/tabs'
@@ -15,6 +18,7 @@ const drafts = ref<RecoverySnapshotMeta[]>([])
 const loading = ref(true)
 const error = ref('')
 const styles = tv(workspaceTheme)()
+const recovery = useRecoveryMessages()
 const dates = useDateFormat()
 watch(
   [() => activeTab.value?.kind === 'home', recoveryRevision],
@@ -47,12 +51,13 @@ async function restore(id: string) {
 </script>
 <template>
   <section aria-label="Drafts">
+    <p v-if="!IS_TAURI" :class="styles.draftScope()">{{ recovery.browserScope }}</p>
     <AppAlert v-if="error" tone="error" heading="Could not open drafts" :description="error" />
     <AppPlaceholder v-else-if="loading" label="Loading drafts…" />
     <AppPlaceholder
       v-else-if="!drafts.length"
       label="No drafts yet"
-      description="Your locally recovered designs appear here."
+      :description="IS_TAURI ? 'Your locally recovered designs appear here.' : undefined"
     />
     <div v-else :class="view === 'grid' ? styles.grid() : styles.list()">
       <DocumentEntry

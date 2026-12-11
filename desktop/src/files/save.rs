@@ -15,9 +15,11 @@ use tauri::{
     ipc::{InvokeBody, Request},
     path::SafePathBuf,
     utils::config::FsScope,
-    Webview,
+    Manager, Webview,
 };
 use tauri_plugin_fs::FsExt;
+
+mod destination;
 
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
@@ -34,47 +36,18 @@ impl WriteScopeEntry {
     }
 }
 
-fn document_destination(path: &Path) -> io::Result<PathBuf> {
-    if let Some(parent) = path.parent().filter(|_| path.is_absolute()) {
-        if let Some(name) = path.file_name() {
-            return match path.canonicalize() {
-                Ok(existing) => Ok(existing),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    // A dangling link cannot safely identify an existing document.
-                    match path.symlink_metadata() {
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                            Ok(parent.canonicalize()?.join(name))
-                        }
-                        _ => Err(error),
-                    }
-                }
-                Err(error) => Err(error),
-            };
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "Invalid document path",
-    ))
-}
-
-pub(crate) fn permitted_destination(
+fn document_write_scope(
     webview: &Webview,
     requested: &Path,
-    authorized_companion: bool,
-) -> Result<PathBuf, String> {
-    let forbidden = || format!("forbidden path: {}", requested.display());
-    if webview.label() != "main" {
-        return Err(forbidden());
-    }
+) -> Result<tauri::scope::fs::Scope, String> {
     // Use the existing write grant, including command-specific denies and picker grants.
     let scope = webview
         .resolve_command_scope::<WriteScopeEntry>("fs", "write_file")
         .map_err(|error| error.to_string())?
-        .ok_or_else(forbidden)?;
+        .ok_or_else(|| format!("forbidden path: {}", requested.display()))?;
     let global = scope.global_scope();
     let command = scope.command_scope();
-    let static_scope = tauri::scope::fs::Scope::new(
+    tauri::scope::fs::Scope::new(
         webview,
         &FsScope::Scope {
             allow: global
@@ -92,9 +65,26 @@ pub(crate) fn permitted_destination(
             require_literal_leading_dot: Some(true),
         },
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| error.to_string())
+}
+
+pub(crate) fn permitted_destination(
+    webview: &Webview,
+    requested: &Path,
+    authorized_companion: bool,
+) -> Result<PathBuf, String> {
+    let forbidden = || format!("forbidden path: {}", requested.display());
+    if webview.label() != "main" {
+        return Err(forbidden());
+    }
+    let static_scope = document_write_scope(webview, requested)?;
     let picker_scope = webview.fs_scope();
-    let destination = document_destination(requested).map_err(|error| error.to_string())?;
+    let config = webview
+        .path()
+        .app_config_dir()
+        .map_err(|error| error.to_string())?;
+    let destination =
+        destination::document_destination(requested, &config).map_err(|error| error.to_string())?;
     for path in [requested, destination.as_path()] {
         if static_scope.is_forbidden(path)
             || picker_scope.is_forbidden(path)

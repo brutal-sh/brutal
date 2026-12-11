@@ -6,6 +6,7 @@ export const recoveryMessageDefaults = {
   restoreFailed: 'Could not restore this document.',
   discardFailed: 'Could not discard this recovery copy. Try again.',
   closeDescription: 'Save to update the original, or keep a backup to recover your edits later.',
+  browserScope: 'Recovery copies are available only in this browser profile.',
   keepBackup: 'Close and Keep Backup',
   discardBackup: 'Discard Backup',
   keepBackupFailed: 'Could not keep the backup. The document is still open. Save or try again.',
