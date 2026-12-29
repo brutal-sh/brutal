@@ -209,7 +209,8 @@ export const OPEN_PENCIL_MCP_SERVER = 'open-pencil'
  */
 export const MCP_CHAT_HEADER = 'x-openpencil-chat'
 
-export const GOOGLE_FONTS_API_KEY = 'AIzaSyD1tYDR_dUEiV-Tw1vksEhZbUytgKW5pc8'
+// No key bundled: clients that need the Fonts API should supply their own configuration.
+export const GOOGLE_FONTS_API_KEY = ''
 
 export const CJK_FALLBACK_FAMILIES_MACOS = [
   'PingFang SC',
